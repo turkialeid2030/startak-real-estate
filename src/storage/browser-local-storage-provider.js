@@ -1,6 +1,10 @@
 // src/storage/browser-local-storage-provider.js -- standalone Vite/Chromium
 // fallback using standard window.localStorage. Namespaced to avoid collisions.
 const NAMESPACE = 'STARTAK_REAL_ESTATE:SAVED_DEALS:';
+// Probe writes can survive a process crash between setItem and removeItem.
+// Keep them outside the durable saved-deal/journal namespace. Never sweep
+// another tab's probe or legacy keys; cleanup requires separate governance.
+const AVAILABILITY_PROBE_PREFIX = 'STARTAK_REAL_ESTATE:STORAGE_DIAGNOSTICS:__availability_probe__:';
 function isAvailable() {
   try {
     if (typeof window === 'undefined') return false;
@@ -8,7 +12,7 @@ function isAvailable() {
     if (!storage) return false;
     // Fresh probe identities avoid shared cross-tab slots. localStorage has
     // no atomic compare-and-delete; do not remove an observed changed value.
-    const prefix = NAMESPACE + '__availability_probe__:';
+    const prefix = AVAILABILITY_PROBE_PREFIX;
     for (let i = 0; i < 8; i++) {
       const nonce = Array.from(globalThis.crypto.getRandomValues(new Uint32Array(4)),
         part => part.toString(16).padStart(8, '0')).join('');
@@ -55,4 +59,4 @@ async function del(key) {
   window.localStorage.removeItem(NAMESPACE + key);
 }
 function providerName() { return 'BrowserLocalStorageProvider'; }
-module.exports = { isAvailable, get, set, delete: del, providerName, NAMESPACE, StorageQuotaExceededError, isQuotaError, savedDealsRecovery:'BROWSER_LOCAL_JOURNAL_V1' };
+module.exports = { isAvailable, get, set, delete: del, providerName, NAMESPACE, AVAILABILITY_PROBE_PREFIX, StorageQuotaExceededError, isQuotaError, savedDealsRecovery:'BROWSER_LOCAL_JOURNAL_V1' };

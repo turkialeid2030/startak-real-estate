@@ -51,7 +51,8 @@ async function textContrast(locator){return locator.evaluate(el=>{
    // Never log request paths, credentials, query strings or document bodies.
    const isExternalPost=r=>{if(r.method()!=='POST')return false;try{return new URL(r.url()).origin!==BASE;}catch{return true;}};
    const metadata=r=>{let origin;try{origin=new URL(r.url()).origin;}catch{origin='INVALID_ORIGIN';}return {origin,method:r.method()};};
-   await context.route('**/*',async route=>{const r=route.request();if(isExternalPost(r)){blocked.push(metadata(r));await route.abort();}else await route.continue();});
+   // Do not intercept same-origin navigations; keep actual page lifecycle intact.
+   await context.route(url=>!['data:','blob:'].includes(url.protocol)&&url.origin!==BASE,async route=>{const r=route.request();if(isExternalPost(r)){blocked.push(metadata(r));await route.abort();}else await route.continue();});
    page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(isExternalPost(r))external.push(metadata(r));});
    const seed={id:'audit-remaining',name:'SOURCE TEST / العقار',mode:'building',inputs:gold['RE-GOLD-002_existing_building'].inputs,savedAt:'2026-10-10T00:00:00Z'};
    await context.addInitScript(({namespace,seed})=>{localStorage.setItem('startak.locale','ar-SA');if(!localStorage.getItem(namespace+'remaining-seeded')){localStorage.setItem(namespace+'deal:'+seed.id,JSON.stringify(seed));localStorage.setItem(namespace+'deals-index',JSON.stringify([{id:seed.id,name:seed.name,mode:seed.mode,savedAt:seed.savedAt}]));localStorage.setItem(namespace+'remaining-seeded','true');}}, {namespace,seed});

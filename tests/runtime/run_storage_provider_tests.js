@@ -73,7 +73,7 @@ async function withMockWindow(mockWindow, fn) {
   }));
 
   await test('STORAGE-08', () => {
-    const prefix = browserProvider.NAMESPACE + '__availability_probe__:';
+    const prefix = browserProvider.AVAILABILITY_PROBE_PREFIX;
     const store = new Map([['__storage_test__', 'external'], [prefix + '0', 'existing']]);
     const before = [...store];
     return withMockWindow({ localStorage: {
@@ -87,7 +87,7 @@ async function withMockWindow(mockWindow, fn) {
   });
 
   await test('STORAGE-09', () => {
-    const prefix = browserProvider.NAMESPACE + '__availability_probe__:';
+    const prefix = browserProvider.AVAILABILITY_PROBE_PREFIX;
     const observed = [];
     let mutations = 0;
     return withMockWindow({ localStorage: {
@@ -154,6 +154,42 @@ async function withMockWindow(mockWindow, fn) {
     }}, () => {
       assert.strictEqual(browserProvider.isAvailable(),false);
       assert.strictEqual(store.size,1);
+    });
+  });
+
+  await test('STORAGE-15', () => {
+    const ns=browserProvider.NAMESPACE, prefix=browserProvider.AVAILABILITY_PROBE_PREFIX;
+    const existing=[[ns+'deal:retained','retained bytes'],[ns+'__availability_probe__:legacy','legacy bytes'],[prefix+'other-tab','other probe']];
+    const store=new Map(existing); let crashKey;
+    return withMockWindow({localStorage:{
+      getItem:k=>store.has(k)?store.get(k):null,
+      setItem:(k,v)=>{store.set(k,v);crashKey=k;throw Error('Synthetic interruption after durable probe write');},
+      removeItem:k=>store.delete(k),
+    }},()=>{
+      assert.strictEqual(browserProvider.isAvailable(),false);
+      assert.ok(crashKey.startsWith(prefix));
+      assert.ok(!crashKey.startsWith(ns));
+      assert.deepStrictEqual([...store].filter(([k])=>k.startsWith(ns)),existing.filter(([k])=>k.startsWith(ns)));
+      assert.strictEqual(store.get(prefix+'other-tab'),'other probe');
+    });
+  });
+
+  await test('STORAGE-16', () => {
+    const prefix=browserProvider.AVAILABILITY_PROBE_PREFIX, ns=browserProvider.NAMESPACE;
+    const orphan=prefix+'a'.repeat(32), old=ns+'__availability_probe__:'+'b'.repeat(32);
+    const store=new Map([[orphan,'a'.repeat(32)],[old,'b'.repeat(32)],[ns+'deal:prior','prior bytes']]);
+    const before=[...store];let removed=[];
+    return withMockWindow({localStorage:{
+      getItem:k=>store.has(k)?store.get(k):null,
+      setItem:(k,v)=>store.set(k,v),
+      removeItem:k=>{removed.push(k);store.delete(k);},
+    }},()=>{
+      assert.strictEqual(browserProvider.isAvailable(),true);
+      assert.deepStrictEqual([...store],before);
+      assert.strictEqual(removed.length,1);
+      assert.ok(removed[0].startsWith(prefix));
+      assert.notStrictEqual(removed[0],orphan);
+      assert.notStrictEqual(removed[0],old);
     });
   });
 
