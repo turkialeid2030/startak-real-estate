@@ -2,7 +2,7 @@
 // Proves the package is fully self-contained: builds, runs every regression
 // test, confirms zero external /mnt/user-data dependency, and verifies the
 // source-bound release manifest emitted into the built artifact.
-const { execSync } = require('child_process');
+const {runNpmSync}=require('../tools/portable-npm');
 const {runRegressionScript}=require('../tools/regression-process-boundary');
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +16,7 @@ if(typeof reuseExistingBuild!=='boolean')throw Error('PACKAGE_BUILD_MODE_INVALID
 // Standalone invocation always builds. Only the canonical release orchestrator
 // calls this internal function after its own successful fresh production build.
 console.log('=== STEP 1: build ===');
-if(!reuseExistingBuild)execSync('npm run build', { cwd: ROOT, stdio: 'inherit' });
+if(!reuseExistingBuild)runNpmSync(['run','build'], { cwd: ROOT, stdio: 'inherit' });
 else {
  if(!fs.existsSync(path.join(ROOT,'dist','assets'))||!fs.existsSync(path.join(ROOT,'dist','release-manifest.json'))||!fs.existsSync(path.join(ROOT,'dist','asset-manifest.json')))throw Error('PACKAGE_EXISTING_BUILD_MISSING');
  console.log('PACKAGE_BUILD_REUSED_IN_CANONICAL_PROCESS=true');

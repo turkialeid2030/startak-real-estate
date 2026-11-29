@@ -8,6 +8,7 @@ import {verifyDeployedAssets} from './verify-deployed-assets.mjs';
 import {validatedProtectedPreviewUrl} from './verify-protected-preview.mjs';
 const require=createRequire(import.meta.url),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {parseConcurrency,runPreviewBrowserLanes}=require('./batch-browser-lanes');
+const {npmInvocation}=require('./portable-npm');
 export const REQUIRED=Object.freeze(['release','reference','reference-clean','market-browser','appraisal-browser','identity-browser','dated-browser','sectors-browser','owner-browser','export-browser','cross-browser','ocr-browser','document-tables-browser','locale-browser']);
 
 export function summarize({sha,checks,observations,requestCount}){
@@ -110,7 +111,8 @@ async function execute(){
  const browserConcurrency=parseConcurrency(process.env.STARTAK_BATCH_BROWSER_CONCURRENCY);
  const batchStarted=performance.now();
  await fs.mkdir(outDir,{recursive:true});const checks=[];
- checks.push(await command('release','npm',['run','release:verify'],outDir));
+ const npm=npmInvocation(['run','release:verify']);
+ checks.push(await command('release',npm.command,npm.args,outDir));
  checks.push(await command('reference','python3',['tests/reference/build_d05_monthly_reference.py'],outDir));
  checks.push(await command('reference-clean','git',['diff','--exit-code','--','tests/reference/D05-monthly-reference.json'],outDir));
  for(const [id,file] of [['market-browser','run_location_market_study_ci.mjs'],['appraisal-browser','run_appraisal_assurance_ci.mjs'],['identity-browser','run_audit_d06_d07_ci.mjs'],['dated-browser','run_d05_dated_research_ci.mjs']])checks.push(await command(id,'node',['tests/e2e/'+file],outDir));

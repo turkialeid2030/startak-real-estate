@@ -4,6 +4,7 @@
 // MUST invoke this script rather than reinventing its own checks.
 // Fail-closed: any mandatory step failing exits non-zero immediately.
 const { execFileSync } = require('child_process');
+const {runNpmSync}=require('./portable-npm');
 const {runRegressionScript}=require('./regression-process-boundary');
 const fs = require('fs');
 const path = require('path');
@@ -170,7 +171,7 @@ step('TEST_DISCOVERY_AND_REGRESSION', () => {
 
 step('PRODUCTION_BUILD', () => {
   if (fs.existsSync(path.join(ROOT, 'dist'))) fs.rmSync(path.join(ROOT, 'dist'), { recursive: true });
-  execFileSync('npm', ['run', 'build'], { cwd: ROOT, stdio: 'pipe' });
+  runNpmSync(['run', 'build'], { cwd: ROOT, stdio: 'pipe' });
   if (!fs.existsSync(path.join(ROOT, 'dist', 'assets'))) throw new Error('dist/assets not produced');
   canonicalBuildSucceeded=true;
 });
@@ -196,7 +197,7 @@ step('VERIFY_PACKAGE', () => {
 
 step('NPM_AUDIT_RELEASE_THRESHOLD', () => {
   let out;
-  try { out = execFileSync('npm', ['audit', '--json'], { cwd: ROOT, encoding: 'utf8' }); }
+  try { out = runNpmSync(['audit', '--json'], { cwd: ROOT, encoding: 'utf8' }); }
   catch (e) {
     if (!e.stdout || e.signal || e.status !== 1) throw new Error('NPM_AUDIT_EXECUTION_FAILED');
     out = e.stdout;

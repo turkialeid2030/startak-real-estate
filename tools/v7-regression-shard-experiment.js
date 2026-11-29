@@ -3,6 +3,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const {execFileSync}=require('node:child_process');
+const {runNpmSync}=require('./portable-npm');
 const {performance}=require('node:perf_hooks');
 const {discoverRegressionTests}=require('./regression-test-discovery');
 const {runRegressionScript}=require('./regression-process-boundary');
@@ -53,7 +54,7 @@ function run(index,out){
  const ctx=context(),files=partition(manifest(),index);
  const pre=phase(files);
  let build='PASS';
- try{fs.rmSync(path.join(ROOT,'dist'),{recursive:true,force:true});execFileSync('npm',['run','build'],{cwd:ROOT,stdio:'pipe',timeout:180000});if(!fs.existsSync(path.join(ROOT,'dist','assets')))throw Error('BUILD_OUTPUT_MISSING');}catch{build='FAIL';}
+ try{fs.rmSync(path.join(ROOT,'dist'),{recursive:true,force:true});runNpmSync(['run','build'],{cwd:ROOT,stdio:'pipe',timeout:180000});if(!fs.existsSync(path.join(ROOT,'dist','assets')))throw Error('BUILD_OUTPUT_MISSING');}catch{build='FAIL';}
  const post=build==='PASS'?phase(files):null;
  const record={schemaVersion:1,...ctx,index,build,pre,post};
  fs.mkdirSync(path.dirname(out),{recursive:true});fs.writeFileSync(out,JSON.stringify(record));
