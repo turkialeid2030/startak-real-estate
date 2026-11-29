@@ -24,8 +24,12 @@ function evaluateCanonicalMethodReplay(input={}){
    const id=method?.id,expected=method?.sourceResult;
    if(typeof id!=='string'||!id.trim()||ids.has(id)){blockers.push('C3_REPLAY_DUPLICATE_OR_INVALID_ID');continue;}
    ids.add(id);
-   const v=expected?.modelVersion,model=models[v],engine=engines[v],packet=Object.hasOwn(packets,id)?packets[id]:null;
-   if(!model||typeof engine!=='function'||!safe(packet)){blockers.push('C3_REPLAY_PACKET_OR_MODEL_REQUIRED:'+id);continue;}
+   const v=expected?.modelVersion;
+   // JSON objects/arrays are not registry keys. Reject before property-key
+   // coercion, which can throw or alias a recognized model version.
+   if(typeof v!=='string'||!Object.hasOwn(models,v)||!Object.hasOwn(engines,v)){blockers.push('C3_REPLAY_PACKET_OR_MODEL_REQUIRED:'+id);continue;}
+   const model=models[v],engine=engines[v],packet=Object.hasOwn(packets,id)?packets[id]:null;
+   if(typeof engine!=='function'||!safe(packet)){blockers.push('C3_REPLAY_PACKET_OR_MODEL_REQUIRED:'+id);continue;}
    if(packet.caseId!==caseId||expected.caseId!==caseId||packet.propertyRef!==propertyRef||expected.propertyRef!==propertyRef||strictCalendarDateMs(packet.valuationDate)!==date||strictCalendarDateMs(expected.valuationDate)!==date){blockers.push('C3_REPLAY_SCOPE_MISMATCH:'+id);continue;}
    const preparationDates=['preparedAt','reconciledAt','asOf'].filter(k=>Object.hasOwn(packet,k)).map(k=>strictCalendarDateMs(packet[k]));
    if(!preparationDates.length||preparationDates.some(d=>!Number.isFinite(d)||d<date||d>cutoff)){blockers.push('C3_REPLAY_PREPARATION_WINDOW_INVALID:'+id);continue;}
