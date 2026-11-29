@@ -17,12 +17,39 @@ let checks=0;const ok=v=>{assert.ok(v);checks++;};
  const script=block.split('\n').map(line=>line.startsWith('          ')?line.slice(10):line).join('\n');
  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'startak-production-target-'));
  try{
-  fs.writeFileSync(path.join(directory,'git'),'#!'+process.execPath+'\nconsole.log(process.env.STARTAK_SYNTHETIC_MAIN+"\\trefs/heads/main");\n',{mode:0o755});
-  fs.writeFileSync(path.join(directory,'npx'),'#!'+process.execPath+'\nrequire("node:fs").writeFileSync(process.env.STARTAK_SYNTHETIC_LOG,JSON.stringify(process.argv.slice(2)));\n',{mode:0o755});
+  // These functions are injected into the synthetic Bash invocation only.
+  // Export the git function through a dedicated executable shim for the Node
+  // child; use a Node JS preload to intercept only the exact remote query.
+  const preload=path.join(directory,'remote.cjs');
+  fs.writeFileSync(preload,[
+   "const cp=require('node:child_process'),original=cp.execFileSync;",
+   "cp.execFileSync=function(command,args,options){",
+   " if(command==='git'){",
+   "  require('node:assert/strict').deepEqual(args,['ls-remote','https://github.com/synthetic-owner/synthetic-repository.git','refs/heads/main']);",
+   "  return process.env.STARTAK_SYNTHETIC_MAIN+'\\trefs/heads/main\\n';",
+   " }",
+   " throw Error('UNEXPECTED_SYNTHETIC_SUBPROCESS');",
+   "};",
+   "require('node:module').syncBuiltinESMExports();",
+  ].join('\n'));
+  const record=path.join(directory,'record.cjs');
+  fs.writeFileSync(record,"require('node:fs').writeFileSync(process.env.STARTAK_SYNTHETIC_LOG,JSON.stringify(process.argv.slice(2)));");
+  let bash='bash';
+  if(process.platform==='win32'){
+   const gitPaths=execFileSync('where.exe',['git.exe'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim().split(/\r?\n/);
+   const candidates=gitPaths.map(p=>path.resolve(path.dirname(p),'../bin/bash.exe'));
+   bash=candidates.find(p=>fs.existsSync(p));
+   assert.ok(bash,'Installed Git Bash required for workflow shell proof');
+  }
+  const harness=[
+   'node() { "$STARTAK_TEST_NODE" --require "$STARTAK_TEST_PRELOAD" "$@"; }',
+   'npx() { "$STARTAK_TEST_NODE" "$STARTAK_TEST_RECORD" "$@"; }',
+   script,
+  ].join('\n');
   for(const moved of [false,true]){
    const log=path.join(directory,moved?'moved.json':'matching.json');
-   const env={...process.env,PATH:directory+path.delimiter+process.env.PATH,GITHUB_REPOSITORY:repo,EXPECTED_MAIN_SHA:sha,CF_PROJECT_NAME:'synthetic-project',STARTAK_SYNTHETIC_MAIN:moved?'b'.repeat(40):sha,STARTAK_SYNTHETIC_LOG:log};
-   let error;try{execFileSync('bash',['-c',script],{cwd:path.resolve(__dirname,'../..'),env,stdio:'pipe'});}catch(e){error=e;}
+   const env={...process.env,STARTAK_TEST_NODE:process.execPath,STARTAK_TEST_PRELOAD:preload,STARTAK_TEST_RECORD:record,GITHUB_REPOSITORY:repo,EXPECTED_MAIN_SHA:sha,CF_PROJECT_NAME:'synthetic-project',STARTAK_SYNTHETIC_MAIN:moved?'b'.repeat(40):sha,STARTAK_SYNTHETIC_LOG:log};
+   let error;try{execFileSync(bash,['--noprofile','--norc','-c',harness],{cwd:path.resolve(__dirname,'../..'),env,stdio:'pipe'});}catch(e){error=e;}
    if(moved){ok(error&&error.status!==0);ok(!fs.existsSync(log));ok(error.stderr.toString().includes('PRODUCTION_MAIN_MOVED'));}
    else{assert.equal(error,undefined);checks++;assert.deepEqual(JSON.parse(fs.readFileSync(log)),['wrangler','pages','deploy','dist','--project-name','synthetic-project','--branch','main','--commit-hash',sha]);checks++;}
   }

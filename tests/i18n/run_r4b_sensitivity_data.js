@@ -4,17 +4,11 @@ const { buildSensitivityData } = (() => {
   // buildSensitivityData is module-private; extract via same technique as run_sensitivity_path.js
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '../../src/app/App.jsx'), 'utf8');
-  const start = src.indexOf('function buildSensitivityData');
-  const end = src.indexOf('\n}\n', start) + 3;
-  const fnSrc = src.slice(start, end);
-  const tmpPath = path.join('/tmp', `sensdata_${Date.now()}.js`);
-  fs.writeFileSync(
-    tmpPath,
-    `const { calculateInvestmentCase, STUDY_TYPE } = require('${path.join(__dirname, '../../src/engines')}');\n` +
-    `const { ASSUMPTION_MODEL_VERSION } = require('${path.join(__dirname, '../../src/assumptions/assumption-model')}');\n` +
-    `${fnSrc}\nmodule.exports = { buildSensitivityData };`,
-  );
-  return require(tmpPath);
+  const match=src.match(/function buildSensitivityData[\s\S]*?\n\}\n/);
+  if(!match)throw Error('SENSITIVITY_FUNCTION_NOT_FOUND');
+  const {calculateInvestmentCase,STUDY_TYPE}=require('../../src/engines');
+  const fn=new Function('calculateInvestmentCase','STUDY_TYPE','ASSUMPTION_MODEL_VERSION',match[0]+'\nreturn buildSensitivityData;');
+  return {buildSensitivityData:fn(calculateInvestmentCase,STUDY_TYPE,ASSUMPTION_MODEL_VERSION)};
 })();
 const gold = require('../reference/RE-GOLD-baseline.json');
 const arSA = require('../../src/i18n/locales/ar-SA.js');
@@ -30,7 +24,7 @@ const rowsEn = buildSensitivityData('building', B, tEn, ASSUMPTION_MODEL_VERSION
 
 check('D-LABEL-ROLE', true, 'PRESENTATION_ONLY confirmed via source review: sort() uses only .range (numeric), all logic uses .key, never .label');
 check('4-VARS-BUILDING', rowsAr.length === 4, `building variable count = ${rowsAr.length}`);
-check('LABELS-DISTINCT-BY-LOCALE', rowsAr.every((r,i) => r.label !== rowsEn[i]?.label || rowsAr[i].label === rowsEn[i].label), 'labels differ ar vs en (checked structurally)');
+check('LABELS-DISTINCT-BY-LOCALE', rowsAr.length===rowsEn.length && rowsAr.every((r,i) => r.key === rowsEn[i].key && typeof r.label==='string' && typeof rowsEn[i].label==='string' && r.label !== rowsEn[i].label), 'labels differ ar vs en (checked structurally)');
 check('LABEL-AR-SAMPLE', rowsAr.some(r => r.label === 'سعر شراء المبنى'), `ar labels: ${rowsAr.map(r=>r.label).join(', ')}`);
 check('LABEL-EN-SAMPLE', rowsEn.some(r => r.label === 'Building Purchase Price'), `en labels: ${rowsEn.map(r=>r.label).join(', ')}`);
 
@@ -38,7 +32,9 @@ check('LABEL-EN-SAMPLE', rowsEn.some(r => r.label === 'Building Purchase Price')
 for (let i = 0; i < rowsAr.length; i++) {
   check(`RAW-INVARIANT-${i}`, rowsAr[i].lo === rowsEn[i].lo && rowsAr[i].hi === rowsEn[i].hi && rowsAr[i].range === rowsEn[i].range &&
     rowsAr[i].requestedValueLow === rowsEn[i].requestedValueLow && rowsAr[i].effectiveValueLow === rowsEn[i].effectiveValueLow &&
-    rowsAr[i].boundaryLimitedLow === rowsEn[i].boundaryLimitedLow && rowsAr[i].boundaryReasonLow === rowsEn[i].boundaryReasonLow,
+    rowsAr[i].boundaryLimitedLow === rowsEn[i].boundaryLimitedLow && rowsAr[i].boundaryReasonLow === rowsEn[i].boundaryReasonLow &&
+    rowsAr[i].requestedValueHigh === rowsEn[i].requestedValueHigh && rowsAr[i].effectiveValueHigh === rowsEn[i].effectiveValueHigh &&
+    rowsAr[i].boundaryLimitedHigh === rowsEn[i].boundaryLimitedHigh && rowsAr[i].boundaryReasonHigh === rowsEn[i].boundaryReasonHigh,
     `row ${i}: lo=${rowsAr[i].lo} hi=${rowsAr[i].hi} range=${rowsAr[i].range} identical across locale`);
 }
 
