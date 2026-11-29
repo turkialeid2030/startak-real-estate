@@ -36,7 +36,7 @@ async function act(page,action,leaseId,date,index){
    },{ns:NAMESPACE,seed});
    const prefix=DIR+'/'+name+'-'+width;
    try{
-    await page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});await page.getByTitle(ar.actions.savedDeals,{exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:seed.name,exact:true}).click();
+    await page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});await page.getByTitle(ar.actions.savedDeals,{exact:true}).click();await page.getByRole('dialog').getByRole('button',{name:seed.name,exact:true}).click();
     const before=await study(page);eq(before.operatingReport.contractRunoff.totals.contractRent,1240000);
     const terms=page.getByTestId('riai-rent-roll-collections-workspace').locator('form').first();
     await terms.locator('select').selectOption('LEASE-1');await terms.getByLabel(ar.riai.periodicBaseRent,{exact:true}).fill('١٢٠٠٠٠٠');await terms.getByLabel(ar.riai.leaseEnd,{exact:true}).fill('2027-01-01');

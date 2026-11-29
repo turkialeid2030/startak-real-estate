@@ -96,11 +96,11 @@ async function readBarrier(probe,cut){
 }
 async function openApp(owned){
  const errors=[];owned.page.on('pageerror',e=>errors.push(e.message));
- await owned.page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});
+ await owned.page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
  const source=await owned.page.locator('meta[name="startak-source-commit"]').getAttribute('content');
  eq(source,process.env.STARTAK_SOURCE_COMMIT,'Process-crash browser is testing the exact CI/public source');
  const dialog=await panel(owned.page);ok(await owned.page.evaluate(()=>isSecureContext&&typeof navigator.locks?.request==='function'),'Real secure-context Web Locks required');
- eq(owned.context.pages().map(p=>p.url()),[preview.url+'/'],'Only the observed app tab may access this profile');
+ eq(owned.context.pages().map(p=>p.url()),[preview.url+'/?ownerView=advanced'],'Only the observed app tab may access this profile');
  return {dialog,errors};
 }
 async function invoke(owned,kind,dialog){
@@ -169,7 +169,7 @@ async function verifyReopen(profile,previous,completed,label){
    firstReceipt=await kill(owned);killCount++;eq(firstReceipt,{code:null,signal:'SIGKILL'});await operation.catch(()=>{});
    if(plan.recoveryCut){
     owned=await launch(profile);const recoveryProbe=await armed(owned,plan.recoveryCut,{startup:true});
-    const navigation=owned.page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});navigation.catch(()=>{});
+    const navigation=owned.page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});navigation.catch(()=>{});
     const recovery=await readBarrier(recoveryProbe,plan.recoveryCut);
     ok(new Map(recovery.startup).has(JOURNAL_KEY),'Recovery kill requires a real persisted pending journal');
     await delay(6500);secondReceipt=await kill(owned);killCount++;eq(secondReceipt,{code:null,signal:'SIGKILL'});await navigation.catch(()=>{});
