@@ -9,6 +9,7 @@ import {validatedProtectedPreviewUrl} from './verify-protected-preview.mjs';
 const require=createRequire(import.meta.url),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const {parseConcurrency,runPreviewBrowserLanes}=require('./batch-browser-lanes');
 const {npmInvocation}=require('./portable-npm');
+const {jobInvocation}=require('./windows-job-runner');
 export const REQUIRED=Object.freeze(['release','reference','reference-clean','market-browser','appraisal-browser','identity-browser','dated-browser','sectors-browser','owner-browser','export-browser','cross-browser','ocr-browser','document-tables-browser','locale-browser']);
 
 export function summarize({sha,checks,observations,requestCount}){
@@ -69,10 +70,12 @@ export async function runInitialPreviewStages(run,concurrency=2){
 export async function command(id,cmd,args,outDir,timeoutMs=20*60*1000){
  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>20*60*1000)throw TypeError('BATCH_STAGE_TIMEOUT_INVALID');
  const started=performance.now();
+ let invocation;
+ try{invocation=jobInvocation(cmd,args);}catch{return {id,status:'FAIL',reason:'WINDOWS_JOB_RUNNER_UNAVAILABLE',durationMs:Math.round(performance.now()-started)};}
  const file=path.join(outDir,id+'.log'),stream=createWriteStream(file);let bytes=0,overflow=false,writeFailed=false,timedOut=false;
  stream.on('error',()=>{writeFailed=true;});
  const group=process.platform!=='win32';
- const child=spawn(cmd,args,{cwd:root,env:process.env,stdio:['ignore','pipe','pipe'],detached:group});
+ const child=spawn(invocation.command,invocation.args,{cwd:root,env:process.env,stdio:['ignore','pipe','pipe'],detached:group,windowsHide:true});
  let stopping=false;
  const stop=()=>{
   if(stopping)return;stopping=true;
