@@ -39,6 +39,43 @@ const assert = require('node:assert/strict');
   }
   assert.deepEqual(await settleGatewayQuota(binding({settled:true,overage:false}),{id:quotaInput.id,actualTokens:50}),{ok:true});checks++;
   console.log('RIAI_QUOTA_ACK_CONTRADICTION=PASS checks=13 synthetic_network=true');
+  // Test the complete transport deadline, including a non-cooperative actor
+  // adapter and a stalled response stream. All quota calls run in parallel.
+  let lateReserve,lateSettle,reserveSignal,settleSignal,bodySignal;
+  let reserveCancelled=false,settleCancelled=false,bodyCancelled=false,rejectedCancelled=false;
+  const delayed=fetch=>({idFromName:n=>n,get:()=>({fetch})});
+  const reservePending=reserveGatewayQuota(delayed((_url,options)=>{
+    reserveSignal=options.signal;return new Promise(resolve=>{lateReserve=resolve;});
+  }),quotaInput);
+  const settlementInput={id:quotaInput.id,actualTokens:50};
+  const settlePending=settleGatewayQuota(delayed((_url,options)=>{
+    settleSignal=options.signal;return new Promise(resolve=>{lateSettle=resolve;});
+  }),settlementInput);
+  const bodyPending=reserveGatewayQuota(delayed(async(_url,options)=>{
+    bodySignal=options.signal;
+    return new Response(new ReadableStream({cancel(){bodyCancelled=true;}}));
+  }),quotaInput);
+  const rejected=await reserveGatewayQuota(delayed(async()=>new Response(new ReadableStream({cancel(){rejectedCancelled=true;}}),{status:503})),quotaInput);
+  const unavailable={allowed:false,status:503,code:'AI_ATOMIC_QUOTA_UNAVAILABLE'};
+  assert.deepEqual(rejected,unavailable);checks++;
+  assert.equal(rejectedCancelled,true);checks++;
+  let quotaWatchdog;
+  let transportResults;
+  try{
+    transportResults=await Promise.race([Promise.all([reservePending,settlePending,bodyPending]),new Promise((_,reject)=>{
+      quotaWatchdog=setTimeout(()=>reject(Error('QUOTA_TRANSPORT_TEST_WATCHDOG')),8000);
+    })]);
+  }finally{clearTimeout(quotaWatchdog);}
+  assert.deepEqual(transportResults,[unavailable,{ok:false,code:'AI_ATOMIC_QUOTA_UNAVAILABLE'},unavailable]);checks++;
+  for(const signal of [reserveSignal,settleSignal,bodySignal]){assert.equal(signal?.aborted,true);checks++;}
+  lateReserve(new Response(new ReadableStream({cancel(){reserveCancelled=true;}})));
+  lateSettle(new Response(new ReadableStream({cancel(){settleCancelled=true;}})));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reserveCancelled,true);checks++;
+  assert.equal(settleCancelled,true);checks++;
+  assert.equal(bodyCancelled,true);checks++;
+  console.log('RIAI_QUOTA_TRANSPORT_DEADLINE=PASS checks=9 synthetic_network=true');
+
   const request = new Request('https://synthetic.example.test/api/riai/ai-assist');
   const env = {RIAI_TURNSTILE_SECRET_KEY:'synthetic-placeholder'};
   const args = {request,env,token:'synthetic-token'};
