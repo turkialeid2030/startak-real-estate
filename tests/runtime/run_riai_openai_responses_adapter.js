@@ -193,6 +193,33 @@ async function main() {
       assert.strictEqual(res.status,502);
       assert.strictEqual((await res.json()).code,code);
     }
+    // Wrong-model responses cannot refund the qualified reservation.
+    // A reported, internally consistent overage must block subsequent dispatch.
+    const mismatchEnv=modern('gpt-6.2-sol');
+    let mismatchCalls=0;
+    global.fetch=async()=>{mismatchCalls++;return jsonResponse({status:'completed',model:'gpt-6-luna',usage:{input_tokens:100,output_tokens:80,total_tokens:180}});};
+    const mismatch=await onRequestPost({request:request(),env:mismatchEnv});
+    assert.strictEqual(mismatch.status,502);
+    assert.strictEqual((await mismatch.json()).code,'AI_PROVIDER_MODEL_MISMATCH');
+    const reservations=()=>[...mismatchEnv.RIAI_AI_QUOTA.state.data.entries()].filter(([key])=>key.startsWith('reservation:')).map(([,value])=>value);
+    const initial=reservations();
+    assert.strictEqual(initial.length,1);
+    assert.strictEqual(initial[0].state,'RESERVED');
+    const overage=initial[0].tokens+1;
+    global.fetch=async()=>{mismatchCalls++;return jsonResponse({status:'completed',model:'gpt-6-luna',usage:{input_tokens:overage,output_tokens:0,total_tokens:overage}});};
+    const excess=await onRequestPost({request:request(),env:mismatchEnv});
+    assert.strictEqual(excess.status,503);
+    const excessBody=await excess.json();
+    assert.strictEqual(excessBody.code,'AI_QUOTA_SETTLEMENT_REJECTED');
+    assert.strictEqual(excessBody.providerRequestAttempted,true);
+    assert.strictEqual(excessBody.automaticRetryAllowed,false);
+    assert.strictEqual(reservations().filter(x=>x.state==='SETTLED'&&x.actualTokens===overage).length,1);
+    assert.ok([...mismatchEnv.RIAI_AI_QUOTA.state.data.entries()].some(([key,value])=>key.startsWith('blocked:')&&value===true));
+    const blocked=await onRequestPost({request:request(),env:mismatchEnv});
+    assert.strictEqual(blocked.status,503);
+    assert.strictEqual((await blocked.json()).providerRequestAttempted,false);
+    assert.strictEqual(mismatchCalls,2);
+    console.log('RIAI_MODEL_MISMATCH_QUOTA_BOUNDARY=PASS mocked_provider_only=true');
     const goodText=JSON.stringify(providerResult());
     const msg=(content,extra={})=>({type:'message',role:'assistant',content,...extra});
     const outputText=text=>({type:'output_text',text});

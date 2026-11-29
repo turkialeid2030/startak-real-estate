@@ -650,11 +650,21 @@ async function handleRequestPost(context) {
     await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_FAILED', reasonCode: 'AI_PROVIDER_RESPONSE_INVALID_JSON', model, tokenLimit: outputBudget.value, startedAt });
     return json({ ok: false, code: 'AI_PROVIDER_RESPONSE_INVALID_JSON', aiModelUsed: false, providerRequestAttempted: true, automaticRetryAllowed: false }, 502);
   }
+  const actualTokens = verifiedUsage(providerPayload, protocol.value);
   if(modelPolicy.profile&&!matchesReportedModel(model,providerPayload?.model)){
+    // Unknown model pricing is not qualified. Never release its reservation
+    // on lower or absent usage, but reconcile a verified token overage so
+    // the quota actor blocks further dispatch pending reconciliation.
+    if(actualTokens!==null&&actualTokens>inputBound+outputBudget.value){
+      const settlement=await settleGatewayQuota(env.RIAI_AI_QUOTA,{id:quotaReservationId,actualTokens});
+      if(!settlement.ok){
+        await recordAudit(context,{access,snapshot:body.decisionSnapshot,outcome:'QUOTA_SETTLEMENT_FAILED',reasonCode:settlement.code,model,startedAt});
+        return json({ok:false,code:settlement.code,aiModelUsed:false,providerRequestAttempted:true,automaticRetryAllowed:false},503);
+      }
+    }
     await recordAudit(context,{access,snapshot:body.decisionSnapshot,outcome:'PROVIDER_FAILED',reasonCode:'AI_PROVIDER_MODEL_MISMATCH',model,tokenLimit:outputBudget.value,startedAt});
     return json({ok:false,code:'AI_PROVIDER_MODEL_MISMATCH',aiModelUsed:false,providerRequestAttempted:true,automaticRetryAllowed:false},502);
   }
-  const actualTokens = verifiedUsage(providerPayload, protocol.value);
   if (actualTokens !== null) {
     const settlement = await settleGatewayQuota(env.RIAI_AI_QUOTA, {id:quotaReservationId,actualTokens});
     if (!settlement.ok) {
