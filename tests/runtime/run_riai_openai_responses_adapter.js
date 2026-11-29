@@ -239,6 +239,34 @@ async function main() {
       const data=await res.json();
       assert.strictEqual(res.status,502,JSON.stringify(data));assert.strictEqual(data.code,code);assert.strictEqual(data.aiModelUsed,false);assert.strictEqual(data.result,undefined);
     }
+    // Chat Completions remains a compatibility path, but a foreign speaker,
+    // malformed tool metadata or non-text refusal cannot become advice.
+    const chat=()=>env({RIAI_AI_PROVIDER_PROTOCOL:'CHAT_COMPLETIONS',RIAI_AI_PROVIDER_URL:'https://api.openai.com/v1/chat/completions'});
+    const chatMessage={role:'assistant',content:goodText};
+    const chatCases=[
+      [{...chatMessage,role:'user'},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,role:'tool'},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,role:null},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,tool_calls:{}},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,tool_calls:false},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,tool_calls:[{type:'function'}]},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,function_call:false},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,refusal:0},'AI_PROVIDER_RESPONSE_UNSUPPORTED'],
+      [{...chatMessage,refusal:'DECLINED'},'AI_PROVIDER_REFUSAL'],
+    ];
+    for(const [message,code] of chatCases){
+      global.fetch=async()=>jsonResponse({choices:[{finish_reason:'stop',message}]});
+      const res=await onRequestPost({request:request(),env:chat()});const data=await res.json();
+      assert.strictEqual(res.status,502,JSON.stringify(data));assert.strictEqual(data.code,code);
+      assert.strictEqual(data.aiModelUsed,false);assert.strictEqual(data.result,undefined);
+      assert.strictEqual(data.providerRequestAttempted,true);assert.strictEqual(data.automaticRetryAllowed,false);
+    }
+    for(const message of [chatMessage,{content:goodText},{...chatMessage,tool_calls:[],function_call:null,refusal:null}]){
+      global.fetch=async()=>jsonResponse({choices:[{finish_reason:'stop',message}]});
+      const res=await onRequestPost({request:request(),env:chat()});const data=await res.json();
+      assert.strictEqual(res.status,200,JSON.stringify(data));assert.strictEqual(data.result.transactionAuthorized,false);
+    }
+    console.log('RIAI_CHAT_ENVELOPE_BOUNDARY=PASS rejected=9 accepted=3 mocked_provider_only=true');
     let malformedUrlCalls=0;
     global.fetch=async()=>{malformedUrlCalls++;return jsonResponse({});};
     for(const url of ['https://user:pass@api.openai.com/v1/responses','https://api.openai.com:8443/v1/responses','https://api.openai.com/v1/responses#fragment']){

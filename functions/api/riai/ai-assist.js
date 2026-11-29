@@ -355,10 +355,16 @@ function extractProviderJson(payload,protocol=PROVIDER_PROTOCOL.CHAT_COMPLETIONS
   } else {
     if(!Array.isArray(payload?.choices)||payload.choices.length!==1)return {error:'AI_PROVIDER_RESPONSE_UNSUPPORTED'};
     const choice=payload.choices[0],message=choice?.message;
-    if(message?.refusal)return {error:'AI_PROVIDER_REFUSAL'};
-    if(choice?.finish_reason==='length')return {error:'AI_PROVIDER_RESPONSE_INCOMPLETE'};
-    if((choice?.finish_reason!==undefined&&choice.finish_reason!=='stop')||message?.tool_calls?.length||message?.function_call)return {error:'AI_PROVIDER_RESPONSE_UNSUPPORTED'};
-    content=message?.content;
+    // Compatibility permits absent legacy role/finish metadata, not an
+    // explicitly foreign role or malformed tool/refusal envelope.
+    if(!choice||typeof choice!=='object'||Array.isArray(choice)||!message||typeof message!=='object'||Array.isArray(message))return {error:'AI_PROVIDER_RESPONSE_UNSUPPORTED'};
+    if(message.refusal!=null){
+      if(typeof message.refusal!=='string')return {error:'AI_PROVIDER_RESPONSE_UNSUPPORTED'};
+      if(message.refusal.trim())return {error:'AI_PROVIDER_REFUSAL'};
+    }
+    if(choice.finish_reason==='length')return {error:'AI_PROVIDER_RESPONSE_INCOMPLETE'};
+    if((choice.finish_reason!==undefined&&choice.finish_reason!=='stop')||(message.role!==undefined&&message.role!=='assistant')||(message.tool_calls!=null&&(!Array.isArray(message.tool_calls)||message.tool_calls.length!==0))||message.function_call!=null)return {error:'AI_PROVIDER_RESPONSE_UNSUPPORTED'};
+    content=message.content;
   }
   if (typeof content !== 'string' || !content.trim()) return { error: 'AI_PROVIDER_RESPONSE_UNSUPPORTED' };
   try { return { value: JSON.parse(content) }; } catch (_) { return { error: 'AI_PROVIDER_JSON_INVALID' }; }
