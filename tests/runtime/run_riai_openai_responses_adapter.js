@@ -2,7 +2,6 @@
 'use strict';
 
 const assert = require('assert');
-const path = require('path');
 
 class FakeKV {
   constructor() { this.map = new Map(); }
@@ -71,8 +70,7 @@ function jsonResponse(payload, status = 200) {
 }
 
 async function main() {
-  const modulePath = path.join(__dirname, '..', '..', 'functions', 'api', 'riai', 'ai-assist.js');
-  const { onRequestPost } = await import(modulePath);
+  const { onRequestPost } = await import('../../functions/api/riai/ai-assist.js');
   const originalFetch = global.fetch;
   try {
     let providerCalls = 0;

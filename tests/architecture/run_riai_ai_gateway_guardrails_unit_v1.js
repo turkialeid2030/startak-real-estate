@@ -1,9 +1,8 @@
 'use strict';
 const assert = require('assert');
-const path = require('path');
 class FakeKV { constructor(){ this.map=new Map(); } async get(k){ return this.map.get(k) ?? null; } async put(k,v){ this.map.set(k,v); } }
 (async () => {
-  const g = await import(path.join(__dirname, '..', '..', 'functions/api/riai/_guardrails.mjs'));
+  const g = await import('../../functions/api/riai/_guardrails.mjs');
   const valid = { schemaVersion:1, capability:'RESIDENTIAL_INCOME_ACQUISITION_AI_ASSIST', governance:{ rawOperatingCaseIncluded:false, tenantNamesIncluded:false, evidenceDocumentTextIncluded:false, automaticInvestmentRecommendationAllowed:false, legalConclusionAllowed:false, transactionAuthorizationAllowed:false } };
   assert.equal(g.enforceSnapshotDataDiscipline(valid).ok, true);
   const spoof = JSON.parse(JSON.stringify(valid)); spoof.note = 'Tenant: Ahmed Al-Otaibi';
