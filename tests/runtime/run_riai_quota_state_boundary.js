@@ -72,7 +72,8 @@ const assert = require('node:assert/strict');
   const t=storage();t.data.set('blocked:'+day,false);
   assert.equal((await reserveQuota(t,fixture)).allowed,true);checks++;
   t.data.set('tokens:'+day,null);const corruptSnapshot=structuredClone(t.data);
-  assert.deepEqual(await settleQuota(t,{id:fixture.id,actualTokens:0}),{settled:false,code:'QUOTA_STORAGE_FAILED'});
+  assert.deepEqual(await settleQuota(t,{id:fixture.id,actualTokens:0}),{settled:false,code:'QUOTA_RECONCILIATION_REQUIRED'});
+  corruptSnapshot.set('blocked:'+day,true);
   assert.deepEqual(t.data,corruptSnapshot);checks++;
   // Two valid reservations make a safe-integer provider usage report
   // overflow the aggregate counter. The original state must survive while
@@ -107,11 +108,12 @@ const assert = require('node:assert/strict');
     assert.equal((await reserveQuota(t,f)).allowed,true);corruptOverageChecks++;
     if(value===undefined)t.data.delete('tokens:'+day);else t.data.set('tokens:'+day,value);
     const pre=structuredClone(t.data);
-    assert.deepEqual(await settleQuota(t,{id:f.id,actualTokens:5}),{settled:false,code:'QUOTA_STORAGE_FAILED'});corruptOverageChecks++;
-    assert.deepEqual(t.data,pre);corruptOverageChecks++;
     const expected=new Map(pre);expected.set('blocked:'+day,true);
+    assert.deepEqual(await settleQuota(t,{id:f.id,actualTokens:5}),{settled:false,code:'QUOTA_RECONCILIATION_REQUIRED'});corruptOverageChecks++;
+    assert.deepEqual(t.data,expected);corruptOverageChecks++;
     assert.deepEqual(await settleQuota(t,{id:f.id,actualTokens:11}),{settled:false,code:'QUOTA_RECONCILIATION_REQUIRED'});corruptOverageChecks++;
     assert.deepEqual(t.data,expected);corruptOverageChecks++;
+    assert.deepEqual(await reserveQuota(t,{...f,id:'synthetic-invocation-005'}),{allowed:false,code:value===null||value===-1||value==='10'||value===10.5?'QUOTA_STORAGE_FAILED':'QUOTA_RECONCILIATION_REQUIRED'});checks++;
     // Simulate correction of the aggregate by a separate operator: a
     // corrected number alone cannot silently clear the persisted block.
     t.data.set('tokens:'+day,10);

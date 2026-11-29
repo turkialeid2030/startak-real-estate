@@ -16,13 +16,13 @@ async function call(binding, route, body) {
 export async function reserveGatewayQuota(binding, input) {
   try {
     const result = await call(binding, '/reserve', input);
-    if (result.allowed === true && result.replayed === false && result.id === input.id && result.reservedTokens === input.tokens
+    if (result && typeof result === 'object' && !Array.isArray(result) && !Object.hasOwn(result,'code') && result.allowed === true && result.replayed === false && result.id === input.id && result.reservedTokens === input.tokens
       && (!input.money || result.reservedUsdMicros === input.money.reservedUsdMicros)) return {...result,status:200};
     // A repeated reservation is never permission to dispatch again.
-    if ((result?.allowed === true && result.replayed === true && result.id === input.id)
+    if ((result?.allowed === true && !Object.hasOwn(result,'code') && result.replayed === true && result.id === input.id)
       || (result?.allowed === false && result.code === 'RESERVATION_CONFLICT'))
       return {allowed:false,status:409,code:'AI_REQUEST_ALREADY_RESERVED'};
-    const code = typeof result?.code === 'string' && Object.hasOwn(codes, result.code)
+    const code = result?.allowed === false && typeof result.code === 'string' && Object.hasOwn(codes, result.code)
       ? codes[result.code] : null;
     return {allowed:false,status:code?429:503,code:code||'AI_ATOMIC_QUOTA_REJECTED'};
   } catch (_) { return {allowed:false,status:503,code:'AI_ATOMIC_QUOTA_UNAVAILABLE'}; }
@@ -30,7 +30,7 @@ export async function reserveGatewayQuota(binding, input) {
 export async function settleGatewayQuota(binding, input) {
   try {
     const result = await call(binding, '/settle', input);
-    return result.settled === true && result.overage === false ? {ok:true} : {ok:false,code:'AI_QUOTA_SETTLEMENT_REJECTED'};
+    return result && typeof result === 'object' && !Array.isArray(result) && !Object.hasOwn(result,'code') && result.settled === true && result.overage === false ? {ok:true} : {ok:false,code:'AI_QUOTA_SETTLEMENT_REJECTED'};
   } catch (_) { return {ok:false,code:'AI_ATOMIC_QUOTA_UNAVAILABLE'}; }
 }
 export function verifiedUsage(payload, protocol) {

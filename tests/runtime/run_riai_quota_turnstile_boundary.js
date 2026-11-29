@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 
 (async () => {
-  const { reserveGatewayQuota } = await import('../../functions/api/riai/_quota-client.mjs');
+  const { reserveGatewayQuota,settleGatewayQuota } = await import('../../functions/api/riai/_quota-client.mjs');
   const { verifyTurnstile, TURNSTILE_ACTION } = await import('../../functions/api/riai/_public-ai-security.mjs');
   const quotaInput = {id:'synthetic-quota-invocation',tokens:100};
   const binding = payload => ({
@@ -31,6 +31,14 @@ const assert = require('node:assert/strict');
   assert.equal(allowed.allowed,true);
   assert.equal(allowed.status,200);
   checks++;
+  const validAck={allowed:true,replayed:false,id:quotaInput.id,reservedTokens:100};
+  for(const code of ['QUOTA_RECONCILIATION_REQUIRED','MINUTE_LIMIT',null,'']){
+    assert.deepEqual(await reserveGatewayQuota(binding({...validAck,code}),quotaInput),{allowed:false,status:503,code:'AI_ATOMIC_QUOTA_REJECTED'});checks++;
+    assert.deepEqual(await reserveGatewayQuota(binding({...validAck,replayed:true,code}),quotaInput),{allowed:false,status:503,code:'AI_ATOMIC_QUOTA_REJECTED'});checks++;
+    assert.deepEqual(await settleGatewayQuota(binding({settled:true,overage:false,code}),{id:quotaInput.id,actualTokens:50}),{ok:false,code:'AI_QUOTA_SETTLEMENT_REJECTED'});checks++;
+  }
+  assert.deepEqual(await settleGatewayQuota(binding({settled:true,overage:false}),{id:quotaInput.id,actualTokens:50}),{ok:true});checks++;
+  console.log('RIAI_QUOTA_ACK_CONTRADICTION=PASS checks=13 synthetic_network=true');
   const request = new Request('https://synthetic.example.test/api/riai/ai-assist');
   const env = {RIAI_TURNSTILE_SECRET_KEY:'synthetic-placeholder'};
   const args = {request,env,token:'synthetic-token'};
