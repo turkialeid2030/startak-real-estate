@@ -98,5 +98,28 @@ const assert = require('node:assert/strict');
   assert.equal(edge.data.get('tokens:'+day),Number.MAX_SAFE_INTEGER);checks++;
   assert.equal(edge.data.get('blocked:'+day),true);checks++;
   console.log('RIAI_QUOTA_OVERFLOW_BLOCK=PASS checks=13 synthetic_storage=true');
+  // Corrupt/missing aggregate must not erase a known overage. Preserve
+  // the counter and original reservation, including monetary evidence.
+  const money={reservedUsdMicros:20,limitUsdMicros:1000,model:'synthetic-model'};
+  let corruptOverageChecks=0;
+  for(const value of [undefined,null,-1,0,1,9,'10',10.5]){
+    const t=storage(),f={...fixture,money};
+    assert.equal((await reserveQuota(t,f)).allowed,true);corruptOverageChecks++;
+    if(value===undefined)t.data.delete('tokens:'+day);else t.data.set('tokens:'+day,value);
+    const pre=structuredClone(t.data);
+    assert.deepEqual(await settleQuota(t,{id:f.id,actualTokens:5}),{settled:false,code:'QUOTA_STORAGE_FAILED'});corruptOverageChecks++;
+    assert.deepEqual(t.data,pre);corruptOverageChecks++;
+    const expected=new Map(pre);expected.set('blocked:'+day,true);
+    assert.deepEqual(await settleQuota(t,{id:f.id,actualTokens:11}),{settled:false,code:'QUOTA_RECONCILIATION_REQUIRED'});corruptOverageChecks++;
+    assert.deepEqual(t.data,expected);corruptOverageChecks++;
+    // Simulate correction of the aggregate by a separate operator: a
+    // corrected number alone cannot silently clear the persisted block.
+    t.data.set('tokens:'+day,10);
+    const corrected=structuredClone(t.data);
+    assert.deepEqual(await reserveQuota(t,{...f,id:'synthetic-invocation-004',subjectHash:'b'.repeat(64)}),{allowed:false,code:'QUOTA_RECONCILIATION_REQUIRED'});corruptOverageChecks++;
+    assert.deepEqual(t.data,corrected);corruptOverageChecks++;
+  }
+  checks+=corruptOverageChecks;
+  console.log('RIAI_QUOTA_CORRUPT_COUNTER_BLOCK=PASS checks='+corruptOverageChecks+' synthetic_storage=true');
   console.log('V7_AI_QUOTA_STATE_BOUNDARY=PASS checks='+checks+' synthetic_storage=true');
 })().catch(error=>{console.error(error);process.exit(1);});

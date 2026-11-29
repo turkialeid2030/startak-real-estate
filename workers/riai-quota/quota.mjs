@@ -71,12 +71,21 @@ export async function settleQuota(storage, { id, actualTokens } = {}) {
         ? { settled: true, replayed: true, overage: actualTokens > reservation.tokens }
         : { settled: false, code: 'SETTLEMENT_CONFLICT' };
       const tokensKey = `tokens:${reservation.day}`;
-      const current = await count(tx, tokensKey);
+      const rawCounter = await tx.get(tokensKey);
       const overage = actualTokens > reservation.tokens;
-      // Even an unrepresentable verified overage must latch the daily block.
-      // Do not overwrite the last valid counter or reservation with an unsafe
-      // number. Persist the block in the same transaction and require review.
-      if (current < reservation.tokens) throw new Error('CORRUPT_QUOTA_STATE');
+      // A reservation proves that the aggregate must include its tokens.
+      // Missing, malformed or undercounted state cannot safely be reconciled.
+      // A verified overage must latch the block even in that case. Preserve
+      // evidence; never reconstruct a corrupt aggregate from one reservation.
+      if (!Number.isSafeInteger(rawCounter) || rawCounter < reservation.tokens) {
+        if (overage) {
+          await tx.put(`blocked:${reservation.day}`, true);
+          return { settled: false, code: 'QUOTA_RECONCILIATION_REQUIRED' };
+        }
+        throw new Error('CORRUPT_QUOTA_STATE');
+      }
+      const current = rawCounter;
+      // An unrepresentable verified overage must also latch the daily block.
       const adjusted = current - reservation.tokens + actualTokens;
       if (!Number.isSafeInteger(adjusted)) {
         if (overage) {
