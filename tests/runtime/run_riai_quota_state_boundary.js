@@ -74,5 +74,29 @@ const assert = require('node:assert/strict');
   t.data.set('tokens:'+day,null);const corruptSnapshot=structuredClone(t.data);
   assert.deepEqual(await settleQuota(t,{id:fixture.id,actualTokens:0}),{settled:false,code:'QUOTA_STORAGE_FAILED'});
   assert.deepEqual(t.data,corruptSnapshot);checks++;
+  // Two valid reservations make a safe-integer provider usage report
+  // overflow the aggregate counter. The original state must survive while
+  // the whole day is blocked, including a different subject's dispatch.
+  const overflow=storage(), largeLimits={...fixture.limits,tokensDay:Number.MAX_SAFE_INTEGER};
+  const first={...fixture,limits:largeLimits}, second={...first,id:'synthetic-invocation-002'};
+  assert.equal((await reserveQuota(overflow,first)).allowed,true);checks++;
+  assert.equal((await reserveQuota(overflow,second)).allowed,true);checks++;
+  const preOverflow=structuredClone(overflow.data);
+  const expectedOverflow=new Map(preOverflow);expectedOverflow.set('blocked:'+day,true);
+  for(let attempt=0;attempt<2;attempt++){
+    assert.deepEqual(await settleQuota(overflow,{id:first.id,actualTokens:Number.MAX_SAFE_INTEGER}),{settled:false,code:'QUOTA_RECONCILIATION_REQUIRED'});checks++;
+    assert.deepEqual(overflow.data,expectedOverflow);checks++;
+  }
+  assert.deepEqual(await reserveQuota(overflow,{...first,id:'synthetic-invocation-003',subjectHash:'b'.repeat(64)}),{allowed:false,code:'QUOTA_RECONCILIATION_REQUIRED'});checks++;
+  assert.deepEqual(overflow.data,expectedOverflow);checks++;
+  // Exactly representable maximum must still settle and latch the ordinary
+  // overage path (not reject a valid safe integer).
+  const edge=storage();
+  assert.equal((await reserveQuota(edge,first)).allowed,true);checks++;
+  assert.equal((await reserveQuota(edge,second)).allowed,true);checks++;
+  assert.deepEqual(await settleQuota(edge,{id:first.id,actualTokens:Number.MAX_SAFE_INTEGER-10}),{settled:true,replayed:false,overage:true});checks++;
+  assert.equal(edge.data.get('tokens:'+day),Number.MAX_SAFE_INTEGER);checks++;
+  assert.equal(edge.data.get('blocked:'+day),true);checks++;
+  console.log('RIAI_QUOTA_OVERFLOW_BLOCK=PASS checks=13 synthetic_storage=true');
   console.log('V7_AI_QUOTA_STATE_BOUNDARY=PASS checks='+checks+' synthetic_storage=true');
 })().catch(error=>{console.error(error);process.exit(1);});

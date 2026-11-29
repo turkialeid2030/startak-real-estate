@@ -72,9 +72,20 @@ export async function settleQuota(storage, { id, actualTokens } = {}) {
         : { settled: false, code: 'SETTLEMENT_CONFLICT' };
       const tokensKey = `tokens:${reservation.day}`;
       const current = await count(tx, tokensKey);
-      const adjusted = current - reservation.tokens + actualTokens;
-      if (current < reservation.tokens || !Number.isSafeInteger(adjusted) || adjusted < 0) throw new Error('CORRUPT_QUOTA_STATE');
       const overage = actualTokens > reservation.tokens;
+      // Even an unrepresentable verified overage must latch the daily block.
+      // Do not overwrite the last valid counter or reservation with an unsafe
+      // number. Persist the block in the same transaction and require review.
+      if (current < reservation.tokens) throw new Error('CORRUPT_QUOTA_STATE');
+      const adjusted = current - reservation.tokens + actualTokens;
+      if (!Number.isSafeInteger(adjusted)) {
+        if (overage) {
+          await tx.put(`blocked:${reservation.day}`, true);
+          return { settled: false, code: 'QUOTA_RECONCILIATION_REQUIRED' };
+        }
+        throw new Error('CORRUPT_QUOTA_STATE');
+      }
+      if (adjusted < 0) throw new Error('CORRUPT_QUOTA_STATE');
       await tx.put(tokensKey, adjusted);
       // Retain the monetary ceiling even after token settlement: token usage is
       // not an independently reconciled bill. Timeouts and uncertain outcomes
