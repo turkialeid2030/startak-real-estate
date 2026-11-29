@@ -55,7 +55,10 @@ async function main(){
   page.on('pageerror',e=>pageErrors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text());});
   page.on('requestfailed',r=>requestFailures.push((r.url()||'').slice(-100)));
-  const response=await page.goto(URL,{waitUntil:'domcontentloaded',timeout:60000});
+  // The current default owner route is the simplified wizard. Exercise the
+  // actual advanced valuation surface, not a hidden mounted component.
+  const advancedUrl=new URLSearchParams({ownerView:'advanced'});
+  const response=await page.goto(URL+'?'+advancedUrl.toString(),{waitUntil:'domcontentloaded',timeout:60000});
   assert(response?.ok(),'actual native Vite index HTTP failed');
   const universe=page.getByTestId('personal-asset-universe-panel');
   await expect(universe).toBeVisible({timeout:60000});
