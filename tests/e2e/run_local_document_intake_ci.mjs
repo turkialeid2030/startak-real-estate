@@ -5,7 +5,10 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { findChromiumExecutable } = require('../config/paths');
 
+// Keep explicit externally managed Chromium overrides; otherwise use the
+// same Playwright-managed headless browser as the other acceptance suites.
 const EXECUTABLE = findChromiumExecutable();
+const managedBrowser = !process.env.STARTAK_CHROMIUM_EXECUTABLE && EXECUTABLE === chromium.executablePath();
 const EVIDENCE_DIR = 'runtime-evidence/deep-platform';
 fs.mkdirSync(EVIDENCE_DIR, { recursive: true });
 const result = {};
@@ -27,7 +30,7 @@ try {
   const url = `http://127.0.0.1:${addr.port}/?ownerView=advanced`;
   result.preview_url = url;
 
-  browser = await chromium.launch({ headless: true, executablePath: EXECUTABLE, args: ['--no-sandbox', '--disable-gpu'] });
+  browser = await chromium.launch({ headless: true, ...(managedBrowser ? {} : { executablePath: EXECUTABLE }), args: ['--no-sandbox', '--disable-gpu'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1200 } });
   const page = await context.newPage();
   page.setDefaultTimeout(7000);
@@ -35,14 +38,27 @@ try {
   const pageErrors = [];
   const consoleErrors = [];
   const requests = [];
+  const blockedRequests = [];
+  const origin = new URL(url).origin;
+  const external = value => { try { const parsed = new URL(value); return !['data:', 'blob:'].includes(parsed.protocol) && parsed.origin !== origin; } catch (_) { return true; } };
+  // Never send synthetic document-test traffic to an external origin. An
+  // attempted request still fails the test: this is not an origin allowlist
+  // for host security software. Avoid logging paths, query strings or tokens.
+  const destination = value => { try { return new URL(value).origin; } catch (_) { return 'INVALID_ORIGIN'; } };
+  await context.route('**/*', async route => {
+    const request = route.request();
+    if (external(request.url())) { blockedRequests.push({ origin: destination(request.url()), method: request.method() }); await route.abort(); }
+    else await route.continue();
+  });
   page.on('pageerror', (e) => pageErrors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
-  page.on('request', (request) => requests.push(request.url()));
+  page.on('request', (request) => { if (external(request.url())) requests.push({ origin: destination(request.url()), method: request.method() }); });
 
   await page.goto(url, { waitUntil: 'networkidle' });
   await page.locator('body[data-startak-owner-view="advanced"]').waitFor({ state: 'attached' });
   const panel = page.getByTestId('local-document-evidence-intake');
-  record('DOC-E2E-01-PANEL', await panel.isVisible(), `count=${await panel.count()}`);
+  await panel.waitFor({ state: 'visible', timeout: 30000 });
+  record('DOC-E2E-01-PANEL', await panel.count() === 1 && await panel.isVisible(), `count=${await panel.count()}`);
   const bodyAr = await panel.innerText();
   record('DOC-E2E-02-LOCAL-PROCESSING-BOUNDARY', bodyAr.includes('المعالجة محلية في هذه الواجهة') && bodyAr.includes('لا تُرسل الملفات إلى جهة خارجية'), 'Arabic local-processing boundary visible before file selection');
 
@@ -71,11 +87,8 @@ try {
   record('DOC-E2E-04-CONTENT-DIGEST', /^[a-f0-9]{64}$/i.test(digest), `digestLength=${digest.length}`);
   record('DOC-E2E-04B-EVIDENCE-SEMANTIC-BOUNDARY', panelAfterPdf.includes('المحتوى المستخرج ليس دليلاً موثقًا') && panelAfterPdf.includes('لا يدخل المحرك المالي تلقائيًا'), 'Parsed-content/evidence boundary visible once a parser result exists');
 
-  const newRequests = requests.slice(requestCountBeforeUpload);
-  const externalAfterUpload = newRequests.filter((requestUrl) => {
-    try { return new URL(requestUrl).origin !== new URL(url).origin; } catch (_) { return true; }
-  });
-  record('DOC-E2E-05-NO-EXTERNAL-UPLOAD', externalAfterUpload.length === 0, JSON.stringify(externalAfterUpload));
+  // Check the entire page lifecycle, not merely a timing window around upload.
+  record('DOC-E2E-05-NO-EXTERNAL-UPLOAD', requests.length === 0 && blockedRequests.length === 0, JSON.stringify({ beforeUpload: requestCountBeforeUpload, observed: requests, blocked: blockedRequests }));
 
   await page.getByRole('button', { name: 'مسح النتيجة', exact: true }).click();
   await page.getByTestId('local-document-file-input').setInputFiles({
@@ -92,6 +105,7 @@ try {
   const bodyEn = await panel.innerText();
   record('DOC-E2E-07-BILINGUAL', htmlDir === 'ltr' && bodyEn.includes('Local document intake') && bodyEn.includes('Processing is local'), `dir=${htmlDir}`);
 
+  record('DOC-E2E-05B-NO-LATE-EXTERNAL-REQUEST', requests.length === 0 && blockedRequests.length === 0, JSON.stringify({ observed: requests, blocked: blockedRequests }));
   result.PAGE_ERRORS = pageErrors.length;
   result.CONSOLE_ERRORS = consoleErrors.length;
   record('DOC-E2E-08-NO-PAGE-ERRORS', pageErrors.length === 0, JSON.stringify(pageErrors.slice(0, 3)));
