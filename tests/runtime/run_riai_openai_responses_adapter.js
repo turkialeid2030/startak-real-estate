@@ -375,22 +375,32 @@ async function main() {
     // Exercise both identity and provider transport with non-cooperative fetch
     // and stalled body streams concurrently. No late result may authorize.
     const receipts={cert:[],provider:[]}, cancelled={certLate:false,certBody:false,providerLate:false,providerBody:false};
-    const late={};
+    const late={},entered={};
+    const firstEntered=Object.fromEntries(['cert','provider'].map(kind=>[kind,new Promise(resolve=>{entered[kind]=resolve;})]));
     global.fetch=(url,options)=>{
       const kind=String(url)===issuer+'/cdn-cgi/access/certs'?'cert':String(url)==='https://api.openai.com/v1/responses'?'provider':null;
       if(!kind)throw Error('unexpected transport destination');
       const list=receipts[kind];list.push(options.signal);
-      if(list.length===1)return new Promise(resolve=>{late[kind]=resolve;});
+      if(list.length===1)return new Promise(resolve=>{late[kind]=resolve;entered[kind]();});
       if(list.length===2)return Promise.resolve(new Response(new ReadableStream({cancel(){cancelled[kind+'Body']=true;}})));
       throw Error('unexpected transport retry');
     };
-    const certLate=onRequestPost({request:accessRequest(token()),env:accessEnv()});
-    const certBody=onRequestPost({request:accessRequest(token()),env:accessEnv()});
-    const providerLate=onRequestPost({request:request(),env:env()});
-    const providerBody=onRequestPost({request:request(),env:env()});
+    // Handler admission includes asynchronous work. Invocation order alone
+    // does not determine which request reaches fetch first. Observe actual
+    // entry before starting the corresponding stalled-body scenario.
     let transportWatchdog,transportResults;
+    const exercise=async()=>{
+      const certLate=onRequestPost({request:accessRequest(token()),env:accessEnv()});
+      const providerLate=onRequestPost({request:request(),env:env()});
+      await Promise.all(Object.values(firstEntered));
+      assert.strictEqual(receipts.cert.length,1);
+      assert.strictEqual(receipts.provider.length,1);
+      const certBody=onRequestPost({request:accessRequest(token()),env:accessEnv()});
+      const providerBody=onRequestPost({request:request(),env:env()});
+      return Promise.all([certLate,certBody,providerLate,providerBody]);
+    };
     try{
-      transportResults=await Promise.race([Promise.all([certLate,certBody,providerLate,providerBody]),new Promise((_,reject)=>{
+      transportResults=await Promise.race([exercise(),new Promise((_,reject)=>{
         transportWatchdog=setTimeout(()=>reject(Error('AI_TRANSPORT_TEST_WATCHDOG')),22000);
       })]);
     }finally{clearTimeout(transportWatchdog);}
