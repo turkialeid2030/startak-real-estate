@@ -54,6 +54,13 @@ function validateProgram(program){
   if(!['P0','P1'].includes(w.priority)||!Number.isInteger(w.targetDay)||w.targetDay<1||w.targetDay>90||w.executionMode!=='PARALLEL')failures.push('WORKSTREAM_SCHEDULE_INVALID:'+w.id);
   if(![w.responsibleRole,w.accountableRole,w.informedRole].every(v=>typeof v==='string'&&v.trim().length>0))
    failures.push('RACI_MISSING:'+w.id);
+  // The acquisition pack renders these fields as operational request content.
+  // Reject absent or malformed descriptions before producing any requests.
+  for(const field of ['titleAr','acceptanceAr']){
+   const value=w[field];
+   if(typeof value!=='string'||!value.trim()||value.length>4096||/[\r\n|]/.test(value))
+    failures.push('WORKSTREAM_REQUEST_CONTENT_INVALID:'+w.id+':'+field);
+  }
   // Names may be recorded only with a real appointment; the initial
   // execution ledger cannot silently promote an asserted person to an owner.
   if(w.assignedPerson!==null)failures.push('UNVERIFIED_ASSIGNMENT:'+w.id);

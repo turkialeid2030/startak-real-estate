@@ -56,4 +56,21 @@ const md=cp.spawnSync(process.execPath,[path.join(root,'tools/qcr-evidence-acqui
 assert.equal(md.status,0,md.stderr);assert(md.stdout.includes('Q12'));count+=2;
 const bad=cp.spawnSync(process.execPath,[path.join(root,'tools/qcr-evidence-acquisition.js'),'--as-of=2026-02-31'],{encoding:'utf8',timeout:15000});
 assert.equal(bad.status,2);count++;
+// Every stream must retain usable scope and acceptance text in its request.
+let contentChecks=0;
+for(let i=0;i<program.workstreams.length;i++){
+ for(const field of ['titleAr','acceptanceAr']){
+  for(const value of [undefined,null,42,'','   ','x'.repeat(4097),'a\nb','a|b']){
+   const bad=structuredClone(program);
+   bad.workstreams[i][field]=value;
+   const result=makeAcquisitionPack(bad,registry,{asOf:'2026-11-30'});
+   assert.equal(result.status,'INVALID_QCR_INPUT');
+   assert.equal(result.requests.length,0);
+   assert.equal(result.commercialGoLiveAuthorized,false);
+   assert(result.errors.includes('WORKSTREAM_REQUEST_CONTENT_INVALID:'+bad.workstreams[i].id+':'+field));
+   contentChecks+=4;
+  }
+ }
+}
+console.log('QCR_REQUEST_CONTENT_VALIDATION=PASS checks='+contentChecks);
 console.log('QCR_EVIDENCE_ACQUISITION=PASS request_slots=36 streams=12 checks='+count+' approvals=0 release_authorized=false');
