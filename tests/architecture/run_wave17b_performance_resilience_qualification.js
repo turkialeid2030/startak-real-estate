@@ -288,4 +288,29 @@ for(const [e,r,z] of [[[null,...evaluations],runs,resiliences],[evaluations,[nul
 check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,deploymentAuthorized:true}).valid,false));
 check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,expectedTargetRef:'OTHER-TARGET'}).valid,false));
 check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,issues:{}}).valid,false));
+// A raw reviewer alias must not escape the hashed canonical identity.
+const beforeExactBinding=checks;
+const selfRun=run(WORKLOADS[0],{preparedBy:'SAME',reviewedBy:'SAME'});
+const selfRes=resilience(SCENARIOS[0],{preparedBy:'SAME',reviewedBy:'SAME'});
+const aliasRun={...selfRun,reviewedBy:'SAME '};
+const aliasRes={...selfRes,reviewedBy:' SAME'};
+const selfEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:selfRun});
+check(()=>assert.strictEqual(qualification([selfEval,...evaluations.slice(1)],[selfRun,...runs.slice(1)],[selfRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_REVIEW_EVIDENCE));
+check(()=>assert.strictEqual(q.verifyPerformanceRunEvidence(aliasRun).valid,false));
+check(()=>assert.strictEqual(q.verifyResilienceEvidence(aliasRes).valid,false));
+check(()=>assert.strictEqual(qualification([selfEval,...evaluations.slice(1)],[aliasRun,...runs.slice(1)],[aliasRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+for(const [record,verify,patches] of [
+ [slos[0],q.verifyPerformanceSlo,[{owner:slos[0].owner+' '},{thresholdsInventedByThisModule:true},{commercialGoLiveAuthorized:true}]],
+ [runs[0],q.verifyPerformanceRunEvidence,[{preparedBy:runs[0].preparedBy+' '},{deploymentAuthorized:true},{productionPerformanceValidated:true},{commercialGoLiveAuthorized:true}]],
+ [resiliences[0],q.verifyResilienceEvidence,[{reviewedBy:resiliences[0].reviewedBy+' '},{deploymentAuthorized:true},{productionResilienceValidated:true},{commercialGoLiveAuthorized:true}]]
+]){
+ for(const patch of patches)check(()=>assert.strictEqual(verify({...record,...patch}).valid,false));
+ const unknown=JSON.parse(JSON.stringify(record));Object.defineProperty(unknown,'__proto__',{value:{synthetic:true},enumerable:true});
+ check(()=>assert.strictEqual(verify(unknown).valid,false));
+ check(()=>assert.strictEqual(verify(JSON.parse(JSON.stringify(record))).valid,true));
+}
+for(const patch of [{deploymentAuthorized:true},{commercialGoLiveAuthorized:true},{thresholdsInventedByThisModule:true}]){
+ check(()=>assert.strictEqual(qualification([{...evaluations[0],...patch},...evaluations.slice(1)],runs,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+}
+console.log('W17B_EXACT_EVIDENCE_BINDING=PASS checks='+(checks-beforeExactBinding)+' synthetic_only=true');
 console.log(`WAVE_17B_PERFORMANCE_RESILIENCE_QUALIFICATION=PASS checks=${checks}`);

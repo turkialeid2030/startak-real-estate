@@ -103,16 +103,21 @@ function stringArray(value, field) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
 
 function sha256Object(value) {
   return crypto.createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex');
+}
+
+// Verify the same normalized values that downstream review/scope comparisons
+// consume. A matching digest over trimmed fields alone is not sufficient.
+function exactRecord(actual, expected) {
+  return Object.keys(actual).length===Object.keys(expected).length &&
+    Object.keys(expected).every(key=>Object.hasOwn(actual,key) &&
+      JSON.stringify(canonicalize(actual[key]))===JSON.stringify(canonicalize(expected[key])));
 }
 
 function createPerformanceSlo(input = {}) {
@@ -160,7 +165,9 @@ function verifyPerformanceSlo(slo) {
     };
     if(core.maxP95LatencyMs>core.maxP99LatencyMs||!Number.isSafeInteger(core.minimumSampleCount)||strictCalendarDateMs(core.reviewedAt)<strictCalendarDateMs(core.effectiveAt))return Object.freeze({valid:false,reasonCode:'SLO_THRESHOLD_OR_CHRONOLOGY_INVALID'});
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: slo.sloHashSha256 === expectedHash, reasonCode: slo.sloHashSha256 === expectedHash ? null : 'SLO_HASH_MISMATCH', expectedHash });
+    if (slo.sloHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'SLO_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(slo,{...core,sloHashSha256:expectedHash,callerSuppliedThresholds:true,thresholdsInventedByThisModule:false})) return Object.freeze({valid:false,reasonCode:'SLO_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'SLO_SCHEMA_INVALID', error: error.message });
   }
@@ -237,7 +244,9 @@ function verifyPerformanceRunEvidence(record) {
     if (!(core.p50LatencyMs <= core.p95LatencyMs && core.p95LatencyMs <= core.p99LatencyMs)) return Object.freeze({ valid: false, reasonCode: 'LATENCY_PERCENTILE_ORDER_INVALID' });
     if (strictCalendarDateMs(core.finishedAt) < strictCalendarDateMs(core.startedAt) || strictCalendarDateMs(core.reviewedAt) < strictCalendarDateMs(core.finishedAt)) return Object.freeze({ valid: false, reasonCode: 'RUN_TIME_ORDER_INVALID' });
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: record.runEvidenceHashSha256 === expectedHash, reasonCode: record.runEvidenceHashSha256 === expectedHash ? null : 'RUN_HASH_MISMATCH', expectedHash });
+    if (record.runEvidenceHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'RUN_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(record,{...core,runEvidenceHashSha256:expectedHash,productionPerformanceValidated:false,deploymentAuthorized:false})) return Object.freeze({valid:false,reasonCode:'RUN_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'RUN_SCHEMA_INVALID', error: error.message });
   }
@@ -335,7 +344,9 @@ function verifyResilienceEvidence(record) {
     const rebuilt=createResilienceEvidence(core);
     if(rebuilt.status!==core.status||JSON.stringify(rebuilt.failureCodes)!==JSON.stringify(core.failureCodes))return Object.freeze({valid:false,reasonCode:'RESILIENCE_OUTCOME_REPLAY_MISMATCH'});
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: record.resilienceEvidenceHashSha256 === expectedHash, reasonCode: record.resilienceEvidenceHashSha256 === expectedHash ? null : 'RESILIENCE_HASH_MISMATCH', expectedHash });
+    if (record.resilienceEvidenceHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'RESILIENCE_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(record,{...core,resilienceEvidenceHashSha256:expectedHash,objectivesCallerSupplied:true,objectivesInventedByThisModule:false,productionResilienceValidated:false,deploymentAuthorized:false})) return Object.freeze({valid:false,reasonCode:'RESILIENCE_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'RESILIENCE_SCHEMA_INVALID', error: error.message });
   }
@@ -395,7 +406,7 @@ function buildPerformanceResilienceQualification(input = {}) {
     evaluationIds.add(evaluation.runId);
     try{
       const replay=evaluatePerformanceRun({slo:evaluation.sloEvidence,runEvidence:run});
-      if(replay.evaluationHashSha256!==evaluation.evaluationHashSha256||replay.status!==evaluation.status||replay.workloadClass!==evaluation.workloadClass||replay.sloId!==evaluation.sloId||replay.sloHashSha256!==evaluation.sloHashSha256||JSON.stringify(replay.failureCodes)!==JSON.stringify(evaluation.failureCodes))throw Error('replay mismatch');
+      if(!exactRecord(evaluation,replay))throw Error('replay mismatch');
     }catch{
       status=PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY;
       issues.push('EVALUATION_SLO_REPLAY_INVALID:'+evaluation.runId);
