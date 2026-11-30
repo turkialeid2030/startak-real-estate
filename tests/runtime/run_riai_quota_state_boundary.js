@@ -123,5 +123,30 @@ const assert = require('node:assert/strict');
   }
   checks+=corruptOverageChecks;
   console.log('RIAI_QUOTA_CORRUPT_COUNTER_BLOCK=PASS checks='+corruptOverageChecks+' synthetic_storage=true');
+  let admissionChecks=0;
+  const paid={...fixture,money:{reservedUsdMicros:10,limitUsdMicros:10,model:'synthetic-model'}};
+  for(const key of ['tokens:'+day,'usd-micros:'+day,'global:'+day,'subject:'+day+':'+fixture.subjectHash]){
+    const t=storage();assert.equal((await reserveQuota(t,paid)).allowed,true);admissionChecks++;
+    t.data.delete(key);
+    const expected=structuredClone(t.data);expected.set('blocked:'+day,true);
+    assert.deepEqual(await reserveQuota(t,{...paid,id:'synthetic-admission-002'}),{allowed:false,code:'QUOTA_RECONCILIATION_REQUIRED'});admissionChecks++;
+    assert.deepEqual(t.data,expected);admissionChecks++;
+    assert.deepEqual(await reserveQuota(t,{...paid,id:'synthetic-admission-003',subjectHash:'b'.repeat(64)}),{allowed:false,code:'QUOTA_RECONCILIATION_REQUIRED'});admissionChecks++;
+    assert.deepEqual(t.data,expected);admissionChecks++;
+  }
+  // Legitimate zero usage and a fresh subject remain admissible.
+  const zero=storage();
+  assert.equal((await reserveQuota(zero,fixture)).allowed,true);admissionChecks++;
+  assert.equal((await settleQuota(zero,{id:fixture.id,actualTokens:0})).settled,true);admissionChecks++;
+  assert.equal(zero.data.get('tokens:'+day),0);admissionChecks++;
+  assert.equal((await reserveQuota(zero,{...fixture,id:'synthetic-admission-004',subjectHash:'b'.repeat(64)})).allowed,true);admissionChecks++;
+  // A previously unmetered day requires explicit reconciliation before paid
+  // traffic; a genuinely fresh UTC day can start with the monetary contract.
+  const transition=storage();
+  assert.equal((await reserveQuota(transition,fixture)).allowed,true);admissionChecks++;
+  assert.deepEqual(await reserveQuota(transition,{...paid,id:'synthetic-admission-005'}),{allowed:false,code:'QUOTA_RECONCILIATION_REQUIRED'});admissionChecks++;
+  assert.equal((await reserveQuota(transition,{...paid,id:'synthetic-admission-006',now:fixture.now+86400000})).allowed,true);admissionChecks++;
+  checks+=admissionChecks;
+  console.log('RIAI_QUOTA_MISSING_AGGREGATE_ADMISSION=PASS checks='+admissionChecks+' synthetic_storage=true');
   console.log('V7_AI_QUOTA_STATE_BOUNDARY=PASS checks='+checks+' synthetic_storage=true');
 })().catch(error=>{console.error(error);process.exit(1);});

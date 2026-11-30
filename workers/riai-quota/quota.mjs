@@ -12,7 +12,7 @@ function validReservation(value, id) {
 }
 async function count(tx, key) {
   const value = await tx.get(key);
-  if (value === undefined) return 0;
+  if (value === undefined) return undefined;
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('CORRUPT_QUOTA_STATE');
   return value;
 }
@@ -39,10 +39,27 @@ export async function reserveQuota(storage, input) {
       }
       const keys = [`minute:${minute}:${subjectHash}`, `subject:${day}:${subjectHash}`, `global:${day}`, `tokens:${day}`];
       if (money) keys.push(`usd-micros:${day}`);
-      const values = await Promise.all(keys.map(key => count(tx, key)));
+      const rawValues = await Promise.all(keys.map(key => count(tx, key)));
       const blocked = await tx.get(`blocked:${day}`);
       if (blocked !== undefined && blocked !== true && blocked !== false) return deny('CORRUPT_QUOTA_STATE');
       if (blocked === true) return deny('QUOTA_RECONCILIATION_REQUIRED');
+      // A fresh day has no counters. Once any counter exists, the global
+      // request and token counters must coexist; zero settled tokens is valid.
+      // Money is never refunded, so a paid day must retain its money counter.
+      // An old unmetered day cannot silently migrate into a paid budget.
+      const [minuteCount, subjectCount, globalCount, tokenCount, moneyCount] = rawValues;
+      const activeDay = rawValues.some(value => value !== undefined);
+      const inconsistent = activeDay && (
+        !positive(globalCount) || tokenCount === undefined
+        || (minuteCount !== undefined && (!positive(minuteCount) || !positive(subjectCount) || minuteCount > subjectCount))
+        || (subjectCount !== undefined && (!positive(subjectCount) || subjectCount > globalCount))
+        || (money && !positive(moneyCount))
+      );
+      if (inconsistent) {
+        await tx.put(`blocked:${day}`, true);
+        return deny('QUOTA_RECONCILIATION_REQUIRED');
+      }
+      const values = rawValues.map(value => value ?? 0);
       const ceilings = [limits.minute, limits.subjectDay, limits.globalDay, limits.tokensDay];
       const increments = [1, 1, 1, tokens];
       if (money) { ceilings.push(money.limitUsdMicros); increments.push(money.reservedUsdMicros); }
