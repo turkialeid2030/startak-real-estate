@@ -26,7 +26,7 @@ function board(program,registry,{asOf=program?.preparedAt,evidence={}}={}){
   return {status:'INVALID_ISSUE_REGISTRY',errors:['ISSUE_REGISTRY_MISSING_STREAM'],commercialGoLiveAuthorized:false};
  const now=parseDay(asOf),start=parseDay(program.preparedAt);
  if(now===null||start===null)return {status:'INVALID_REPORT_DATE',errors:['AS_OF_DATE_INVALID'],commercialGoLiveAuthorized:false};
- const state=assessQualificationProgram(program,evidence);
+ const state=assessQualificationProgram(program,evidence,{asOf});
  if(!state.technicalPlanningRegistryValid)
   return {status:'INVALID_EVIDENCE_INDEX',errors:state.errors,commercialGoLiveAuthorized:false};
  const evidenceById=new Map(state.workstreams.map(w=>[w.id,w]));

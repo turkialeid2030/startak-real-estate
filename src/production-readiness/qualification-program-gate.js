@@ -98,7 +98,7 @@ function validateProgram(program){
  return [...new Set(failures)];
 }
 function validReference(v){return typeof v==='string'&&REF.test(v)&&!/(token|secret|password|apikey|bearer)/i.test(v)&&!/[?&#]/.test(v);}
-function assessQualificationProgram(program,submittedEvidence={}){
+function assessQualificationProgram(program,submittedEvidence={}, {asOf}={}){
  const structuralErrors=validateProgram(program);
  if(structuralErrors.length)return Object.freeze({status:'INVALID_PROGRAM',errors:structuralErrors,commercialGoLiveAuthorized:false,transactionAuthorized:false});
  if(!isRecord(submittedEvidence))return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_INDEX_INVALID'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
@@ -110,6 +110,8 @@ function assessQualificationProgram(program,submittedEvidence={}){
  const entries=Object.entries(submittedEvidence);
  if(entries.length>MAX_EVIDENCE_ENTRIES||size>MAX_EVIDENCE_INDEX_BYTES)
   return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_INDEX_BOUNDS_EXCEEDED'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
+ if(asOf!==undefined&&(typeof asOf!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(asOf)||!Number.isFinite(Date.parse(asOf+'T00:00:00Z'))||new Date(asOf+'T00:00:00Z').toISOString().slice(0,10)!==asOf))
+  return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_REPORT_DATE_INVALID'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
  const records=Object.create(null), required=new Set();
  for(const w of program.workstreams)for(const id of w.evidenceRequired)required.add(w.id+':'+id);
  // The input may contain an accidental token as a JSON key. Never echo it.
@@ -122,7 +124,8 @@ function assessQualificationProgram(program,submittedEvidence={}){
   const metadataValid=isRecord(value)&&validReference(value.artifactRef)&&SHA.test(value.sha256||'')&&
     /^\d{4}-\d{2}-\d{2}$/.test(value.observedDate||'')&&
     Number.isFinite(Date.parse(value.observedDate+'T00:00:00Z'))&&
-    new Date(value.observedDate+'T00:00:00Z').toISOString().slice(0,10)===value.observedDate;
+    new Date(value.observedDate+'T00:00:00Z').toISOString().slice(0,10)===value.observedDate&&
+    (asOf===undefined||value.observedDate<=asOf);
   if(metadataValid)submitted++;
   records[k]=metadataValid?'SUBMITTED_UNVERIFIED':'MISSING_OR_INVALID';
  }

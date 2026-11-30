@@ -51,4 +51,21 @@ assert.equal(md.status,0,md.stderr);
 assert.ok(md.stdout.includes('Q12')&&md.stdout.includes('HOLD / NOT_AUTHORIZED'));
 const invalid=child.spawnSync(process.execPath,[path.join(root,'tools/qcr-execution-board.js'),'--as-of=2026-02-31'],{encoding:'utf8',timeout:10000});
 assert.equal(invalid.status,2);
+// Historical reports cannot count evidence dated after the report cutoff.
+let chronologyChecks=0;
+for(const w of program.workstreams){
+ for(const key of w.evidenceRequired){
+  for(const [observedDate,expected] of [['2026-11-29',1],['2026-11-30',1],['2026-12-01',0]]){
+   const evidence={[w.id+':'+key]:{artifactRef:'synthetic-ci:evidence:'+w.id+':'+key,sha256:'a'.repeat(64),observedDate}};
+   const report=board(program,registry,{asOf:'2026-11-30',evidence});
+   assert.equal(report.status,'HOLD_NOT_AUTHORIZED');
+   assert.equal(report.totals.submittedUnverifiedMetadata,expected);
+   assert.equal(report.rows.find(row=>row.id===w.id).metadataSubmittedUnverified,expected);
+   assert.equal(report.totals.independentApprovals,0);
+   assert.equal(report.commercialGoLiveAuthorized,false);
+   chronologyChecks+=5;
+  }
+ }
+}
+console.log('QCR_EVIDENCE_CHRONOLOGY=PASS checks='+chronologyChecks);
 console.log('QCR_EXECUTION_BOARD=PASS workstreams=12 evidence=36 issues=750-761 no_fabricated_signoff=true');
