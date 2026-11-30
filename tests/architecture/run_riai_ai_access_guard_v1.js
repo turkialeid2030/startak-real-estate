@@ -25,7 +25,14 @@ assert(gateway.includes("!host.endsWith('.cloudflareaccess.com')"));
 assert(!gateway.includes("host === 'cloudflareaccess.com' || host.endsWith('.cloudflareaccess.com')"));
 assert(gateway.includes("issuer.username || issuer.password || issuer.port || issuer.pathname !== '/'"));
 assert(gateway.includes("issuer.search || issuer.hash"));
-assert(gateway.includes("signal: controller.signal, redirect: 'error'"));
+// Both identity and provider calls use the shared bounded transport. Verify
+// signal propagation at the actual fetch and redirect rejection at the call.
+assert(gateway.includes('function transportDeadline(timeoutMs)'));
+assert(gateway.includes('fetch(url,{...options,signal:controller.signal})'));
+assert(gateway.includes("transport.fetch(certUrl, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error' })"));
+assert(gateway.includes('controller.abort();reject(timeoutError());'));
+assert(gateway.includes('Promise.race([pending,deadline])'));
+assert(gateway.includes('discardTransportBody(response);throw timeoutError();'));
 assert(publicSecurity.includes("redirect: 'error'"));
 assert(gateway.includes("issuer.protocol !== 'https:'"));
 assert(gateway.includes('AI_ACCESS_TOKEN_SIGNATURE_INVALID'));
@@ -43,7 +50,7 @@ assert(publicSecurity.includes('AI_CROSS_SITE_REQUEST_BLOCKED'));
 const sameOriginIndex = gateway.indexOf('const sameOrigin = validateSameOriginRequest(request);');
 const accessCallIndex = gateway.indexOf('const access = await resolveAccess(request, env, body);');
 const providerCallIndex = gateway.indexOf('const provider = allowedProviderUrl(env);');
-const providerFetchIndex = gateway.indexOf('providerResponse = await fetch(provider.url.toString()');
+const providerFetchIndex = gateway.indexOf('providerResponse = await transport.fetch(provider.url.toString()');
 assert(sameOriginIndex >= 0);
 assert(accessCallIndex > sameOriginIndex);
 assert(providerCallIndex > accessCallIndex);
