@@ -46,6 +46,9 @@ function independentReview(overrides = {}) {
     reviewedScope: overrides.reviewedScope || ['SECURITY', 'PERFORMANCE_RESILIENCE', 'RELEASE_REGRESSION'],
     reviewReportRef: overrides.reviewReportRef || 'INDEPENDENT-REVIEW-REPORT-1',
     reviewReportHashSha256: overrides.reviewReportHashSha256 || sha('independent-review-report'),
+    reviewedSecurityQualificationHashSha256: overrides.reviewedSecurityQualificationHashSha256 ?? sha('security-qualification'),
+    reviewedPerformanceQualificationHashSha256: overrides.reviewedPerformanceQualificationHashSha256 ?? sha('performance-qualification'),
+    reviewedReleaseEvidenceHashSha256: overrides.reviewedReleaseEvidenceHashSha256 ?? releaseEvidence().releaseEvidenceHashSha256,
     decision: overrides.decision || q.REVIEW_DECISION.PASS,
     materialOpenFindings: overrides.materialOpenFindings ?? 0,
     findingRefs: overrides.findingRefs || [],
@@ -218,4 +221,25 @@ for(const [record,verify] of [[rel,q.verifyCanonicalReleaseEvidence],[rev,q.veri
 check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification({...ready,semantics:'AUTHORIZED'}).valid,false));
 check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification(securityHold).valid,true));
 console.log('W17C_EXACT_RELEASE_BINDING=PASS checks='+(checks-beforeExact)+' synthetic_only=true');
+const beforeReviewBinding=checks;
+const replacement=releaseEvidence({releaseEvidenceId:'REPLACEMENT',workflowRunRef:'DIFFERENT-WORKFLOW'});
+const newSecurity=sha('replacement-security'),newPerformance=sha('replacement-performance');
+for(const result of [qualification(replacement,rev),qualification(rel,rev,{securityQualificationHashSha256:newSecurity}),qualification(rel,rev,{performanceQualificationHashSha256:newPerformance})]){
+ check(()=>assert.strictEqual(result.status,q.RELEASE_QUALIFICATION_STATUS.HOLD_INDEPENDENT_REVIEW));
+ check(()=>assert.ok(result.issues.includes('INDEPENDENT_REVIEW_EVIDENCE_BINDING_MISMATCH')));
+ check(()=>assert.strictEqual(result.releaseAuthorized,false));
+ check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification(result).valid,true));
+}
+for(const key of ['reviewedSecurityQualificationHashSha256','reviewedPerformanceQualificationHashSha256','reviewedReleaseEvidenceHashSha256']){
+ const missing={...rev};delete missing[key];
+ check(()=>assert.strictEqual(q.verifyIndependentReviewRecord(missing).valid,false));
+ check(()=>assert.strictEqual(q.verifyIndependentReviewRecord({...rev,[key]:sha('altered')}).valid,false));
+ expectThrow(()=>independentReview({[key]:'bad'}),/SHA-256/);
+}
+const rebound=independentReview({reviewId:'NEW-REVIEW',reviewedSecurityQualificationHashSha256:newSecurity,reviewedPerformanceQualificationHashSha256:newPerformance,reviewedReleaseEvidenceHashSha256:replacement.releaseEvidenceHashSha256});
+const reboundQ=qualification(replacement,rebound,{securityQualificationHashSha256:newSecurity,performanceQualificationHashSha256:newPerformance});
+check(()=>assert.strictEqual(reboundQ.status,q.RELEASE_QUALIFICATION_STATUS.READY_FOR_RELEASE_AUTHORITY_REVIEW));
+check(()=>assert.strictEqual(reboundQ.releaseAuthorized,false));
+check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification(reboundQ).valid,true));
+console.log('W17C_REVIEW_EVIDENCE_BINDING=PASS checks='+(checks-beforeReviewBinding)+' synthetic_only=true');
 console.log(`WAVE_17C_INDEPENDENT_RELEASE_QUALIFICATION=PASS checks=${checks}`);

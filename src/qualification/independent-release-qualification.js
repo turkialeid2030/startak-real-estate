@@ -150,6 +150,9 @@ function createIndependentReviewRecord(input = {}) {
     reviewedScope: stringArray(input.reviewedScope, 'reviewedScope'),
     reviewReportRef: requiredString(input.reviewReportRef, 'reviewReportRef'),
     reviewReportHashSha256: requiredSha256(input.reviewReportHashSha256, 'reviewReportHashSha256'),
+      reviewedSecurityQualificationHashSha256: requiredSha256(input.reviewedSecurityQualificationHashSha256, 'reviewedSecurityQualificationHashSha256'),
+      reviewedPerformanceQualificationHashSha256: requiredSha256(input.reviewedPerformanceQualificationHashSha256, 'reviewedPerformanceQualificationHashSha256'),
+      reviewedReleaseEvidenceHashSha256: requiredSha256(input.reviewedReleaseEvidenceHashSha256, 'reviewedReleaseEvidenceHashSha256'),
     decision,
     materialOpenFindings: nonNegativeInteger(input.materialOpenFindings, 'materialOpenFindings'),
     findingRefs: stringArray(input.findingRefs || [], 'findingRefs', true),
@@ -172,6 +175,9 @@ function verifyIndependentReviewRecord(record) {
       reviewedScope: stringArray(record.reviewedScope, 'reviewedScope'),
       reviewReportRef: requiredString(record.reviewReportRef, 'reviewReportRef'),
       reviewReportHashSha256: requiredSha256(record.reviewReportHashSha256, 'reviewReportHashSha256'),
+      reviewedSecurityQualificationHashSha256: requiredSha256(record.reviewedSecurityQualificationHashSha256, 'reviewedSecurityQualificationHashSha256'),
+      reviewedPerformanceQualificationHashSha256: requiredSha256(record.reviewedPerformanceQualificationHashSha256, 'reviewedPerformanceQualificationHashSha256'),
+      reviewedReleaseEvidenceHashSha256: requiredSha256(record.reviewedReleaseEvidenceHashSha256, 'reviewedReleaseEvidenceHashSha256'),
       decision: requiredString(record.decision, 'decision'),
       materialOpenFindings: nonNegativeInteger(record.materialOpenFindings, 'materialOpenFindings'),
       findingRefs: stringArray(record.findingRefs || [], 'findingRefs', true),
@@ -232,6 +238,9 @@ function buildIndependentReleaseQualification(input = {}) {
   } else if (!(review.independenceAttestedByReviewer === true && review.conflictDeclared === false && review.decision === REVIEW_DECISION.PASS && review.materialOpenFindings === 0)) {
     status = RELEASE_QUALIFICATION_STATUS.HOLD_INDEPENDENT_REVIEW;
     issues.push('INDEPENDENT_REVIEW_NOT_CLEAR_PASS');
+  } else if (review.reviewedSecurityQualificationHashSha256!==securityHash || review.reviewedPerformanceQualificationHashSha256!==performanceHash || review.reviewedReleaseEvidenceHashSha256!==releaseEvidence.releaseEvidenceHashSha256) {
+    status=RELEASE_QUALIFICATION_STATUS.HOLD_INDEPENDENT_REVIEW;
+    issues.push('INDEPENDENT_REVIEW_EVIDENCE_BINDING_MISMATCH');
   }
 
   const core = {
