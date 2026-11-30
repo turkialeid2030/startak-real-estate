@@ -371,6 +371,46 @@ async function main() {
     assert.strictEqual((await blankAccess.json()).code,'AI_ACCESS_REQUIRED');
     assert.strictEqual(nonCertCalls,0);
     console.log('RIAI_V76_STABLE_SUBJECT_BOUNDARY=PASS cases=13 provider_calls=0 synthetic_identity=true');
+    // Actual handler, actual deadlines, no network and no accelerated clock.
+    // Exercise both identity and provider transport with non-cooperative fetch
+    // and stalled body streams concurrently. No late result may authorize.
+    const receipts={cert:[],provider:[]}, cancelled={certLate:false,certBody:false,providerLate:false,providerBody:false};
+    const late={};
+    global.fetch=(url,options)=>{
+      const kind=String(url)===issuer+'/cdn-cgi/access/certs'?'cert':String(url)==='https://api.openai.com/v1/responses'?'provider':null;
+      if(!kind)throw Error('unexpected transport destination');
+      const list=receipts[kind];list.push(options.signal);
+      if(list.length===1)return new Promise(resolve=>{late[kind]=resolve;});
+      if(list.length===2)return Promise.resolve(new Response(new ReadableStream({cancel(){cancelled[kind+'Body']=true;}})));
+      throw Error('unexpected transport retry');
+    };
+    const certLate=onRequestPost({request:accessRequest(token()),env:accessEnv()});
+    const certBody=onRequestPost({request:accessRequest(token()),env:accessEnv()});
+    const providerLate=onRequestPost({request:request(),env:env()});
+    const providerBody=onRequestPost({request:request(),env:env()});
+    let transportWatchdog,transportResults;
+    try{
+      transportResults=await Promise.race([Promise.all([certLate,certBody,providerLate,providerBody]),new Promise((_,reject)=>{
+        transportWatchdog=setTimeout(()=>reject(Error('AI_TRANSPORT_TEST_WATCHDOG')),22000);
+      })]);
+    }finally{clearTimeout(transportWatchdog);}
+    const expected=['AI_ACCESS_CERTS_UNAVAILABLE','AI_ACCESS_CERTS_INVALID','AI_PROVIDER_TIMEOUT','AI_PROVIDER_TIMEOUT'];
+    for(let i=0;i<transportResults.length;i++){
+      const payload=await transportResults[i].json();
+      assert.strictEqual(transportResults[i].status,i<2?503:502);
+      assert.strictEqual(payload.code,expected[i],JSON.stringify(payload));
+      assert.strictEqual(payload.aiModelUsed,false);
+      assert.strictEqual(payload.providerRequestAttempted,i>=2);
+      assert.strictEqual(payload.automaticRetryAllowed,false);
+    }
+    for(const kind of ['cert','provider']){
+      assert.strictEqual(receipts[kind].length,2);
+      assert(receipts[kind].every(signal=>signal.aborted));
+      late[kind](new Response(new ReadableStream({cancel(){cancelled[kind+'Late']=true;}})));
+    }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepStrictEqual(cancelled,{certLate:true,certBody:true,providerLate:true,providerBody:true});
+    console.log('RIAI_PROVIDER_ACCESS_TRANSPORT_DEADLINE=PASS cases=4 mocked_network_only=true no_retry=true');
     console.log('RIAI_GPT6_MODEL_REFRESH=PASS mocked_provider_only=true');
     console.log('RIAI_OPENAI_RESPONSES_ADAPTER=PASS');
     console.log('OPENAI_RESPONSES_STRUCTURED_OUTPUT=PASS');

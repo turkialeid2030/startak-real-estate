@@ -23,6 +23,35 @@ const MAX_REQUEST_BYTES = 32768;
 const MAX_PROVIDER_BYTES = 65536;
 const PROVIDER_TIMEOUT_MS = 15000;
 const ACCESS_CERT_TIMEOUT_MS = 5000;
+// One deadline covers response headers and body. Aborting alone is insufficient
+// for a non-cooperative transport; late responses must be discarded.
+function discardTransportBody(response) {
+  try { void response?.body?.cancel().catch(() => {}); } catch (_) {}
+}
+function transportDeadline(timeoutMs) {
+  const controller = new AbortController();
+  const timeoutError = () => Object.assign(new Error('TRANSPORT_DEADLINE_EXCEEDED'), {name:'AbortError'});
+  let timer;
+  const deadline = new Promise((_,reject)=>{
+    timer=setTimeout(()=>{controller.abort();reject(timeoutError());},timeoutMs);
+  });
+  return {
+    signal:controller.signal,
+    async fetch(url,options) {
+      const pending=Promise.resolve().then(()=>fetch(url,{...options,signal:controller.signal})).then(response=>{
+        if(controller.signal.aborted){discardTransportBody(response);throw timeoutError();}
+        return response;
+      });
+      return Promise.race([pending,deadline]);
+    },
+    async read(response,maxBytes) {
+      const text=await Promise.race([readBoundedText(response,{maxBytes,timeoutMs,signal:controller.signal}),deadline]);
+      if(controller.signal.aborted)throw Object.assign(timeoutError(),{code:'BODY_READ_ABORTED'});
+      return text;
+    },
+    close(){clearTimeout(timer);},
+  };
+}
 const DEFAULT_MAX_OUTPUT_TOKENS = 1200;
 const MIN_MAX_OUTPUT_TOKENS = 128;
 const MAX_MAX_OUTPUT_TOKENS = 4096;
@@ -447,25 +476,24 @@ async function verifyCloudflareAccess(request, env) {
   if(typeof payload.sub!=='string'||!payload.sub.length||payload.sub.length>256||payload.sub!==payload.sub.trim()||/[\u0000-\u001f\u007f]/.test(payload.sub))return {ok:false,status:401,code:'AI_ACCESS_SUBJECT_INVALID'};
 
   const certUrl = new URL('/cdn-cgi/access/certs', issuerResult.issuer).toString();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ACCESS_CERT_TIMEOUT_MS);
+  const transport = transportDeadline(ACCESS_CERT_TIMEOUT_MS);
   let certResponse;
   try {
-    certResponse = await fetch(certUrl, { method: 'GET', headers: { accept: 'application/json' }, signal: controller.signal, redirect: 'error' });
+    certResponse = await transport.fetch(certUrl, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error' });
   } catch (_) {
-    clearTimeout(timer);
+    transport.close();
     return { ok: false, status: 503, code: 'AI_ACCESS_CERTS_UNAVAILABLE' };
   }
-  if (!certResponse.ok) {
-    clearTimeout(timer);
-    void certResponse.body?.cancel().catch(() => {});
+  if (certResponse?.ok !== true) {
+    transport.close();
+    discardTransportBody(certResponse);
     return { ok: false, status: 503, code: 'AI_ACCESS_CERTS_UNAVAILABLE' };
   }
 
   let certPayload;
-  try { certPayload = JSON.parse(await readBoundedText(certResponse,{maxBytes:65536,timeoutMs:ACCESS_CERT_TIMEOUT_MS,signal:controller.signal})); }
+  try { certPayload = JSON.parse(await transport.read(certResponse,65536)); }
   catch (_) { return { ok: false, status: 503, code: 'AI_ACCESS_CERTS_INVALID' }; }
-  finally { clearTimeout(timer); }
+  finally { transport.close(); }
   const matchingKeys=Array.isArray(certPayload?.keys)?certPayload.keys.filter(candidate=>candidate&&candidate.kid===header.kid):[];
   if(!matchingKeys.length)return {ok:false,status:401,code:'AI_ACCESS_SIGNING_KEY_NOT_FOUND'};
   const key=matchingKeys[0];
@@ -607,43 +635,42 @@ async function handleRequestPost(context) {
 
   await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_REQUEST_PENDING', model, tokenLimit: outputBudget.value, startedAt });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROVIDER_TIMEOUT_MS);
+  const transport = transportDeadline(PROVIDER_TIMEOUT_MS);
   let providerResponse;
   try {
     context.providerRequestAttempted = true;
-    providerResponse = await fetch(provider.url.toString(), {
+    providerResponse = await transport.fetch(provider.url.toString(), {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
       body: JSON.stringify(providerRequest),
-      signal: controller.signal,
       redirect:'error',
     });
   } catch (error) {
-    clearTimeout(timer);
-    const code = error && error.name === 'AbortError' ? 'AI_PROVIDER_TIMEOUT' : 'AI_PROVIDER_UNREACHABLE';
+    transport.close();
+    const code = transport.signal.aborted || error?.name === 'AbortError' ? 'AI_PROVIDER_TIMEOUT' : 'AI_PROVIDER_UNREACHABLE';
     await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_FAILED', reasonCode: code, model, tokenLimit: outputBudget.value, startedAt });
     return json({ ok: false, code, aiModelUsed: false, providerRequestAttempted: true, automaticRetryAllowed: false }, 502);
   }
   if (!providerResponse || typeof providerResponse.ok !== 'boolean') {
-    clearTimeout(timer);
+    transport.close();
+    discardTransportBody(providerResponse);
     throw new Error('AI_PROVIDER_RESPONSE_CONTRACT_INVALID');
   }
   if (!providerResponse.ok) {
-    clearTimeout(timer);
-    void providerResponse.body?.cancel().catch(() => {});
+    transport.close();
+    discardTransportBody(providerResponse);
     await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_FAILED', reasonCode: 'AI_PROVIDER_REJECTED_REQUEST', model, tokenLimit: outputBudget.value, startedAt });
     return json({ ok: false, code: 'AI_PROVIDER_REJECTED_REQUEST', providerStatus: providerResponse.status, aiModelUsed: false, providerRequestAttempted: true, automaticRetryAllowed: false }, 502);
   }
   let providerText;
   try {
-    providerText = await readBoundedText(providerResponse, { maxBytes: MAX_PROVIDER_BYTES, timeoutMs: PROVIDER_TIMEOUT_MS, signal: controller.signal });
+    providerText = await transport.read(providerResponse,MAX_PROVIDER_BYTES);
   } catch (error) {
-    const code = error.code === 'BODY_TOO_LARGE' ? 'AI_PROVIDER_RESPONSE_TOO_LARGE' : ['BODY_READ_TIMEOUT', 'BODY_READ_ABORTED'].includes(error.code) ? 'AI_PROVIDER_TIMEOUT' : 'AI_PROVIDER_RESPONSE_READ_FAILED';
+    const code = error.code === 'BODY_TOO_LARGE' ? 'AI_PROVIDER_RESPONSE_TOO_LARGE' : transport.signal.aborted || ['BODY_READ_TIMEOUT', 'BODY_READ_ABORTED'].includes(error.code) ? 'AI_PROVIDER_TIMEOUT' : 'AI_PROVIDER_RESPONSE_READ_FAILED';
     await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_FAILED', reasonCode: code, model, tokenLimit: outputBudget.value, startedAt });
     return json({ ok: false, code, aiModelUsed: false, providerRequestAttempted: true, automaticRetryAllowed: false }, 502);
   } finally {
-    clearTimeout(timer);
+    transport.close();
   }
   if (new TextEncoder().encode(providerText).length > MAX_PROVIDER_BYTES) {
     await recordAudit(context, { access, snapshot: body.decisionSnapshot, outcome: 'PROVIDER_FAILED', reasonCode: 'AI_PROVIDER_RESPONSE_TOO_LARGE', model, tokenLimit: outputBudget.value, startedAt });
