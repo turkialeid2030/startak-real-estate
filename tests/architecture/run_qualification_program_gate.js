@@ -82,4 +82,27 @@ assert.ok(validateProgram(replacedStream).includes('WORKSTREAM_MISSING:Q12'));
 const cyclic={};cyclic.loop=cyclic;
 assert.deepEqual(assessQualificationProgram(program,cyclic).errors,['EVIDENCE_INDEX_NOT_SERIALIZABLE']);
 assert.equal(result.commercialGoLiveAuthorized,false);
+// No omission, replacement or cross-stream remapping of an original requirement.
+let noDropChecks=0;
+for(let i=0;i<program.workstreams.length;i++){
+ for(const change of [
+  w=>w.evidenceRequired.pop(),
+  w=>w.evidenceRequired[0]='syntheticReplacement',
+  w=>w.evidenceRequired.push('syntheticExtra'),
+  w=>w.relatedGapIds.pop(),
+  w=>w.relatedGapIds[0]='N99',
+ ]){
+  const altered=structuredClone(program);change(altered.workstreams[i]);
+  const checked=assessQualificationProgram(altered);
+  assert.equal(checked.status,'INVALID_PROGRAM');
+  assert.equal(checked.commercialGoLiveAuthorized,false);
+  noDropChecks+=2;
+ }
+}
+const reordered=structuredClone(program);
+reordered.workstreams.reverse();
+for(const w of reordered.workstreams){w.evidenceRequired.reverse();w.relatedGapIds.reverse();}
+assert.deepEqual(validateProgram(reordered),[]);noDropChecks++;
+assert.equal(assessQualificationProgram(reordered).counts.evidenceItems,36);noDropChecks++;
+console.log('QCR_NO_DROP_REQUIREMENTS=PASS checks='+noDropChecks);
 console.log('STARTAK_QUALIFICATION_PROGRAM=PASS streams=12 gaps=14 external_authenticity=false commercial_go_live=false');

@@ -32,6 +32,16 @@ const missing=structuredClone(registry);missing.mapping.pop();
 assert.equal(make('2026-10-27',missing).status,'INVALID_ISSUE_REGISTRY');
 const bogus=structuredClone(registry);bogus.mapping[0].url='https://example.test/issues/750';
 assert.equal(make('2026-10-27',bogus).status,'INVALID_ISSUE_REGISTRY');
+for(let i=0;i<registry.mapping.length;i++){
+ const redirected=structuredClone(registry);redirected.mapping[i].issue=999;
+ redirected.mapping[i].url='https://github.com/turkialeid2030/startak-real-estate/issues/999';
+ assert.equal(make('2026-10-27',redirected).status,'INVALID_ISSUE_REGISTRY');
+}
+const swapped=structuredClone(registry);
+[swapped.mapping[0].issue,swapped.mapping[1].issue]=[swapped.mapping[1].issue,swapped.mapping[0].issue];
+[swapped.mapping[0].url,swapped.mapping[1].url]=[swapped.mapping[1].url,swapped.mapping[0].url];
+assert.equal(make('2026-10-27',swapped).status,'INVALID_ISSUE_REGISTRY');
+console.log('QCR_ISSUE_BINDING=PASS cases=13');
 assert.equal(make('2026-02-31').status,'INVALID_REPORT_DATE');
 const cli=child.spawnSync(process.execPath,[path.join(root,'tools/qcr-execution-board.js'),'--as-of=2026-10-27','--json'],{encoding:'utf8',timeout:10000});
 assert.equal(cli.status,0,cli.stderr);
