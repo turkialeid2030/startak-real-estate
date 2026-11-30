@@ -198,7 +198,7 @@ let getterCalled=false;
 const accessorFlag={...ready};Object.defineProperty(accessorFlag,'deploymentAuthorized',{get(){getterCalled=true;return false;}});
 check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(accessorFlag).valid,false));
 check(()=>assert.strictEqual(getterCalled,false));
-const envelopeKeys=['qualificationId','expectedEnvironment','exactCommitSha','upstreamSecurityAssessmentRef','upstreamSecurityAssessmentHashSha256','upstreamSecurityAssessmentStatus','assessedAt','requiredControlClasses','maximumEvidenceAgeDaysByControl','evidenceHashesSha256','status','issues'];
+const envelopeKeys=['qualificationId','expectedEnvironment','exactCommitSha','upstreamSecurityAssessmentRef','upstreamSecurityAssessmentHashSha256','upstreamSecurityAssessmentStatus','assessedAt','requiredControlClasses','maximumEvidenceAgeDaysByControl','evidenceHashesSha256','controlSummaries','status','issues'];
 const envelopeCanonical=v=>Array.isArray(v)?v.map(envelopeCanonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,envelopeCanonical(v[k])])):v;
 for(const patch of [{status:'UNKNOWN'},{requiredControlClasses:['UNKNOWN']},{requiredControlClasses:[CONTROLS[0],CONTROLS[0]]},{maximumEvidenceAgeDaysByControl:{}},{evidenceHashesSha256:[]},{evidenceHashesSha256:ready.evidenceHashesSha256.map(()=> 'a'.repeat(64))},{evidenceHashesSha256:ready.evidenceHashesSha256.map(()=>null)},{issues:['UNRESOLVED']},{upstreamSecurityAssessmentStatus:'HOLD'}]){
  const modified={...ready,...patch};
@@ -207,4 +207,39 @@ for(const patch of [{status:'UNKNOWN'},{requiredControlClasses:['UNKNOWN']},{req
 }
 check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(JSON.parse(JSON.stringify(ready))).valid,true));
 
+const beforeExact=checks;
+const alias={...selfReviewed[0],reviewedBy:'SAME-REVIEWER '};
+check(()=>assert.strictEqual(security.verifySecurityQualificationEvidence(alias).valid,false));
+check(()=>assert.strictEqual(envelope([alias,...records.slice(1)]).status,security.SECURITY_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+const extraFail=evidence(CONTROLS[0],{evidenceId:'SYNTHETIC-FAIL',outcome:'FAIL'});
+for(const set of [[...records,extraFail],[extraFail,...records]]){
+ const conflict=envelope(set);
+ check(()=>assert.strictEqual(conflict.status,security.SECURITY_QUALIFICATION_STATUS.HOLD_CONTROL_FAILURE));
+ check(()=>assert.ok(conflict.issues.includes('CONFLICTING_CONTROL_EVIDENCE:'+CONTROLS[0])));
+ check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(conflict).valid,true));
+}
+for(const [record,verify] of [[records[0],security.verifySecurityQualificationEvidence],[ready,security.verifySecurityQualificationEnvelope]]){
+ for(const key of ['commercialGoLiveAuthorized','productionAuthorized','arbitraryExtension']){
+  check(()=>assert.strictEqual(verify({...record,[key]:true}).valid,false));
+ }
+ const injected=JSON.parse(JSON.stringify(record));Object.defineProperty(injected,'__proto__',{value:{synthetic:true},enumerable:true});
+ check(()=>assert.strictEqual(verify(injected).valid,false));
+ check(()=>assert.strictEqual(verify(JSON.parse(JSON.stringify(record))).valid,true));
+}
+for(const mutate of [
+ x=>x.controlSummaries.pop(),
+ x=>x.controlSummaries[0].passingEvidenceIds=[],
+ x=>x.controlSummaries[0].evidenceIds=['OTHER'],
+ x=>x.controlSummaries[0].maximumEvidenceAgeDays=999,
+ x=>x.controlSummaries[0].controlClass=CONTROLS[1],
+ x=>x.controlSummaries[0].arbitraryExtension=true,
+]){
+ const altered=JSON.parse(JSON.stringify(ready));mutate(altered);
+ check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(altered).valid,false));
+ altered.qualificationHashSha256=sha(JSON.stringify(envelopeCanonical(Object.fromEntries(envelopeKeys.map(k=>[k,altered[k]])))));
+ check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(altered).valid,false));
+}
+check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope({...ready,semantics:'AUTHORIZED'}).valid,false));
+check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(missing).valid,true));
+console.log('W17A_EXACT_SECURITY_BINDING=PASS checks='+(checks-beforeExact)+' synthetic_only=true');
 console.log(`WAVE_17A_SECURITY_QUALIFICATION_EVIDENCE=PASS checks=${checks}`);
