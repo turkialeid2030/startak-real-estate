@@ -65,6 +65,7 @@ function envelope(records, overrides = {}) {
   return security.buildSecurityQualificationEnvelope({
     qualificationId: overrides.qualificationId || 'W17A-Q-1',
     expectedEnvironment: overrides.expectedEnvironment || security.SECURITY_EVIDENCE_ENVIRONMENT.CI_TEST,
+    expectedTargetRef: overrides.expectedTargetRef ?? 'STARTAK-W17A-CANDIDATE',
     exactCommitSha: overrides.exactCommitSha || COMMIT,
     upstreamSecurityAssessmentRef: overrides.upstreamSecurityAssessmentRef || 'SECURITY-TRUST-GATE-REF',
     upstreamSecurityAssessmentHashSha256: overrides.upstreamSecurityAssessmentHashSha256 || sha('upstream-security-assessment'),
@@ -198,7 +199,7 @@ let getterCalled=false;
 const accessorFlag={...ready};Object.defineProperty(accessorFlag,'deploymentAuthorized',{get(){getterCalled=true;return false;}});
 check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(accessorFlag).valid,false));
 check(()=>assert.strictEqual(getterCalled,false));
-const envelopeKeys=['qualificationId','expectedEnvironment','exactCommitSha','upstreamSecurityAssessmentRef','upstreamSecurityAssessmentHashSha256','upstreamSecurityAssessmentStatus','assessedAt','requiredControlClasses','maximumEvidenceAgeDaysByControl','evidenceHashesSha256','controlSummaries','status','issues'];
+const envelopeKeys=['qualificationId','expectedEnvironment','expectedTargetRef','exactCommitSha','upstreamSecurityAssessmentRef','upstreamSecurityAssessmentHashSha256','upstreamSecurityAssessmentStatus','assessedAt','requiredControlClasses','maximumEvidenceAgeDaysByControl','evidenceHashesSha256','controlSummaries','status','issues'];
 const envelopeCanonical=v=>Array.isArray(v)?v.map(envelopeCanonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,envelopeCanonical(v[k])])):v;
 for(const patch of [{status:'UNKNOWN'},{requiredControlClasses:['UNKNOWN']},{requiredControlClasses:[CONTROLS[0],CONTROLS[0]]},{maximumEvidenceAgeDaysByControl:{}},{evidenceHashesSha256:[]},{evidenceHashesSha256:ready.evidenceHashesSha256.map(()=> 'a'.repeat(64))},{evidenceHashesSha256:ready.evidenceHashesSha256.map(()=>null)},{issues:['UNRESOLVED']},{upstreamSecurityAssessmentStatus:'HOLD'}]){
  const modified={...ready,...patch};
@@ -242,4 +243,30 @@ for(const mutate of [
 check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope({...ready,semantics:'AUTHORIZED'}).valid,false));
 check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(missing).valid,true));
 console.log('W17A_EXACT_SECURITY_BINDING=PASS checks='+(checks-beforeExact)+' synthetic_only=true');
+const beforeScopeAge=checks;
+const mixedTarget=[evidence(CONTROLS[0],{targetRef:'OTHER-SYNTHETIC-TARGET'}),...records.slice(1)];
+for(const set of [mixedTarget,[...mixedTarget].reverse()]){
+ const out=envelope(set);
+ check(()=>assert.strictEqual(out.status,security.SECURITY_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH));
+ check(()=>assert.ok(out.issues.includes('EVIDENCE_SCOPE_MISMATCH:'+mixedTarget[0].evidenceId)));
+ check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(out).valid,true));
+}
+check(()=>assert.strictEqual(envelope(records,{expectedTargetRef:'OTHER-SYNTHETIC-TARGET'}).status,security.SECURITY_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH));
+expectThrow(()=>envelope(records,{expectedTargetRef:''}),/expectedTargetRef/);
+check(()=>assert.strictEqual(ready.expectedTargetRef,'STARTAK-W17A-CANDIDATE'));
+check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope({...ready,expectedTargetRef:'OTHER-SYNTHETIC-TARGET'}).valid,false));
+const withoutTarget={...ready};delete withoutTarget.expectedTargetRef;
+check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(withoutTarget).valid,false));
+const staleObservation=[evidence(CONTROLS[0],{observedAt:'2026-07-01T05:00:00Z'}),...records.slice(1)];
+check(()=>assert.strictEqual(envelope(staleObservation).status,security.SECURITY_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+const cutoff=[evidence(CONTROLS[0],{observedAt:'2026-09-01T08:00:00Z'}),...records.slice(1)];
+check(()=>assert.strictEqual(envelope(cutoff).status,security.SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION));
+const beforeCutoff=[evidence(CONTROLS[0],{observedAt:'2026-09-01T07:59:59.999Z'}),...records.slice(1)];
+check(()=>assert.strictEqual(envelope(beforeCutoff).status,security.SECURITY_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+const sameOtherTarget=CONTROLS.map(control=>evidence(control,{targetRef:'OTHER-SYNTHETIC-TARGET'}));
+const scoped=envelope(sameOtherTarget,{expectedTargetRef:'OTHER-SYNTHETIC-TARGET'});
+check(()=>assert.strictEqual(scoped.status,security.SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION));
+check(()=>assert.strictEqual(security.verifySecurityQualificationEnvelope(scoped).valid,true));
+check(()=>assert.strictEqual(scoped.deploymentAuthorized,false));
+console.log('W17A_TARGET_OBSERVATION_BINDING=PASS checks='+(checks-beforeScopeAge)+' synthetic_only=true');
 console.log(`WAVE_17A_SECURITY_QUALIFICATION_EVIDENCE=PASS checks=${checks}`);

@@ -217,6 +217,7 @@ function normalizeMaximumAgePolicy(policy, requiredControls) {
 function buildSecurityQualificationEnvelope(input = {}) {
   const qualificationId = requiredString(input.qualificationId, 'qualificationId');
   const environment = requiredEnum(input.expectedEnvironment, SECURITY_EVIDENCE_ENVIRONMENT, 'expectedEnvironment');
+  const expectedTargetRef = requiredString(input.expectedTargetRef, 'expectedTargetRef');
   const exactCommitSha = requiredCommitSha(input.exactCommitSha, 'exactCommitSha');
   const upstreamSecurityAssessmentRef = requiredString(input.upstreamSecurityAssessmentRef, 'upstreamSecurityAssessmentRef');
   const upstreamSecurityAssessmentHashSha256 = requiredSha256(input.upstreamSecurityAssessmentHashSha256, 'upstreamSecurityAssessmentHashSha256');
@@ -254,7 +255,7 @@ function buildSecurityQualificationEnvelope(input = {}) {
       continue;
     }
     evidenceIds.add(record.evidenceId);
-    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha) {
+    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha || record.targetRef !== expectedTargetRef) {
       if (status === SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION) status = SECURITY_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH;
       issues.push(`EVIDENCE_SCOPE_MISMATCH:${record.evidenceId}`);
       continue;
@@ -287,7 +288,9 @@ function buildSecurityQualificationEnvelope(input = {}) {
         break;
       }
       const freshPassing = passing.filter((record) => {
-        const ageDays = (assessed.millis - strictCalendarDateMs(record.verifiedAt)) / 86400000;
+        // A recent verification cannot renew the age of old observations.
+        const ageDays = (assessed.millis - strictCalendarDateMs(record.observedAt)) / 86400000;
+        if (strictCalendarDateMs(record.verifiedAt) > assessed.millis) return false;
         return ageDays >= 0 && ageDays <= maximumAge[control];
       });
       if (freshPassing.length === 0) {
@@ -317,6 +320,7 @@ function buildSecurityQualificationEnvelope(input = {}) {
   const core = {
     qualificationId,
     expectedEnvironment: environment,
+    expectedTargetRef,
     exactCommitSha,
     upstreamSecurityAssessmentRef,
     upstreamSecurityAssessmentHashSha256,
@@ -354,6 +358,7 @@ function verifySecurityQualificationEnvelope(envelope) {
     const core = {
       qualificationId: requiredString(envelope.qualificationId, 'qualificationId'),
       expectedEnvironment: requiredEnum(envelope.expectedEnvironment, SECURITY_EVIDENCE_ENVIRONMENT, 'expectedEnvironment'),
+      expectedTargetRef: requiredString(envelope.expectedTargetRef, 'expectedTargetRef'),
       exactCommitSha: requiredCommitSha(envelope.exactCommitSha, 'exactCommitSha'),
       upstreamSecurityAssessmentRef: requiredString(envelope.upstreamSecurityAssessmentRef, 'upstreamSecurityAssessmentRef'),
       upstreamSecurityAssessmentHashSha256: requiredSha256(envelope.upstreamSecurityAssessmentHashSha256, 'upstreamSecurityAssessmentHashSha256'),

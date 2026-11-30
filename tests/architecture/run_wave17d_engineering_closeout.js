@@ -65,6 +65,7 @@ const securityAgePolicy = Object.fromEntries(controls.map((control) => [control,
 const securityQ = security.buildSecurityQualificationEnvelope({
   qualificationId: 'W17D-SEC-Q',
   expectedEnvironment: security.SECURITY_EVIDENCE_ENVIRONMENT.CI_TEST,
+  expectedTargetRef: 'W17-CANDIDATE',
   exactCommitSha: COMMIT,
   upstreamSecurityAssessmentRef: 'UPSTREAM-SECURITY-GATE',
   upstreamSecurityAssessmentHashSha256: sha('upstream-security-gate'),
