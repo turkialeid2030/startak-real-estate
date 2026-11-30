@@ -73,4 +73,23 @@ for(let i=0;i<program.workstreams.length;i++){
  }
 }
 console.log('QCR_REQUEST_CONTENT_VALIDATION=PASS checks='+contentChecks);
+let scheduleRoleChecks=0;
+for(const epoch of [undefined,null,'2026-11-30','2026-02-31','2026-10-27T00:00:00Z','']){
+ const bad=structuredClone(program);bad.preparedAt=epoch;
+ const result=makeAcquisitionPack(bad,registry,{asOf:'2026-11-30'});
+ assert.equal(result.status,'INVALID_QCR_INPUT');assert.equal(result.requests.length,0);
+ assert(result.errors.includes('PROGRAM_DATE_ID_MISMATCH'));scheduleRoleChecks+=3;
+}
+for(let i=0;i<program.workstreams.length;i++){
+ for(const field of ['responsibleRole','accountableRole','informedRole']){
+  for(const value of [undefined,null,42,'','   ','x'.repeat(513),'a\nb','a|b']){
+   const bad=structuredClone(program);bad.workstreams[i][field]=value;
+   const result=makeAcquisitionPack(bad,registry,{asOf:'2026-11-30'});
+   assert.equal(result.status,'INVALID_QCR_INPUT');assert.equal(result.requests.length,0);
+   assert.equal(result.commercialGoLiveAuthorized,false);
+   assert(result.errors.includes('WORKSTREAM_ROLE_CONTENT_INVALID:'+bad.workstreams[i].id+':'+field));scheduleRoleChecks+=4;
+  }
+ }
+}
+console.log('QCR_SCHEDULE_ROLE_VALIDATION=PASS checks='+scheduleRoleChecks);
 console.log('QCR_EVIDENCE_ACQUISITION=PASS request_slots=36 streams=12 checks='+count+' approvals=0 release_authorized=false');

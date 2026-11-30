@@ -36,6 +36,10 @@ function isRecord(x){return !!x && typeof x==='object' && !Array.isArray(x);}
 function validateProgram(program){
  const failures=[];
  if(!isRecord(program)||program.schemaVersion!==1||!/^STARTAK-QCR-\d{4}-\d{2}-\d{2}$/.test(program.programId||''))return ['INVALID_PROGRAM_HEADER'];
+ // The report epoch must match its dated program identity; otherwise deadlines drift.
+ const epoch=program.preparedAt;
+ const dateValid=typeof epoch==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(epoch)&&Number.isFinite(Date.parse(epoch+'T00:00:00Z'))&&new Date(epoch+'T00:00:00Z').toISOString().slice(0,10)===epoch;
+ if(!dateValid||program.programId!=='STARTAK-QCR-'+epoch)failures.push('PROGRAM_DATE_ID_MISMATCH');
  if(!Number.isInteger(program.planningHorizonDays)||program.planningHorizonDays!==90)failures.push('INVALID_PLANNING_HORIZON');
  // Program-owner mandate is execution of evidence gathering; no unilateral
  // configuration edit may turn that mandate into commercial/professional GO.
@@ -54,6 +58,11 @@ function validateProgram(program){
   if(!['P0','P1'].includes(w.priority)||!Number.isInteger(w.targetDay)||w.targetDay<1||w.targetDay>90||w.executionMode!=='PARALLEL')failures.push('WORKSTREAM_SCHEDULE_INVALID:'+w.id);
   if(![w.responsibleRole,w.accountableRole,w.informedRole].every(v=>typeof v==='string'&&v.trim().length>0))
    failures.push('RACI_MISSING:'+w.id);
+  for(const field of ['responsibleRole','accountableRole','informedRole']){
+   const value=w[field];
+   if(typeof value!=='string'||!value.trim()||value.length>512||/[\r\n|]/.test(value))
+    failures.push('WORKSTREAM_ROLE_CONTENT_INVALID:'+w.id+':'+field);
+  }
   // The acquisition pack renders these fields as operational request content.
   // Reject absent or malformed descriptions before producing any requests.
   for(const field of ['titleAr','acceptanceAr']){
