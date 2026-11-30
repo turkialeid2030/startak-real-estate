@@ -169,4 +169,25 @@ for(const patch of [{openExternalBlockers:[]},{programScopeEvidence:[]},{operati
 }
 check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(JSON.parse(JSON.stringify(ready))).valid,true));
 
+const beforeExactSchema=checks;
+for(const field of ['commercialGoLiveAuthorized','productionAiAuthorized','productionAuthorized','approved','arbitraryExtension']){
+ const injected={...ready,[field]:true};
+ check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(injected).valid,false));
+ check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(injected).reasonCode,'FINAL_CANDIDATE_SCHEMA_INVALID'));
+}
+for(const field of ['programScopeEvidence','wave17QualifiedHeads']){
+ const injected=JSON.parse(JSON.stringify(ready));
+ const target=field==='programScopeEvidence'?injected[field][0]:injected[field];
+ Object.defineProperty(target,'__proto__',{value:{synthetic:true},enumerable:true});
+ check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(injected).valid,false));
+ check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(injected).reasonCode,'FINAL_CANDIDATE_HASH_MISMATCH'));
+ // A recomputed digest is not permission to add unrecognized nested fields.
+ injected.manifestHashSha256=sha(JSON.stringify(semanticCanonical(Object.fromEntries(candidateCoreKeys.map(k=>[k,injected[k]])))));
+ check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(injected).valid,false));
+}
+const topProto=JSON.parse(JSON.stringify(ready));
+Object.defineProperty(topProto,'__proto__',{value:{synthetic:true},enumerable:true});
+check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(topProto).valid,false));
+check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(JSON.parse(JSON.stringify(ready))).valid,true));
+console.log('FINAL_CANDIDATE_EXACT_SCHEMA=PASS checks='+(checks-beforeExactSchema)+' authority_unchanged=true');
 console.log(`FINAL_ENGINEERING_RELEASE_CANDIDATE=PASS checks=${checks}`);

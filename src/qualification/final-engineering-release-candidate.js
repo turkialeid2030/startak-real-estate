@@ -73,10 +73,8 @@ function requiredTimestamp(value, field) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    // Preserve own JSON keys (including __proto__) without invoking setters.
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
@@ -217,6 +215,8 @@ function verifyFinalEngineeringReleaseCandidate(record) {
     const expectedHash = sha256Object(core);
     if (record.manifestHashSha256 !== expectedHash) return Object.freeze({ valid: false, reasonCode: 'FINAL_CANDIDATE_HASH_MISMATCH', expectedHash });
     const expected = createFinalEngineeringReleaseCandidate(core);
+    // No unbound authority aliases or extension fields in a verified manifest.
+    if (Object.keys(record).length !== Object.keys(expected).length || Object.keys(record).some(key=>!Object.hasOwn(expected,key))) return Object.freeze({ valid: false, reasonCode: 'FINAL_CANDIDATE_SCHEMA_INVALID', expectedHash });
     if (Object.keys(expected).some(key => !Object.hasOwn(record,key) || JSON.stringify(canonicalize(record[key])) !== JSON.stringify(canonicalize(expected[key])))) return Object.freeze({ valid: false, reasonCode: 'FINAL_CANDIDATE_SEMANTIC_MISMATCH', expectedHash });
     return Object.freeze({ valid: true, reasonCode: null, expectedHash });
   } catch (error) {
