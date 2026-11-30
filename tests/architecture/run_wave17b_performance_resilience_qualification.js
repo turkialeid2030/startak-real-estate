@@ -313,4 +313,14 @@ for(const patch of [{deploymentAuthorized:true},{commercialGoLiveAuthorized:true
  check(()=>assert.strictEqual(qualification([{...evaluations[0],...patch},...evaluations.slice(1)],runs,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
 }
 console.log('W17B_EXACT_EVIDENCE_BINDING=PASS checks='+(checks-beforeExactBinding)+' synthetic_only=true');
+const beforeSummary=checks;
+for(const key of ['commercialGoLiveAuthorized','productionAuthorized','arbitraryExtension']){
+ check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,[key]:true}).valid,false));
+}
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,semantics:'AUTHORIZED'}).valid,false));
+const extraSummary=JSON.parse(JSON.stringify(ready));Object.defineProperty(extraSummary,'__proto__',{value:{synthetic:true},enumerable:true});
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(extraSummary).valid,false));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(JSON.parse(JSON.stringify(ready))).valid,true));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(perfHold).valid,true));
+console.log('W17B_EXACT_SUMMARY_BINDING=PASS checks='+(checks-beforeSummary)+' synthetic_only=true');
 console.log(`WAVE_17B_PERFORMANCE_RESILIENCE_QUALIFICATION=PASS checks=${checks}`);

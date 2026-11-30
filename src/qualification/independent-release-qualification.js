@@ -60,10 +60,17 @@ function stringArray(value, field, allowEmpty = false) {
 }
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
-  if (value && typeof value === 'object') return Object.keys(value).sort().reduce((o, key) => { if (value[key] !== undefined) o[key] = canonicalize(value[key]); return o; }, {});
+  if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   return value;
 }
 function hash(value) { return crypto.createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex'); }
+
+// Downstream decisions must use exactly the values authenticated by the digest.
+function exactRecord(actual, expected) {
+  return Object.keys(actual).length===Object.keys(expected).length &&
+    Object.keys(expected).every(key=>Object.hasOwn(actual,key) &&
+      JSON.stringify(canonicalize(actual[key]))===JSON.stringify(canonicalize(expected[key])));
+}
 
 function createCanonicalReleaseEvidence(input = {}) {
   const tested = requiredTimestamp(input.testedAt, 'testedAt');
@@ -120,7 +127,9 @@ function verifyCanonicalReleaseEvidence(record) {
     if (core.regressionPassed > core.regressionTotal) return { valid: false, reasonCode: 'REGRESSION_COUNTS_INVALID' };
     if (strictCalendarDateMs(core.reviewedAt) < strictCalendarDateMs(core.testedAt)) return { valid: false, reasonCode: 'RELEASE_REVIEW_TIME_INVALID' };
     const expectedHash = hash(core);
-    return { valid: record.releaseEvidenceHashSha256 === expectedHash, reasonCode: record.releaseEvidenceHashSha256 === expectedHash ? null : 'RELEASE_EVIDENCE_HASH_MISMATCH', expectedHash };
+    if(record.releaseEvidenceHashSha256!==expectedHash)return {valid:false,reasonCode:'RELEASE_EVIDENCE_HASH_MISMATCH',expectedHash};
+    if(!exactRecord(record,{...core,releaseEvidenceHashSha256:expectedHash,releaseAuthorized:false,deploymentAuthorized:false}))return {valid:false,reasonCode:'RELEASE_EVIDENCE_SCHEMA_INVALID',expectedHash};
+    return {valid:true,reasonCode:null,expectedHash};
   } catch (error) { return { valid: false, reasonCode: 'RELEASE_EVIDENCE_SCHEMA_INVALID', error: error.message }; }
 }
 
@@ -173,7 +182,9 @@ function verifyIndependentReviewRecord(record) {
     if(record.releaseAuthorized!==false||record.reviewerCredentialsVerifiedByThisModule!==false||record.reviewerIndependenceVerifiedByThisModule!==false)
       return {valid:false,reasonCode:'INDEPENDENT_REVIEW_AUTHORITY_INVALID'};
     const expectedHash = hash(core);
-    return { valid: record.independentReviewHashSha256 === expectedHash, reasonCode: record.independentReviewHashSha256 === expectedHash ? null : 'INDEPENDENT_REVIEW_HASH_MISMATCH', expectedHash };
+    if(record.independentReviewHashSha256!==expectedHash)return {valid:false,reasonCode:'INDEPENDENT_REVIEW_HASH_MISMATCH',expectedHash};
+    if(!exactRecord(record,{...core,independentReviewHashSha256:expectedHash,reviewerCredentialsVerifiedByThisModule:false,reviewerIndependenceVerifiedByThisModule:false,releaseAuthorized:false}))return {valid:false,reasonCode:'INDEPENDENT_REVIEW_SCHEMA_INVALID',expectedHash};
+    return {valid:true,reasonCode:null,expectedHash};
   } catch (error) { return { valid: false, reasonCode: 'INDEPENDENT_REVIEW_SCHEMA_INVALID', error: error.message }; }
 }
 
@@ -283,7 +294,23 @@ function verifyIndependentReleaseQualification(record) {
     issues: [...(record.issues || [])],
   };
   const expectedHash = hash(core);
-  return { valid: record.qualificationHashSha256 === expectedHash, reasonCode: record.qualificationHashSha256 === expectedHash ? null : 'QUALIFICATION_HASH_MISMATCH', expectedHash };
+  if(record.qualificationHashSha256!==expectedHash)return {valid:false,reasonCode:'QUALIFICATION_HASH_MISMATCH',expectedHash};
+  if(!exactRecord(record,{...core,qualificationHashSha256:expectedHash,
+    independentEngineeringReviewRecorded: ready,
+    reviewerCredentialsVerifiedByThisModule: false,
+    reviewerIndependenceVerifiedByThisModule: false,
+    productionSecurityValidated: false,
+    productionPerformanceValidated: false,
+    pdplComplianceEstablished: false,
+    certifiedValuationAuthorityEstablished: false,
+    releaseAuthorized: false,
+    mergeAuthorized: false,
+    deploymentAuthorized: false,
+    humanReleaseAuthorityApprovalRequired: true,
+    transactionAuthorized: false,
+    semantics: 'READY_FOR_RELEASE_AUTHORITY_REVIEW records that referenced engineering qualification statuses, canonical release evidence, and a caller-supplied independent review record passed deterministic integrity and scope checks. This module does not verify reviewer credentials or independence externally and does not authorize merge, release, deployment, regulated valuation activity, or transactions.',
+  }))return {valid:false,reasonCode:'QUALIFICATION_SCHEMA_INVALID',expectedHash};
+  return {valid:true,reasonCode:null,expectedHash};
 }
 
 module.exports = {

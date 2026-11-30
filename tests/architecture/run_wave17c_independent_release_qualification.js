@@ -196,4 +196,26 @@ for(const date of ['2026-02-30T00:00:00Z','2026-04-31T00:00:00Z','2026-02-28T24:
 }
 check(()=>assert.strictEqual(q.verifyIndependentReviewRecord(independentReview({reviewedAt:'2026-09-08T11:00:00+03:00'})).valid,true));
 
+const beforeExact=checks;
+const selfRelease=releaseEvidence({preparedBy:'SAME',reviewedBy:'SAME'});
+const releaseAlias={...selfRelease,reviewedBy:'SAME '};
+const selfReview=independentReview({reviewerRef:rel.preparedBy});
+const reviewAlias={...selfReview,reviewerRef:rel.preparedBy+' '};
+check(()=>assert.strictEqual(qualification(selfRelease,rev).status,q.RELEASE_QUALIFICATION_STATUS.HOLD_RELEASE_VERIFICATION));
+check(()=>assert.strictEqual(q.verifyCanonicalReleaseEvidence(releaseAlias).valid,false));
+check(()=>assert.strictEqual(qualification(releaseAlias,rev).status,q.RELEASE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+check(()=>assert.strictEqual(qualification(rel,selfReview).status,q.RELEASE_QUALIFICATION_STATUS.HOLD_INDEPENDENT_REVIEW));
+check(()=>assert.strictEqual(q.verifyIndependentReviewRecord(reviewAlias).valid,false));
+check(()=>assert.strictEqual(qualification(rel,reviewAlias).status,q.RELEASE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+for(const [record,verify] of [[rel,q.verifyCanonicalReleaseEvidence],[rev,q.verifyIndependentReviewRecord],[ready,q.verifyIndependentReleaseQualification]]){
+ for(const key of ['commercialGoLiveAuthorized','productionAuthorized','arbitraryExtension']){
+  check(()=>assert.strictEqual(verify({...record,[key]:true}).valid,false));
+ }
+ const injected=JSON.parse(JSON.stringify(record));Object.defineProperty(injected,'__proto__',{value:{synthetic:true},enumerable:true});
+ check(()=>assert.strictEqual(verify(injected).valid,false));
+ check(()=>assert.strictEqual(verify(JSON.parse(JSON.stringify(record))).valid,true));
+}
+check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification({...ready,semantics:'AUTHORIZED'}).valid,false));
+check(()=>assert.strictEqual(q.verifyIndependentReleaseQualification(securityHold).valid,true));
+console.log('W17C_EXACT_RELEASE_BINDING=PASS checks='+(checks-beforeExact)+' synthetic_only=true');
 console.log(`WAVE_17C_INDEPENDENT_RELEASE_QUALIFICATION=PASS checks=${checks}`);

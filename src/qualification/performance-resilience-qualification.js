@@ -560,7 +560,23 @@ function verifyPerformanceResilienceQualification(record) {
     issues: [...(record.issues || [])],
   };
   const expectedHash = sha256Object(core);
-  return Object.freeze({ valid: record.qualificationHashSha256 === expectedHash, reasonCode: record.qualificationHashSha256 === expectedHash ? null : 'QUALIFICATION_HASH_MISMATCH', expectedHash });
+  if(record.qualificationHashSha256!==expectedHash)return Object.freeze({valid:false,reasonCode:'QUALIFICATION_HASH_MISMATCH',expectedHash});
+  if(!exactRecord(record,{...core,qualificationHashSha256:expectedHash,
+    callerSuppliedSlosRequired: true,
+    callerSuppliedRecoveryObjectivesRequired: true,
+    thresholdsInventedByThisModule: false,
+    productionPerformanceValidated: false,
+    productionResilienceValidated: false,
+    capacityPlanEstablished: false,
+    slaEstablished: false,
+    independentPerformanceValidationRequired: true,
+    humanReleaseApprovalRequired: true,
+    mergeAuthorized: false,
+    deploymentAuthorized: false,
+    transactionAuthorized: false,
+    semantics: 'READY_FOR_INDEPENDENT_PERFORMANCE_VALIDATION means only that caller-supplied performance SLOs, exact-commit run evidence, and caller-supplied resilience objectives passed deterministic scope, freshness, integrity, coverage, outcome and review checks for the declared environment. This module does not execute load tests, chaos tests, failovers or restores; does not establish an SLA/capacity plan; and does not authorize merge or deployment.',
+  }))return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SCHEMA_INVALID',expectedHash});
+  return Object.freeze({valid:true,reasonCode:null,expectedHash});
 }
 
 module.exports = {
