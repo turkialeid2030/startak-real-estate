@@ -8,6 +8,10 @@ function strictCalendarDateMs(input){
   if(typeof input!=='string')return NaN;
   const m=FORMAT.exec(input);
   if(!m)return NaN;
+  // Numeric epoch milliseconds cannot distinguish nonzero sub-ms digits.
+  // Reject precision loss rather than allowing reversed chronology to compare
+  // equal. Longer exact-millisecond representations (trailing zeroes) remain valid.
+  if(m[7]&&/[1-9]/.test(m[7].slice(3)))return NaN;
   const year=Number(m[1]),month=Number(m[2]),day=Number(m[3]);
   if(year<1000||month<1||month>12||day<1)return NaN;
   const leap=year%4===0&&(year%100!==0||year%400===0);

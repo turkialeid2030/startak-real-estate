@@ -190,4 +190,7 @@ Object.defineProperty(topProto,'__proto__',{value:{synthetic:true},enumerable:tr
 check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(topProto).valid,false));
 check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(JSON.parse(JSON.stringify(ready))).valid,true));
 console.log('FINAL_CANDIDATE_EXACT_SCHEMA=PASS checks='+(checks-beforeExactSchema)+' authority_unchanged=true');
+expectThrow(()=>candidate({assembledAt:'2026-09-08T08:00:00.0009Z',reviewedAt:'2026-09-08T08:00:00.0001Z'}),/ISO-compatible timestamp/);
+expectThrow(()=>candidate({assembledAt:'2026-09-08T08:00:00.002Z',reviewedAt:'2026-09-08T08:00:00.001Z'}),/reviewedAt must be on or after assembledAt/);
+check(()=>assert.strictEqual(rc.verifyFinalEngineeringReleaseCandidate(candidate({assembledAt:'2026-09-08T08:00:00.001000000Z',reviewedAt:'2026-09-08T08:00:00.002Z'})).valid,true));
 console.log(`FINAL_ENGINEERING_RELEASE_CANDIDATE=PASS checks=${checks}`);
