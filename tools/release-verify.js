@@ -181,6 +181,8 @@ step('VERIFY_PACKAGE', () => {
   const report = output => {
     const safe = /^(?:REGRESSION_TOTAL=\d+ PASSED=\d+ FAILED=\d+|HARD_CODED_UPLOAD_PATHS=\d+|RELEASE_MANIFEST_PRESENT=(?:true|false)|RELEASE_MANIFEST_VALID=(?:true|false)|FINAL_ASSET_MANIFEST=PASS assets=\d+|VERIFY_PACKAGE=(?:PASS|FAIL))$/;
     for (const line of String(output || '').split(/\r?\n/)) if (safe.test(line)) console.log('  PACKAGE_'+line);
+    const discovered=require('./regression-test-discovery').discoverRegressionTests(ROOT);
+    for(const line of require('../tests/verify_package.js').safePackageFailureEvidence(output,discovered))console.log('  PACKAGE_'+line);
   };
   try {
     // No external skip flag or cache. Reuse only the fresh build successfully

@@ -11,6 +11,17 @@ const pkg = require('../package.json');
 const ROOT = path.resolve(__dirname, '..');
 const { discoverRegressionTests } = require('../tools/regression-test-discovery');
 
+// Accept only exact discovered test identifiers, never arbitrary child output.
+function safePackageFailureEvidence(output, discovered) {
+  const known=new Set(discovered.map(file=>file.split(path.sep).join('/')));
+  const results=new Set();
+  for(const line of String(output||'').split(/\r?\n/)){
+    const match=/^(REGRESSION_FAILED_FILE|REGRESSION_TIMEOUT)=(tests\/[A-Za-z0-9._/-]+\.js)$/.exec(line);
+    if(match&&known.has(match[2]))results.add(line);
+  }
+  return [...results];
+}
+
 function verifyPackage({reuseExistingBuild=false}={}) {
 if(typeof reuseExistingBuild!=='boolean')throw Error('PACKAGE_BUILD_MODE_INVALID');
 // Standalone invocation always builds. Only the canonical release orchestrator
@@ -30,7 +41,7 @@ let passed = 0;
 const failures = [];
 for (const file of tests) {
   try { runRegressionScript(ROOT,file); passed++; }
-  catch (error) { failures.push(file); if(error?.code==='ETIMEDOUT')console.log('REGRESSION_TIMEOUT='+file.split(path.sep).join('/')); }
+  catch (error) { failures.push(file); console.log('REGRESSION_FAILED_FILE='+file.split(path.sep).join('/')); if(error?.code==='ETIMEDOUT')console.log('REGRESSION_TIMEOUT='+file.split(path.sep).join('/')); }
 }
 console.log(`REGRESSION_TOTAL=${total} PASSED=${passed} FAILED=${total - passed}`);
 if (failures.length) console.log('FAILED_FILES:', failures.join(', '));
@@ -105,4 +116,4 @@ console.log(ok ? 'VERIFY_PACKAGE=PASS' : 'VERIFY_PACKAGE=FAIL');
 return ok;
 }
 if(require.main===module)process.exit(verifyPackage()?0:1);
-module.exports={verifyPackage};
+module.exports={verifyPackage,safePackageFailureEvidence};
