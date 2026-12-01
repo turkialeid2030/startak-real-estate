@@ -1,6 +1,6 @@
 'use strict';
 
-const { buildMonthlyDebtPlan, minimumDscr, normalizeTenorMonths } = require('./monthly-debt');
+const { buildMonthlyDebtPlan, minimumDscr, normalizeTenorMonths, prepareDebtSizingNoi } = require('./monthly-debt');
 const {
   RATE_SCALE,
   toMoney,
@@ -105,11 +105,7 @@ function buildAnnualConstructionDebtDraws(facility) {
 }
 
 function extendAnnualNoi(annualNoi, tenorYears) {
-  if (!Array.isArray(annualNoi) || annualNoi.length === 0) return [];
-  const years = Math.max(1, Math.ceil(tenorYears));
-  const out = annualNoi.slice(0, years).map((noi) => fromMoney(toMoney(noi)));
-  while (out.length < years) out.push(out[out.length - 1]);
-  return out;
+  return prepareDebtSizingNoi(annualNoi,tenorYears,true).values.map(noi=>fromMoney(toMoney(noi)));
 }
 
 function sizeConstructionFacilityByLtcAndDscr({
@@ -131,10 +127,12 @@ function sizeConstructionFacilityByLtcAndDscr({
   if (minDscrThreshold <= 0) throw new RangeError('minDscrThreshold must be > 0');
   normalizeTenorMonths(termTenorYears);
 
-  const sizingNoi = extendAnnualNoi(annualNoi, termTenorYears);
+  const {values,coverage:noiCoverage}=prepareDebtSizingNoi(annualNoi,termTenorYears,true);
+  const sizingNoi=values.map(noi=>fromMoney(toMoney(noi)));
   if (sizingNoi.length === 0 || sizingNoi.some((noi) => !Number.isFinite(noi) || noi <= 0)) {
     const facility = simulateConstructionFacility({ landCost, constructionCost, debtFraction: 0, annualRate, constructionYears });
     return {
+      noiCoverage,
       maxDebtFraction,
       debtFraction: 0,
       bindingConstraint: 'DSCR',
@@ -156,6 +154,7 @@ function sizeConstructionFacilityByLtcAndDscr({
   const maxEval = evaluate(conservativeMax);
   if (maxEval.dscr !== null && maxEval.dscr >= minDscrThreshold) {
     return {
+      noiCoverage,
       maxDebtFraction,
       debtFraction: maxEval.debtFraction,
       bindingConstraint: 'LTC',
@@ -182,6 +181,7 @@ function sizeConstructionFacilityByLtcAndDscr({
   }
 
   return {
+    noiCoverage,
     maxDebtFraction,
     debtFraction: fromRate(best),
     bindingConstraint: 'DSCR',

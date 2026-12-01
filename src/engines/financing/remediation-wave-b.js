@@ -73,7 +73,8 @@ function commonFinancingEvidence(inputs, plan, classification) {
 }
 
 function applyExistingBuildingFinancing(inputs, baseResult) {
-  const annualNoi = buildAnnualNoiForDebtSizing(baseResult, inputs);
+  const annualNoi = Array.isArray(baseResult.paybackNoiCashflows) && baseResult.paybackNoiCashflows.length
+    ? baseResult.paybackNoiCashflows : baseResult.operatingNoiCashflows;
   const options = commonFinancingOptions(inputs);
   const financingClassification = classifyFinancingModel(inputs.financingStructureLabel);
 
@@ -89,6 +90,7 @@ function applyExistingBuildingFinancing(inputs, baseResult) {
     minDscrThreshold: inputs.minDscrThreshold,
     annualRate: inputs.loanRate,
     tenorYears: inputs.loanTenor,
+    allowNoiExtension: true,
     options,
   });
 
@@ -143,6 +145,7 @@ function applyExistingBuildingFinancing(inputs, baseResult) {
     loanAmount,
     equityRequired,
     dscrMin,
+    debtSizingNoiCoverage: sizing.noiCoverage,
     leveredCashflows,
     leveredIRR,
     leveredNPV,
@@ -251,6 +254,7 @@ function applyLandDevelopmentFinancing(inputs, baseResult) {
     constructionDebtSchedule: facility.schedule,
     annualConstructionDebtDraws: buildAnnualConstructionDebtDraws(facility),
     dscrMin,
+    debtSizingNoiCoverage: sizing.noiCoverage,
     leveredCashflows,
     leveredIRR,
     leveredNPV,

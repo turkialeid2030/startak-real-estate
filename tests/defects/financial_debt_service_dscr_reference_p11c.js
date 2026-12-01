@@ -158,5 +158,21 @@ for(const [landCost,constructionCost,maxDebtFraction,expectedFraction,expectedPr
  assert.ok(result.facility.principalDebtDraws<=(landCost+constructionCost)*maxDebtFraction+1e-9);capChecks++;
 }
 console.log('FINANCING_HARD_CAP_ROUNDING=PASS checks='+capChecks);
+// Full-tenor sizing must not mistake absent, sparse or malformed NOI for evidence.
+let coverageChecks=0;
+const building={costBase:1000000,ltv:0.7,annualRate:0,tenorYears:3,minDscrThreshold:1.25};
+const development={landCost:500000,constructionCost:500000,maxDebtFraction:0.7,annualRate:0,constructionYears:1,termTenorYears:3,minDscrThreshold:1.25};
+for(const annualNoi of [[1000000],[1000000,1000000],[1000000,,1000000],[1000000,NaN,1000000],[1000000,Infinity,1000000],[1000000,'1000000',1000000],[1000000,null,1000000],[1000000,false,1000000],[1000000,-1,1000000],[1000000,0,1000000]]){
+ const r=financial.sizeDebtByLtvAndDscr({...building,annualNoi});
+ assert.equal(r.loanAmount,0);coverageChecks++;
+ assert.equal(r.dscrAtLoanAmount,null);coverageChecks++;
+ assert.equal(r.noiCoverage.fullTenorSupplied,false=== (annualNoi.length<3 || Array.from(annualNoi).some(v=>!Number.isFinite(v))));coverageChecks++;
+ if(annualNoi.length===3){const d=financial.sizeConstructionFacilityByLtcAndDscr({...development,annualNoi});assert.equal(d.debtFraction,0);assert.equal(d.dscrAtDebtFraction,null);coverageChecks+=2;}
+}
+const complete=financial.sizeDebtByLtvAndDscr({...building,annualNoi:[1000000,1000000,1000000]});
+assert.equal(complete.loanAmount,700000);assert.equal(complete.noiCoverage.fullTenorSupplied,true);assert.equal(complete.noiCoverage.assumedYears,0);coverageChecks+=3;
+const extended=financial.sizeConstructionFacilityByLtcAndDscr({...development,annualNoi:[1000000]});
+assert.equal(extended.debtFraction,0.7);assert.equal(extended.noiCoverage.fullTenorSupplied,false);assert.equal(extended.noiCoverage.assumedYears,2);assert.equal(extended.noiCoverage.method,'REPEAT_LAST_NOI_ASSUMPTION');coverageChecks+=4;
+console.log('FINANCING_NOI_COVERAGE=PASS checks='+coverageChecks);
 console.log(`FINANCIAL_DEBT_SERVICE_DSCR_REFERENCE_P11C_CASES=${cases}`);
 console.log('financial_debt_service_dscr_reference_p11c: PASS');
