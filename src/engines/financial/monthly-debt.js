@@ -197,16 +197,24 @@ function annualizeMonthlySchedule(monthlySchedule) {
 }
 
 function minimumDscr(annualNoi, annualDebtService) {
+  if (!Array.isArray(annualNoi) || !Array.isArray(annualDebtService)) return null;
   let min = Infinity;
   let evaluated = 0;
+  // The caller may deliberately supply a shorter investment holding horizon.
+  // Validate every paired period; never treat missing debt as zero service.
   const count = Math.min(annualNoi.length, annualDebtService.length);
   for (let i = 0; i < count; i += 1) {
-    const ds = fromMoney(toMoney(annualDebtService[i] || 0));
-    if (ds <= 0) continue;
+    const rawDebt = annualDebtService[i];
+    if (!Number.isFinite(rawDebt) || rawDebt < 0) return null;
+    if (rawDebt === 0) continue;
+    const ds = fromMoney(toMoney(rawDebt));
+    if (!Number.isFinite(ds) || ds <= 0) return null;
     const noi = annualNoi[i];
     if (!Number.isFinite(noi)) return null;
     const normalizedNoi = fromMoney(toMoney(noi));
-    min = Math.min(min, normalizedNoi / ds);
+    const ratio = normalizedNoi / ds;
+    if (!Number.isFinite(ratio)) return null;
+    min = Math.min(min, ratio);
     evaluated += 1;
   }
   return evaluated === 0 ? null : min;

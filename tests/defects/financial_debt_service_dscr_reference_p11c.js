@@ -118,5 +118,29 @@ check('financing classifier explicitly discloses that rate proxies are not execu
   assert.match(ijara.boundary, /term sheet/i);
 });
 
+// A missing or invalid debt-service period is not an interest-free period.
+// Never present an apparently healthy minimum ratio from incomplete evidence.
+let boundaryChecks=0;
+for(const invalid of [NaN,Infinity,-Infinity,-100,-0.001,null,undefined,false,true,'0','100',{},[]]){
+ for(const debt of [[invalid,100],[100,invalid]]){
+  assert.equal(financial.minimumDscr([200,200],debt),null);boundaryChecks++;
+ }
+}
+for(const debt of [null,undefined,{},'100',[],Array(2),[100,,100]]){
+ assert.equal(financial.minimumDscr([200,200,200],debt),null);boundaryChecks++;
+}
+for(const noi of [null,undefined,{},'200',[],Array(2),[200,,200],[200,NaN],[200,Infinity],[200,'200']]){
+ assert.equal(financial.minimumDscr(noi,[100,100,100]),null);boundaryChecks++;
+}
+assert.equal(financial.minimumDscr([200,200],[0,100]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,200],[0,0]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([-50,200],[100,100]),-0.5);boundaryChecks++;
+assert.equal(financial.minimumDscr([0,200],[100,100]),0);boundaryChecks++;
+assert.equal(financial.minimumDscr([200],[100,300]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,100],[100]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([1e307],[0.01]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([1e308],[100]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,200],[0.001,100]),null);boundaryChecks++;
+console.log('DSCR_EVIDENCE_BOUNDARY=PASS checks='+boundaryChecks);
 console.log(`FINANCIAL_DEBT_SERVICE_DSCR_REFERENCE_P11C_CASES=${cases}`);
 console.log('financial_debt_service_dscr_reference_p11c: PASS');
