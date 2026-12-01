@@ -56,4 +56,22 @@ assert.equal(multipleDiag.reasonCode, 'NON_CONVENTIONAL_CASHFLOW_MULTIPLE_IRR_PO
 
 assert.equal(precision.DEFAULT_IRR_HI, 10);
 assert.equal(precision.MAX_AUTO_IRR_HI, 1_000_000);
+// Independent analytic roots: IRR must be invariant under a positive change
+// of cash-flow units. Cover ordinary, negative and two-period returns.
+let scaleChecks=0;
+for(const scale of [1e-12,1e-9,1e-6,0.01,1,1e6,1e12]){
+ for(const [flows,root] of [[[-100,110],0.1],[[-100,80],-0.2],[[-100,0,144],0.2],[[-100,2100],20]]){
+  const scaled=flows.map(v=>v*scale);
+  close(precision.preciseIRR(scaled),root,1e-10,'scale-invariant closed form');scaleChecks+=2;
+  const diagnostic=financial.analyzeIRR(scaled);
+  assert.equal(diagnostic.reliability,financial.IRR_RELIABILITY.RELIABLE);scaleChecks++;
+  close(diagnostic.irr,root,1e-10,'scale-invariant diagnostic');scaleChecks+=2;
+ }
+ const outside=[-scale,2000002*scale];
+ assert.ok(Number.isNaN(precision.preciseIRR(outside)));scaleChecks++;
+ assert.equal(financial.analyzeIRR(outside).reliability,financial.IRR_RELIABILITY.OUT_OF_SOLVER_RANGE);scaleChecks++;
+ assert.ok(Number.isNaN(precision.preciseIRR([-100*scale,2100*scale],{hi:10})));scaleChecks++;
+ assert.equal(financial.analyzeIRR([-100*scale,230*scale,-132*scale]).reliability,financial.IRR_RELIABILITY.MULTIPLE_ROOT_RISK);scaleChecks++;
+}
+console.log('IRR_SCALE_INVARIANCE=PASS checks='+scaleChecks);
 console.log('IRR_ADAPTIVE_BRACKET_P19=PASS');
