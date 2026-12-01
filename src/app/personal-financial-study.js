@@ -4,6 +4,7 @@ const { calculateUiInvestmentState } = require('../assumptions/ui-integration-co
 const { buildPersonalResearchReport, verifyPersonalResearchReport } = require('./personal-investment-research-report');
 const { buildUserEnteredZakatLayer } = require('../zakat/user-entered-zakat');
 const { paybackDisclosure } = require('./payback-disclosure');
+const {debtSizingNoiDisclosure}=require('./debt-sizing-noi-disclosure');
 const { describeDiagnostic } = require('../i18n/diagnostic-presentation');
 const arLabels = require('../i18n/locales/ar-SA');
 const enLabels = require('../i18n/locales/en');
@@ -296,6 +297,7 @@ function htmlFinancialStudy(report, { locale = 'ar-SA' } = {}) {
     [words('مبلغ التمويل', 'Debt amount'), f.inputs.leverageEnabled ? money(r.loanAmount) : words('غير منطبق', 'Not applicable')],
     [words('خدمة الدين السنوية', 'Annual debt service'), f.inputs.leverageEnabled ? money(r.debtService) : words('غير منطبق', 'Not applicable')],
     [words('أدنى تغطية لخدمة الدين', 'Minimum DSCR'), f.inputs.leverageEnabled ? number(r.dscrMin) : words('غير منطبق', 'Not applicable')],
+    [words('تغطية توقعات الدخل لتمويل الدين', 'Debt sizing NOI forecast coverage'), f.inputs.leverageEnabled ? debtSizingNoiDisclosure(r.debtSizingNoiCoverage,locale) : words('غير منطبق', 'Not applicable')],
     [words('معدل العائد الداخلي لحقوق الملكية', 'Equity IRR'), f.inputs.leverageEnabled ? percent(r.leveredIRR) : words('غير منطبق', 'Not applicable')],
     [words('صافي القيمة الحالية لحقوق الملكية', 'Equity NPV'), f.inputs.leverageEnabled ? money(r.leveredNPV) : words('غير منطبق', 'Not applicable')],
   ];

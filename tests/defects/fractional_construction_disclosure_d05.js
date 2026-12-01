@@ -53,4 +53,17 @@ ok(htmlEn.includes('Fractional construction timing — dated return proof'),
  'real English owner report contains dated-return hold');
 ok(htmlAr.includes('يلزم جدول سحوبات')&&htmlEn.includes('Obtain independently dated'),
  'actual bilingual report tells owner what supporting schedule is required');
+const {debtSizingNoiDisclosure}=require('../../src/app/debt-sizing-noi-disclosure');
+const assumed={requiredYears:10,suppliedYears:3,assumedYears:7,fullTenorSupplied:false,method:'REPEAT_LAST_NOI_ASSUMPTION'};
+ok(debtSizingNoiDisclosure(assumed,'en').includes('7 years assume repeated last NOI'),'English assumption');
+ok(debtSizingNoiDisclosure(assumed,'ar-SA').includes('7 سنة مفترضة'),'Arabic assumption');
+ok(debtSizingNoiDisclosure({...assumed,assumedYears:0},'en').includes('unavailable or invalid'),'inconsistent metadata rejected');
+ok(debtSizingNoiDisclosure(null,'en').includes('unavailable or invalid'),'missing metadata disclosed');
+const supplied={requiredYears:3,suppliedYears:3,assumedYears:0,fullTenorSupplied:true,method:'SUPPLIED_FORECAST'};
+ok(debtSizingNoiDisclosure(supplied,'en').includes('3 of 3'),'full forecast still not verified');
+const levered=buildPersonalFinancialStudy({mode:'land',inputs:{...input,leverageEnabled:true,operatingPeriod:3,loanTenor:10},assumptionModelVersion:'LEGACY',generatedAt:new Date('2026-10-28T08:30:00Z')});
+ok(verifyPersonalFinancialStudy(levered),'levered report hash valid');
+ok(htmlFinancialStudy(levered,{locale:'en'}).includes('7 years assume repeated last NOI'),'actual English report discloses extension');
+ok(htmlFinancialStudy(levered,{locale:'ar-SA'}).includes('7 سنة مفترضة'),'actual Arabic report discloses extension');
+ok(htmlEn.includes('Not applicable'),'unlevered report remains not applicable');
 console.log('D05_FRACTIONAL_CONSTRUCTION_TIMING_GATE=PASS checks='+checks);

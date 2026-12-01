@@ -7,6 +7,7 @@ function selectFinancingResult(engineResult) {
     equityRequired: engineResult.equityRequired,
     debtService: engineResult.debtService,
     dscrMin: engineResult.dscrMin,
+    debtSizingNoiCoverage: engineResult.debtSizingNoiCoverage,
     leveredCashflows: engineResult.leveredCashflows,
     leveredIRR: engineResult.leveredIRR,
     leveredNPV: engineResult.leveredNPV,

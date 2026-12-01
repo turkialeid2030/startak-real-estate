@@ -15,6 +15,7 @@ import {
 import ResidentialIncomeAcquisitionPanel from "../components/ResidentialIncomeAcquisitionPanel.jsx";
 import PropertyMarketLocationPanel from "../components/PropertyMarketLocationPanel.jsx";
 const {createInitialMarketSubject}=require('../market/initial-market-subject');
+const {debtSizingNoiDisclosure}=require('./debt-sizing-noi-disclosure');
 import ValuationIntelligencePanel from "../components/ValuationIntelligencePanel.jsx";
 import PersonalInvestmentResearchPanel from "../components/PersonalInvestmentResearchPanel.jsx";
 import PaybackDisclosurePanel from "../components/PaybackDisclosurePanel.jsx";
@@ -872,6 +873,7 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
             <MetricRow label={t("metricRowR2B3.equityRequired")} value={formatRecommendationCurrency(r.equityRequired)} strong />
             <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
             <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
             <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
             <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteBuilding", { rate: fmtPct(r.equityDiscountRate) })} />
             <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
@@ -966,6 +968,7 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
           <MetricRow label={t("metricRowR2B3.constructionLoanBalance")} value={formatRecommendationCurrency(r.constructionLoanBalance)} />
           <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
           <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
           <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
           <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteLand", { rate: fmtPct(r.equityDiscountRate) })} />
           <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
