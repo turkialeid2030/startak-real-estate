@@ -57,5 +57,30 @@ const assert=require('node:assert/strict');
  }});
  verifyFailure(badEncoding,'CANARY_REQUEST_OR_RESPONSE_FAILED',requests);
  console.log('RIAI_CANARY_TRANSPORT_DEADLINE=PASS checks='+deadlineChecks+' mocked_provider_only=true');
+ // A fixed synthetic response must not silently accept unexpected output items.
+ let outputChecks=0;
+ const message=good.output[0];
+ const unexpected=[
+  {...good,output:[message,{type:'function_call'}]},
+  {...good,output:[message,{type:'web_search_call'}]},
+  {...good,output:[message,{type:'unknown_item'}]},
+  {...good,output:[message,{type:'message',content:[]}]},
+  {...good,output:[{...message,role:'user'}]},
+  {...good,output:[{...message,status:'incomplete'}]},
+  {...good,output:[{...message,content:[...message.content,{type:'unexpected_content'}]}]},
+  {...good,output:[{...message,content:[...message.content,null]}]},
+  {...good,output:[message,null]},
+  {...good,usage:{input_tokens:100,output_tokens:0,total_tokens:100}},
+  {...good,usage:{input_tokens:0,output_tokens:20,total_tokens:20}},
+ ];
+ for(const data of unexpected){
+  let n=0;const result=await qualifyLiveModel({env,now,fetchImpl:async()=>{n++;return new Response(JSON.stringify(data));}});
+  assert.equal(result.ok,false);assert.equal(result.productionAuthorized,false);
+  assert.equal(result.automaticRetryAllowed,false);assert.equal(result.providerRequestAttempted,true);assert.equal(n,1);outputChecks+=5;
+ }
+ const reasoned={...good,output:[{type:'reasoning',summary:[]},{...message,role:'assistant',status:'completed'}]};
+ const reasonedResult=await qualifyLiveModel({env,now,fetchImpl:async()=>new Response(JSON.stringify(reasoned))});
+ assert.equal(reasonedResult.ok,true);assert.equal(reasonedResult.productionAuthorized,false);outputChecks+=2;
+ console.log('RIAI_CANARY_OUTPUT_CONTRACT=PASS checks='+outputChecks+' mocked_provider_only=true');
  console.log('RIAI_LIVE_CANARY_CONTRACT=PASS mocked_provider_only=true');
 })().catch(e=>{console.error(e);process.exitCode=1;});

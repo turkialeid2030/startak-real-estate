@@ -43,11 +43,17 @@ export async function qualifyLiveModel({env=process.env,fetchImpl=globalThis.fet
   const data=JSON.parse(responseText);
   if(data.status!=='completed'||!matchesReportedModel(model,data.model))return fail('CANARY_MODEL_OR_STATUS_MISMATCH',true);
   const usage=data.usage||{},i=usage.input_tokens,o=usage.output_tokens,t=usage.total_tokens;
-  if(![i,o,t].every(x=>Number.isSafeInteger(x)&&x>=0)||t!==i+o||i>inputBound||o>OUTPUT_LIMIT||t===0)return fail('CANARY_USAGE_UNVERIFIED',true);
-  const items=(Array.isArray(data.output)?data.output:[]).filter(x=>x.type==='message');
-  const contents=items.flatMap(x=>Array.isArray(x.content)?x.content:[]);
-  if(contents.some(x=>x.type==='refusal')||contents.filter(x=>x.type==='output_text').length!==1)return fail('CANARY_OUTPUT_UNVERIFIED',true);
-  const result=JSON.parse(contents.find(x=>x.type==='output_text').text);
+  if(![i,o,t].every(x=>Number.isSafeInteger(x)&&x>0)||t!==i+o||i>inputBound||o>OUTPUT_LIMIT)return fail('CANARY_USAGE_UNVERIFIED',true);
+  // The synthetic request permits reasoning plus exactly one final text message, never tool calls.
+  if(!Array.isArray(data.output)||data.output.some(x=>!x||typeof x!=='object'||!['reasoning','message'].includes(x.type)))
+   return fail('CANARY_OUTPUT_UNVERIFIED',true);
+  const items=data.output.filter(x=>x.type==='message');
+  if(items.length!==1)return fail('CANARY_OUTPUT_UNVERIFIED',true);
+  const message=items[0];
+  if((message.role!==undefined&&message.role!=='assistant')||(message.status!==undefined&&message.status!=='completed')||
+    !Array.isArray(message.content)||message.content.length!==1||message.content[0]?.type!=='output_text'||typeof message.content[0].text!=='string')
+   return fail('CANARY_OUTPUT_UNVERIFIED',true);
+  const result=JSON.parse(message.content[0].text);
   if(result?.status!=='ok'||result.synthetic!==true||Object.keys(result).sort().join(',')!=='status,synthetic')return fail('CANARY_SCHEMA_MISMATCH',true);
   return {ok:true,code:'SYNTHETIC_PROVIDER_CANARY_PASS',requestedModel:model,reportedModel:data.model,modelCatalogReviewDate:MODEL_CATALOG_REVIEW_DATE,policyVersion:'GPT6_20261124',inputTokens:i,outputTokens:o,totalTokens:t,elapsedMs:Date.now()-started,reservedUsdMicros:budget.money.reservedUsdMicros,syntheticOnly:true,providerRequestAttempted:true,productionAuthorized:false,automaticRetryAllowed:false};
  }catch(error){return fail(controller.signal.aborted||error?.code==='CANARY_DEADLINE_EXCEEDED'||error?.code==='BODY_READ_TIMEOUT'?'CANARY_DEADLINE_EXCEEDED':error?.code==='BODY_TOO_LARGE'?'CANARY_RESPONSE_LIMIT':'CANARY_REQUEST_OR_RESPONSE_FAILED',true);}finally{clearTimeout(timer);}
