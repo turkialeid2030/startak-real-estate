@@ -9,7 +9,7 @@ const shock=require('../fixtures/synthetic-policy-shock');
  const input=args(),expected=evaluate(input);let checks=0;
  try{
   for(const locale of ['ar-SA','en']){
-   const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true,locale});
+   const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true,locale});const page=await context.newPage();
    const errors=[];page.on('pageerror',e=>errors.push(String(e)));
    await page.addInitScript(l=>localStorage.setItem('startak.presentation.locale',l),locale);
    await page.goto(new URL('/?ownerView=advanced',process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173').href);
@@ -78,6 +78,8 @@ const shock=require('../fixtures/synthetic-policy-shock');
     await el('urban-growth-consent').check();await el('urban-growth-encrypted-save').click();
     await expect(el('urban-growth-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
 
+    checks+=await require('./custody-cross-tab-fixture').assertCancelledQueuedSave({page,key:'c20-encrypted-draft:v1:'+scope.caseId,namespace:NAMESPACE,prefix:'urban-growth',passphrase:'synthetic-browser-urban-growth-42'});
+    await load(input);await expect(page.getByTestId('urban-growth-result')).toBeVisible();checks++;
     // A denied storage probe must revoke previously displayed research output.
     await expect(page.getByTestId('urban-growth-result')).toBeVisible();
     const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
@@ -115,7 +117,7 @@ const shock=require('../fixtures/synthetic-policy-shock');
     await expect(el('policy-shock-apply-scope')).toBeDisabled();checks++;
     assert.deepEqual(await canonical(),before);checks++;
    }
-   assert.equal(errors.length,0,errors.join(';'));checks++;await page.close();
+   assert.equal(errors.length,0,errors.join(';'));checks++;await context.close();
   }
   console.log('C20_ACTUAL_BROWSER_REVIEW_AND_CROSS_TOOL_SCOPE=PASS browser='+name+' checks='+checks+' synthetic_only=true');
  }finally{await browser.close();}
