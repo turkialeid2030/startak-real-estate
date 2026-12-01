@@ -30,6 +30,32 @@ const opts={storage,dealId:deal.id,propertyRef:scope.propertyRef,passphrase:'syn
  await assert.rejects(()=>load(opts),/UNLOCK_FAILED/);
  map.set('deal:'+deal.id,JSON.stringify(deal));map.set('deals-index',index);
  await save({...opts,overwrite:true});assert.notEqual(map.get(key),first);
+ // A cancelled scope may not write, even after the caller previously approved saving.
+ let raceChecks=0;
+ const prior=map.get(key);
+ await assert.rejects(()=>save({...opts,overwrite:true,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),prior);raceChecks+=2;
+ // A concurrent edit to the canonical identity must invalidate the pending write.
+ const renamed={...deal,name:'Synthetic concurrent rename'};
+ const restore=()=>{map.set('deal:'+deal.id,JSON.stringify(deal));map.set('deals-index',index);};
+ let reads=0;
+ const changingScope={...storage,get:async k=>{const v=await storage.get(k);if(k===key&&++reads===1){map.set('deal:'+deal.id,JSON.stringify(renamed));map.set('deals-index',JSON.stringify([{id:deal.id,name:renamed.name}]));}return v;}};
+ try{await assert.rejects(()=>save({...opts,storage:changingScope,overwrite:true}),/SCOPE_OR_STORAGE_CHANGED/);assert.equal(map.get(key),prior);raceChecks+=2;}finally{restore();}
+ // A changed encrypted record must not be replaced or returned as current evidence.
+ const changed='synthetic-concurrent-record';
+ const changingRecord={...storage,get:async k=>{const v=await storage.get(k);if(k===key)map.set(key,changed);return v;}};
+ await assert.rejects(()=>save({...opts,storage:changingRecord,overwrite:true}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),changed);raceChecks+=2;map.set(key,prior);
+ await assert.rejects(()=>load({...opts,storage:changingRecord}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),changed);raceChecks+=2;map.set(key,prior);
+ // Two first-time saves must never both claim success without overwrite consent.
+ map.delete(key);
+ const concurrent=await Promise.allSettled([save(opts),save(opts)]);
+ assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(concurrent.filter(x=>x.status==='rejected'&&/CONFIRM_OVERWRITE/.test(x.reason.message)).length,1);
+ assert.equal((await load(opts)).result.costApproachValueIndicationSar,1250000);
+ assert.equal(map.get('deal:'+deal.id),JSON.stringify(deal));raceChecks+=4;
+ console.log('C59_CUSTODY_CONCURRENCY=PASS checks='+raceChecks);
  map.delete('deal:'+deal.id);await assert.rejects(()=>load(opts),/SAVED_DEAL_NOT_FOUND/);
  console.log('C59_ENCRYPTED_LOCAL_SAVED_DEAL=PASS synthetic_only=true production_vault=false');
 })().catch(e=>{console.error(e);process.exitCode=1;});

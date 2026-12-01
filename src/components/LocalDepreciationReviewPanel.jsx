@@ -42,7 +42,7 @@ export default function LocalDepreciationReviewPanel(){
   if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setStorageNotice('failed');return;}
   const token=++epoch.current;setBusy(true);setStorageNotice('');
   try{
-   const options={storage:browserStorage,dealId:caseId,propertyRef:propertyRef.trim(),passphrase};
+   const options={storage:browserStorage,dealId:caseId,propertyRef:propertyRef.trim(),passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){
     await saveEncryptedDepreciationDraft({...options,text:source,confirmed,overwrite});
     if(epoch.current===token)setStorageNotice('saved');
