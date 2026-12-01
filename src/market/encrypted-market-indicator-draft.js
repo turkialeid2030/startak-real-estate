@@ -1,5 +1,6 @@
 'use strict';
 // Local encrypted research only; no institutional or authenticated custody.
+const {withEncryptedDraftWriteLock}=require('../storage/encrypted-draft-write-lock');
 const {readCanonicalDeal}=require('./saved-deal-study-sidecar');
 const {reviewLocalMarketIndicators,MAX_BYTES}=require('./local-market-indicator-review');
 const KIND='C10_LOCAL_ENCRYPTED_DRAFT_V1',PREFIX='c10-encrypted-draft:v1:',READY='READY_FOR_PROFESSIONAL_MARKET_REVIEW';
@@ -27,6 +28,9 @@ async function verified(text,marketContextId,geographyKey,assetType,asOfDate){
  return {text:sanitized,result};
 }
 async function saveEncryptedMarketIndicatorDraft(options){
+ return withEncryptedDraftWriteLock(PREFIX+options.dealId,'C10_CROSS_TAB_LOCK_UNAVAILABLE',()=>saveUnlocked(options));
+}
+async function saveUnlocked(options){
  const {storage,marketContextId,geographyKey,assetType,asOfDate,passphrase,text,confirmed=false,overwrite=false,isCurrent=()=>true}=options;
  if(confirmed!==true)throw Error('C10_EXPLICIT_CONFIRMATION_REQUIRED');
  const s=await scope(options),valid=await verified(text,marketContextId,geographyKey,assetType,asOfDate);

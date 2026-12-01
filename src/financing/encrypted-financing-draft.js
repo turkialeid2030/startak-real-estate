@@ -1,5 +1,6 @@
 'use strict';
 // Local encrypted research only; no institutional or authenticated custody.
+const {withEncryptedDraftWriteLock}=require('../storage/encrypted-draft-write-lock');
 const {readCanonicalDeal}=require('../market/saved-deal-study-sidecar');
 const {reviewLocalQuotedFinancing,MAX_BYTES}=require('./local-quoted-financing-review');
 const KIND='C14_LOCAL_ENCRYPTED_DRAFT_V1',PREFIX='c14-encrypted-draft:v1:',READY='READY_FOR_PROFESSIONAL_FINANCING_REVIEW';
@@ -27,6 +28,9 @@ async function verified(text,id,propertyRef,asOfDate){
  return {text:sanitized,result};
 }
 async function saveEncryptedFinancingDraft(options){
+ return withEncryptedDraftWriteLock(PREFIX+options.dealId,'C14_CROSS_TAB_LOCK_UNAVAILABLE',()=>saveUnlocked(options));
+}
+async function saveUnlocked(options){
  const {storage,propertyRef,asOfDate,passphrase,text,confirmed=false,overwrite=false,isCurrent=()=>true}=options;
  if(confirmed!==true)throw Error('C14_EXPLICIT_CONFIRMATION_REQUIRED');
  const s=await scope(options),valid=await verified(text,s.id,propertyRef,asOfDate);

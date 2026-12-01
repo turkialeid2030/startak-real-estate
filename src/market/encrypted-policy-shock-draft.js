@@ -1,5 +1,6 @@
 'use strict';
 // Local encrypted research only; no institutional or authenticated custody.
+const {withEncryptedDraftWriteLock}=require('../storage/encrypted-draft-write-lock');
 const {readCanonicalDeal}=require('./saved-deal-study-sidecar');
 const {reviewLocalPolicyShock,MAX_BYTES}=require('./local-policy-shock-review');
 const KIND='C19_LOCAL_ENCRYPTED_DRAFT_V1',PREFIX='c19-encrypted-draft:v1:',READY='READY_FOR_PROFESSIONAL_POLICY_SHOCK_REVIEW';
@@ -27,6 +28,9 @@ async function verified(text,id,marketScopeRef,assetType,city,transactionType,as
  return {text:sanitized,result};
 }
 async function saveEncryptedPolicyShockDraft(options){
+ return withEncryptedDraftWriteLock(PREFIX+options.dealId,'C19_CROSS_TAB_LOCK_UNAVAILABLE',()=>saveUnlocked(options));
+}
+async function saveUnlocked(options){
  const {storage,marketScopeRef,assetType,city,transactionType,asOfDate,passphrase,text,confirmed=false,overwrite=false,isCurrent=()=>true}=options;
  if(confirmed!==true)throw Error('C19_EXPLICIT_CONFIRMATION_REQUIRED');
  const s=await scope(options),valid=await verified(text,s.id,marketScopeRef,assetType,city,transactionType,asOfDate);

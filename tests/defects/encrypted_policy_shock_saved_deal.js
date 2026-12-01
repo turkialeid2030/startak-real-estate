@@ -32,6 +32,27 @@ const input=args(),opts={storage,dealId,marketScopeRef,assetType:'OFFICE',city:'
  map.delete('deal:'+secondId);map.delete('c19-encrypted-draft:v1:'+secondId);map.set('deals-index',index);
  await save({...opts,overwrite:true});assert.notEqual(map.get(key),first);
  assert.equal(map.get('deal:'+dealId),record);assert.equal(map.get('deals-index'),index);
+ // Concurrent first-time saves must serialize and require explicit overwrite consent.
+ let concurrencyChecks=0;
+ const original=map.get(key);
+ await assert.rejects(()=>save({...opts,overwrite:1}),/CONFIRM_OVERWRITE/);
+ assert.equal(map.get(key),original);concurrencyChecks+=2;
+ map.delete(key);
+ const concurrent=await Promise.allSettled([save(opts),save(opts)]);
+ assert.equal(concurrent.filter(x=>x.status==='fulfilled').length,1);
+ assert.equal(concurrent.filter(x=>x.status==='rejected'&&/CONFIRM_OVERWRITE/.test(x.reason.message)).length,1);
+ assert.equal((await load(opts)).result.transactionAuthorized,false);
+ assert.equal(map.get('deal:'+opts.dealId),record);concurrencyChecks+=4;
+ const retained=map.get(key);
+ // A browser without cooperative locks must refuse mutation, never fall back silently.
+ const wd=Object.getOwnPropertyDescriptor(globalThis,'window'),nd=Object.getOwnPropertyDescriptor(globalThis,'navigator');
+ try{
+  Object.defineProperty(globalThis,'window',{value:{},configurable:true});
+  Object.defineProperty(globalThis,'navigator',{value:{},configurable:true});
+  await assert.rejects(()=>save({...opts,overwrite:true}),/CROSS_TAB_LOCK_UNAVAILABLE/);
+  assert.equal(map.get(key),retained);concurrencyChecks+=2;
+ }finally{if(wd)Object.defineProperty(globalThis,'window',wd);else delete globalThis.window;if(nd)Object.defineProperty(globalThis,'navigator',nd);else delete globalThis.navigator;}
+ console.log('CUSTODY_SERIALIZATION=PASS module=policy_shock checks='+concurrencyChecks);
  map.delete('deal:'+dealId);await assert.rejects(()=>load(opts),/SAVED_DEAL_NOT_FOUND/);
  console.log('C19_ENCRYPTED_LOCAL_SAVED_DEAL=PASS synthetic_only=true production_vault=false');
 })().catch(e=>{console.error(e);process.exitCode=1;});
