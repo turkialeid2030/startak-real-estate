@@ -64,6 +64,19 @@ const {chromium,firefox,webkit,expect}=require('@playwright/test');
    const readPortfolio=()=>page.evaluate(k=>localStorage.getItem(k),portfolioKey);
    const ciphertext=await readPortfolio();
    assert.ok(ciphertext&&!ciphertext.includes('openingValue')&&!ciphertext.includes('cashDistributions'));checks++;
+   // Restore from an actual page reload; another portfolio cannot open the saved draft.
+   const reloadStart=checks;
+   await page.reload();await expect(panel).toBeVisible();await expect(el('result')).toHaveCount(0);checks+=2;
+   await el('method').selectOption('portfolio');await el('date').fill(scope.asOfDate);await el('portfolio').fill('SYNTH-OTHER-PORTFOLIO');await el('assets').fill('A\nB');
+   const otherSnapshot=createPortfolioSnapshot({snapshotId:'SYNTH-OTHER-OPENING',portfolioId:'SYNTH-OTHER-PORTFOLIO',portfolioName:'Synthetic other portfolio',asOfDate:start,currency:'SAR',weightBasis:'CURRENT_EXPOSURE',maximumSourceAgeDays:0,members:[mk('A',1000,0.25),mk('B',3000,0.75)],createdAt:start+'T02:00:00Z'});
+   await importSnapshot(otherSnapshot);await expect(el('local-custody')).toBeVisible();checks++;
+   await el('passphrase').fill('synthetic-portfolio-passphrase');await el('encrypted-load').click();
+   // Missing other portfolio is not permission to unlock the original portfolio.
+   await expect(el('passphrase')).toHaveValue('',{timeout:15000});await expect(el('result')).toHaveCount(0);await expect(el('report')).toHaveCount(0);assert.equal(await readPortfolio(),ciphertext);checks+=4;
+   await el('portfolio').fill('SYNTH-PORTFOLIO');await importSnapshot(snapshot);await expect(el('local-custody')).toBeVisible();checks++;
+   await el('passphrase').fill('synthetic-portfolio-passphrase');await el('encrypted-load').click();await expect(el('result')).toBeVisible({timeout:15000});
+   const reloaded=await download('report');assert.equal(reloaded.metrics[0].value,0.0025);assert.equal(reloaded.transactionAuthorized,false);assert.equal(await readPortfolio(),ciphertext);checks+=3;
+   console.log('PORTFOLIO_RELOAD_ISOLATION=PASS browser='+name+' locale='+locale+' width='+width+' checks='+(checks-reloadStart));
    await el('passphrase').fill('incorrect-portfolio-passphrase');await el('encrypted-load').click();
    await expect(el('storage-notice')).toContainText(t('تعذر الحفظ أو فتح المسودة','Save or unlock failed'),{timeout:15000});checks++;
    await expect(el('result')).toHaveCount(0);checks++;
