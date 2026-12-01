@@ -77,6 +77,22 @@ const shock=require('../fixtures/synthetic-policy-shock');
     await expect(el('urban-growth-encrypted-save')).toBeDisabled();checks++;
     await el('urban-growth-consent').check();await el('urban-growth-encrypted-save').click();
     await expect(el('urban-growth-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
+
+    // A denied storage probe must revoke previously displayed research output.
+    await expect(page.getByTestId('urban-growth-result')).toBeVisible();
+    const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(storedBefore.length>0);
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__restoreCustodyProbe=()=>{Storage.prototype.setItem=original;delete window.__restoreCustodyProbe;};Storage.prototype.setItem=function(k,v){if(String(k).includes('__availability_probe__:'))throw new DOMException('Synthetic storage denial','SecurityError');return original.call(this,k,v);};});
+    try{
+      await page.getByTestId('urban-growth-passphrase').fill('synthetic-browser-urban-growth-42');
+      await page.getByTestId('urban-growth-encrypted-load').click();
+      await expect(page.getByTestId('urban-growth-passphrase')).toHaveValue('');
+      await expect(page.getByTestId('urban-growth-result')).toHaveCount(0);
+      await expect(page.getByTestId('urban-growth-report')).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)])),storedBefore);
+      checks+=6;
+      console.log('CUSTODY_STORAGE_DENIAL=PASS panel=urban-growth checks=6');
+    }finally{await page.evaluate(()=>window.__restoreCustodyProbe());}
     const raw=await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'c20-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:scope.caseId});
     assert.ok(raw&&!raw.includes(scope.propertyRef)&&!raw.includes('reviewPolicy'));checks++;
     await page.reload();await bind(seeds[0]);

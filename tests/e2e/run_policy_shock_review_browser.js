@@ -77,6 +77,22 @@ const {args,caseId,marketScopeRef,asOf,evaluate,S}=require('../fixtures/syntheti
     await page.getByTestId('policy-shock-consent').check();
     await page.getByTestId('policy-shock-encrypted-save').click();
     await expect(page.getByTestId('policy-shock-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
+
+    // A denied storage probe must revoke previously displayed research output.
+    await expect(page.getByTestId('policy-shock-result')).toBeVisible();
+    const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(storedBefore.length>0);
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__restoreCustodyProbe=()=>{Storage.prototype.setItem=original;delete window.__restoreCustodyProbe;};Storage.prototype.setItem=function(k,v){if(String(k).includes('__availability_probe__:'))throw new DOMException('Synthetic storage denial','SecurityError');return original.call(this,k,v);};});
+    try{
+      await page.getByTestId('policy-shock-passphrase').fill('synthetic-browser-policy-shock-42');
+      await page.getByTestId('policy-shock-encrypted-load').click();
+      await expect(page.getByTestId('policy-shock-passphrase')).toHaveValue('');
+      await expect(page.getByTestId('policy-shock-result')).toHaveCount(0);
+      await expect(page.getByTestId('policy-shock-report')).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)])),storedBefore);
+      checks+=6;
+      console.log('CUSTODY_STORAGE_DENIAL=PASS panel=policy-shock checks=6');
+    }finally{await page.evaluate(()=>window.__restoreCustodyProbe());}
     const raw=await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'c19-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:seed.id});
     assert.ok(raw&&!raw.includes(marketScopeRef)&&!raw.includes('shockEvidence'));checks++;
     assert.equal(await canonical(),before);checks++;

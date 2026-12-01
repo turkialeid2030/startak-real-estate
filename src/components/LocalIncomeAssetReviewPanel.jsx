@@ -27,9 +27,10 @@ export default function LocalIncomeAssetReviewPanel(){
  const linked=!!linkedCase&&caseId===linkedCase.caseId;
  async function persist(action){
   if(!linked||!property.trim()||!date||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
-  const token=++epoch.current;setBusy(true);setNotice('');
+  // Revoke stale output before an unlock, including storage denial.
   if(action==='load'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setNotice('failed');return;}
+  const token=++epoch.current;setBusy(true);setNotice('');
   try{
    const opts={storage:browserStorage,dealId:caseId,propertyRef:property.trim(),asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){await saveEncryptedIncomeAssetDraft({...opts,text:source,confirmed,overwrite});if(epoch.current===token)setNotice('saved');}
@@ -68,6 +69,6 @@ export default function LocalIncomeAssetReviewPanel(){
  <h4 className="mt-3 text-xs font-semibold">{t('تركز انتهاء العقود','Lease expiry concentration')}</h4>
  <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-xs"><thead><tr>{[t('الأشهر','Months'),t('الإيجار السنوي المعرض للانتهاء','Annual rent expiring'),t('الحصة','Share'),t('الحد المراجع','Reviewed threshold')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.expiryConcentration.map(x=><tr key={x.horizonMonths} className="border-t border-slate-800"><td className="p-2">{n(x.horizonMonths)}</td><td className="p-2">{sar(x.expiringAnnualRentSar)}</td><td className="p-2">{pct(x.rentShare)}</td><td className="p-2">{pct(x.maximumRentShare)}</td></tr>)}</tbody></table></div>
  <ul data-testid="income-review-risks" className="mt-2 text-xs text-amber-200">{result.riskFlags.map(x=><li key={x}><code className="break-all">{x}</code></li>)}</ul>
- <button type="button" data-testid="income-review-report" onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
+ <button type="button" data-testid="income-review-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
 }

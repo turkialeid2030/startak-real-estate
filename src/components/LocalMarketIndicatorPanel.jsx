@@ -28,9 +28,10 @@ export default function LocalMarketIndicatorPanel(){
  const linked=!!linkedCase?.caseId;
  async function persist(action){
   if(!linked||!ready||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
-  const token=++epoch.current;setBusy(true);setNotice('');
+  // Revoke stale output before an unlock, including storage denial.
   if(action==='load'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setNotice('failed');return;}
+  const token=++epoch.current;setBusy(true);setNotice('');
   try{
    const opts={storage:browserStorage,dealId:linkedCase.caseId,marketContextId:context.trim(),geographyKey:geography.trim(),assetType:asset.trim(),asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){await saveEncryptedMarketIndicatorDraft({...opts,text:source,confirmed,overwrite});if(epoch.current===token)setNotice('saved');}
@@ -64,6 +65,6 @@ export default function LocalMarketIndicatorPanel(){
  {ok&&<div data-testid="market-indicator-result" className="mt-3">
  <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-xs"><thead><tr>{[t('البعد','Dimension'),t('المؤشر','Metric'),t('القيمة','Value'),t('الوحدة','Unit'),t('التصنيف وفق السياسة','Policy classification'),t('مرجع المصدر','Source reference'),t('الفترة','Period')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.interpretations.map(x=><tr key={x.ruleId} className="border-t border-slate-800"><td data-user-content className="p-2">{x.dimension}</td><td data-user-content className="p-2">{x.metricField}</td><td className="p-2">{number(x.value)}</td><td data-user-content className="p-2">{x.unit}</td><td data-user-content className="p-2">{x.classification}</td><td data-user-content className="p-2 break-all">{x.lineage.sourceReference}</td><td data-user-content className="p-2">{x.lineage.periodKey}</td></tr>)}</tbody></table></div>
  <ul className="mt-2 text-xs text-amber-200">{result.warnings.map(x=><li key={x}><code className="break-all">{x}</code></li>)}</ul>
- <button type="button" data-testid="market-indicator-report" onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
+ <button type="button" data-testid="market-indicator-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
 }

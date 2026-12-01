@@ -53,6 +53,22 @@ const {fixture,scope,expectedValues}=require('../defects/asset_efficiency_four_a
    await expect(el('efficiency-encrypted-save')).toBeDisabled();checks++;
    await el('efficiency-consent').check();await el('efficiency-encrypted-save').click();
    await expect(el('efficiency-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
+
+    // A denied storage probe must revoke previously displayed research output.
+    await expect(page.getByTestId('efficiency-result')).toBeVisible();
+    const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(storedBefore.length>0);
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__restoreCustodyProbe=()=>{Storage.prototype.setItem=original;delete window.__restoreCustodyProbe;};Storage.prototype.setItem=function(k,v){if(String(k).includes('__availability_probe__:'))throw new DOMException('Synthetic storage denial','SecurityError');return original.call(this,k,v);};});
+    try{
+      await page.getByTestId('efficiency-passphrase').fill('synthetic-browser-efficiency-42');
+      await page.getByTestId('efficiency-encrypted-load').click();
+      await expect(page.getByTestId('efficiency-passphrase')).toHaveValue('');
+      await expect(page.getByTestId('efficiency-result')).toHaveCount(0);
+      await expect(page.getByTestId('efficiency-report')).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)])),storedBefore);
+      checks+=6;
+      console.log('CUSTODY_STORAGE_DENIAL=PASS panel=efficiency checks=6');
+    }finally{await page.evaluate(()=>window.__restoreCustodyProbe());}
    const raw=await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'efficiency-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:scope.caseId});
    assert.ok(raw&&!raw.includes(scope.propertyRef)&&!raw.includes('groups'));checks++;
    await page.reload();await bind(seeds[0]);await fill([['property',scope.propertyRef],['scope',scope.marketScopeRef],['date',scope.asOfDate]]);

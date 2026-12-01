@@ -28,9 +28,10 @@ export default function LocalAssetEfficiencyPanel(){
  const usable=result?.coverage?.available>0;
  async function persist(action){
   if(!linked||!ready||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
+  // Revoke stale output before an unlock or deletion, including storage denial.
+  if(action==='load'||action==='delete'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setConfirmDelete(false);setNotice('failed');return;}
   const token=++epoch.current;setBusy(true);setNotice('');
-  if(action==='load'){setResult(null);setSource(null);}
   try{
    const opts={storage:browserStorage,dealId:linkedCase.caseId,propertyRef:property.trim(),marketScopeRef:scope.trim(),asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='delete'){const removed=await deleteEncryptedEfficiencyDraft({...opts,confirmDelete});if(epoch.current===token){setResult(null);setSource(null);setNotice(removed.deleted?'deleted':'missing');}}
@@ -64,6 +65,6 @@ export default function LocalAssetEfficiencyPanel(){
  <p role="status" data-testid="efficiency-storage-notice">{({deleted:t('تم التحقق من حذف المسودة','Draft deletion verified'),saved:t('تم التحقق من الحفظ المحلي المشفر','Encrypted local save verified'),loaded:t('استعيدت المدخلات وأعيد الحساب','Inputs restored and recalculated'),missing:t('لا توجد مسودة محفوظة','No saved draft'),exists:t('توجد مسودة؛ يلزم إقرار الاستبدال','Existing draft requires overwrite consent'),failed:t('تعذر الحفظ أو فتح المسودة؛ تحقق من النطاق والتاريخ والعبارة ومساحة التخزين','Save or unlock failed; check scope, date, passphrase and storage')})[notice]||''}</p>
  </div>}
  {usable&&<div data-testid="efficiency-result" className="mt-3"><p data-user-content className="text-xs">{result.periodStart} — {result.periodEnd} / {result.measurementBasisRef}</p>{Object.keys(AXES).map(axis=><div key={axis} className="mt-3"><h4 className="text-xs font-semibold">{label(AXES[axis])}</h4><div className="overflow-x-auto"><table className="w-full min-w-[580px] text-xs"><thead><tr>{[t('المؤشر','KPI'),t('الفعلي','Actual'),t('المستهدف','Target'),t('الحالة','Status'),t('مرجع المصدر','Source')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.metrics.filter(x=>x.axis===axis).map(x=><tr key={x.id} data-testid={'efficiency-kpi-'+x.id} className="border-t border-slate-800"><td className="p-2">{label(LABELS[x.id])}</td><td className="p-2">{number(x.value,x.unit)}</td><td className="p-2">{number(x.target,x.unit)}</td><td className="p-2">{label(STATES[x.status])}</td><td data-user-content className="p-2 break-all">{x.sourceRef||'—'}</td></tr>)}</tbody></table></div></div>)}
- <ul className="mt-2 text-xs text-amber-200">{result.warnings.map((x,i)=><li key={i}><code className="break-all">{x}</code></li>)}</ul><button type="button" data-testid="efficiency-report" onClick={()=>download('asset-efficiency-research-draft.json',{...result,kind:'LOCAL_RESEARCH_DRAFT'})} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة المؤشرات','Export KPI draft')}</button></div>}
+ <ul className="mt-2 text-xs text-amber-200">{result.warnings.map((x,i)=><li key={i}><code className="break-all">{x}</code></li>)}</ul><button type="button" data-testid="efficiency-report" disabled={busy} onClick={()=>download('asset-efficiency-research-draft.json',{...result,kind:'LOCAL_RESEARCH_DRAFT'})} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة المؤشرات','Export KPI draft')}</button></div>}
  </section>;
 }

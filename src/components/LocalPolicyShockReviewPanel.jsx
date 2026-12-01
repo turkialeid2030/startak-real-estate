@@ -28,9 +28,10 @@ export default function LocalPolicyShockReviewPanel(){
  const linked=!!linkedCase?.caseId&&caseId===linkedCase.caseId;
  async function persist(action){
   if(!linked||!ready||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
-  const token=++epoch.current;setBusy(true);setNotice('');
+  // Revoke stale output before an unlock, including storage denial.
   if(action==='load'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setNotice('failed');return;}
+  const token=++epoch.current;setBusy(true);setNotice('');
   try{
    const opts={storage:browserStorage,dealId:linkedCase.caseId,marketScopeRef:scope.trim(),assetType:asset.trim(),city:city.trim(),transactionType:transaction,asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){await saveEncryptedPolicyShockDraft({...opts,text:source,confirmed,overwrite});if(epoch.current===token)setNotice('saved');}
@@ -69,6 +70,6 @@ export default function LocalPolicyShockReviewPanel(){
  </div>}
  {ok&&<div data-testid="policy-shock-result" className="mt-3"><div className="overflow-x-auto"><table className="w-full min-w-[800px] text-xs"><thead><tr>{[t('المقارن','Comparable'),t('المتغير','Shock'),t('الإجراء','Action'),t('الأساس للمتر','Baseline per sqm'),t('فرق السيناريو للمتر','Scenario delta per sqm'),t('قيمة السيناريو للمتر','Scenario per sqm'),t('تاريخ النفاذ','Effective date'),t('مرجع المبرر','Rationale reference')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.scenarioImpacts.map(x=><tr key={x.impactId} className="border-t border-slate-800"><td data-user-content className="p-2">{x.comparableId}</td><td data-user-content className="p-2">{x.shockClass} / {x.shockEvidenceId}</td><td data-user-content className="p-2">{x.action}</td><td className="p-2">{money(x.baseUnitValueSarPerSqm)}</td><td className="p-2">{money(x.scenarioDeltaSarPerSqm)}</td><td className="p-2">{money(x.scenarioUnitValueSarPerSqm)}</td><td data-user-content className="p-2">{x.shockEffectiveAt}</td><td data-user-content className="p-2 break-all">{x.professionalRationaleRef}</td></tr>)}</tbody></table></div>
  <ul className="mt-2 text-xs text-amber-200">{result.warnings.map((x,i)=><li key={i}><code className="break-all">{x}</code></li>)}</ul>
- <button type="button" data-testid="policy-shock-report" onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
+ <button type="button" data-testid="policy-shock-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
 }

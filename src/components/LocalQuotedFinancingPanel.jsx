@@ -29,9 +29,10 @@ export default function LocalQuotedFinancingPanel(){
  const linked=!!linkedCase&&caseId===linkedCase.caseId;
  async function persist(action){
   if(!linked||!property.trim()||!date||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
-  const token=++epoch.current;setBusy(true);setNotice('');
+  // Revoke stale output before an unlock, including storage denial.
   if(action==='load'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setNotice('failed');return;}
+  const token=++epoch.current;setBusy(true);setNotice('');
   try{
    const opts={storage:browserStorage,dealId:caseId,propertyRef:property.trim(),asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){await saveEncryptedFinancingDraft({...opts,text:source,confirmed,overwrite});if(epoch.current===token)setNotice('saved');}
@@ -71,7 +72,7 @@ export default function LocalQuotedFinancingPanel(){
  <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-xs"><thead><tr>{[t('العرض','Offer'),t('الترتيب التحليلي','Analytical rank'),t('أصل التمويل','Principal'),t('الرسوم','Fees'),t('المدفوعات المجدولة','Scheduled payments'),t('التكلفة الاسمية','Nominal cost'),t('نسبة التكلفة لكامل المدة','Whole-term cost ratio'),t('أقصى خدمة دين سنوية','Peak annual debt service'),t('الدفعة النهائية','Balloon'),t('المدة بالأيام','Tenor days')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.analyticalOrdering.map(rank=>{const o=result.offers.find(x=>x.offerId===rank.offerId),m=o.metrics;return <tr key={o.offerId} className="border-t border-slate-800"><td data-user-content className="p-2 break-all">{o.offerId}</td><td className="p-2">{num(rank.rank)}</td>{[o.comparisonPrincipalSar,m.upfrontFeesSar,m.totalScheduledPaymentsSar,m.nominalFinancingCostSar].map((v,i)=><td key={i} className="p-2">{money(v)}</td>)}<td className="p-2">{num(m.nominalFinancingCostRatio*100)}%</td><td className="p-2">{money(m.maxCalendarYearDebtServiceSar)}</td><td className="p-2">{money(m.balloonTotalSar)}</td><td className="p-2">{num(m.tenorDays)}</td></tr>;})}</tbody></table></div>
  <h4 className="mt-3 text-xs font-semibold">{t('تنبيهات حدود المخاطر','Risk threshold flags')}</h4>
  <ul className="mt-1 text-xs text-amber-200" data-testid="financing-risk-flags">{result.riskFlags.map(code=><li key={code} className="break-all"><code>{code}</code></li>)}</ul>
- <button type="button" data-testid="financing-report" onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة المقارنة','Export comparison draft')}</button>
+ <button type="button" data-testid="financing-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة المقارنة','Export comparison draft')}</button>
  </div>}
  </section>;
 }

@@ -28,9 +28,10 @@ export default function LocalUrbanGrowthReviewPanel(){
  const linked=!!linkedCase?.caseId&&caseId===linkedCase.caseId;
  async function persist(action){
   if(!linked||!ready||passphrase.length<12)return;
-  if(!browserStorage.isAvailable()){setNotice('failed');return;}
-  const token=++epoch.current;setBusy(true);setNotice('');
+  // Revoke stale output before an unlock, including storage denial.
   if(action==='load'){setResult(null);setSource(null);}
+  if(!browserStorage.isAvailable()){epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setNotice('failed');return;}
+  const token=++epoch.current;setBusy(true);setNotice('');
   try{
    const opts={storage:browserStorage,dealId:linkedCase.caseId,propertyRef:property.trim(),marketScopeRef:scope.trim(),asOfDate:date,passphrase,isCurrent:()=>epoch.current===token};
    if(action==='save'){await saveEncryptedUrbanGrowthDraft({...opts,text:source,confirmed,overwrite});if(epoch.current===token)setNotice('saved');}
@@ -69,6 +70,6 @@ export default function LocalUrbanGrowthReviewPanel(){
  {ok&&<div data-testid="urban-growth-result" className="mt-3"><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-xs"><thead><tr>{[t('المؤشر','Signal'),t('الأساس','Baseline'),t('الحالي','Current'),t('الوحدة','Unit'),t('الفرق','Change'),t('التغير %','Change %'),t('الفترة','Period'),t('مراجع المصادر','Source references')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.review.comparisons.map(x=><tr key={x.pairId} className="border-t border-slate-800"><td data-user-content className="p-2">{x.signalClass} / {x.signalKey}</td><td className="p-2">{number(x.baselineValue)}</td><td className="p-2">{number(x.currentValue)}</td><td data-user-content className="p-2">{x.metricUnit}</td><td className="p-2">{number(x.absoluteDelta)}</td><td className="p-2">{number(x.percentageDelta)}</td><td data-user-content className="p-2">{x.baselineReferenceAt} / {x.currentReferenceAt}</td><td data-user-content className="p-2 break-all">{x.baselineSourceReference} / {x.currentSourceReference}</td></tr>)}</tbody></table></div>
  <h4 className="mt-3 text-xs font-semibold">{t('سياق المشروعات غير القائمة','Non-existing project context')}</h4><ul data-testid="urban-growth-planned" className="mt-2 text-xs">{result.review.reviewOnlyNonExistingContext.map(x=><li key={x.evidenceId} data-user-content>{x.signalKey} — {x.observationState} — {number(x.metricValue)} {x.metricUnit} — {x.referenceAt}</li>)}</ul>
  <ul className="mt-2 text-xs text-amber-200">{result.riskFlags.map((x,i)=><li key={i}><code className="break-all">{x}</code></li>)}</ul>
- <button type="button" data-testid="urban-growth-report" onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
+ <button type="button" data-testid="urban-growth-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
 }

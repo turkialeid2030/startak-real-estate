@@ -70,6 +70,22 @@ const {args,caseId,propertyRef,asOfDate,evaluate,S}=require('../fixtures/synthet
     await page.getByTestId('income-review-consent').check();
     await page.getByTestId('income-review-encrypted-save').click();
     await expect(page.getByTestId('income-review-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
+
+    // A denied storage probe must revoke previously displayed research output.
+    await expect(page.getByTestId('income-review-result')).toBeVisible();
+    const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(storedBefore.length>0);
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__restoreCustodyProbe=()=>{Storage.prototype.setItem=original;delete window.__restoreCustodyProbe;};Storage.prototype.setItem=function(k,v){if(String(k).includes('__availability_probe__:'))throw new DOMException('Synthetic storage denial','SecurityError');return original.call(this,k,v);};});
+    try{
+      await page.getByTestId('income-review-passphrase').fill('synthetic-browser-income-42');
+      await page.getByTestId('income-review-encrypted-load').click();
+      await expect(page.getByTestId('income-review-passphrase')).toHaveValue('');
+      await expect(page.getByTestId('income-review-result')).toHaveCount(0);
+      await expect(page.getByTestId('income-review-report')).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)])),storedBefore);
+      checks+=6;
+      console.log('CUSTODY_STORAGE_DENIAL=PASS panel=income-review checks=6');
+    }finally{await page.evaluate(()=>window.__restoreCustodyProbe());}
     const raw=await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'c11-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:caseId});
     assert.ok(raw&&!raw.includes(propertyRef)&&!raw.includes('leaseRecords'));checks++;
     assert.equal(await canonical(),before);checks++;

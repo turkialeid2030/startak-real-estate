@@ -74,6 +74,22 @@ const {args,scope,evaluate,S}=require('../fixtures/synthetic-market-indicators')
     await page.getByTestId('market-indicator-consent').check();
     await page.getByTestId('market-indicator-encrypted-save').click();
     await expect(page.getByTestId('market-indicator-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
+
+    // A denied storage probe must revoke previously displayed research output.
+    await expect(page.getByTestId('market-indicator-result')).toBeVisible();
+    const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
+    assert.ok(storedBefore.length>0);
+    await page.evaluate(()=>{const original=Storage.prototype.setItem;window.__restoreCustodyProbe=()=>{Storage.prototype.setItem=original;delete window.__restoreCustodyProbe;};Storage.prototype.setItem=function(k,v){if(String(k).includes('__availability_probe__:'))throw new DOMException('Synthetic storage denial','SecurityError');return original.call(this,k,v);};});
+    try{
+      await page.getByTestId('market-indicator-passphrase').fill('synthetic-browser-market-42');
+      await page.getByTestId('market-indicator-encrypted-load').click();
+      await expect(page.getByTestId('market-indicator-passphrase')).toHaveValue('');
+      await expect(page.getByTestId('market-indicator-result')).toHaveCount(0);
+      await expect(page.getByTestId('market-indicator-report')).toHaveCount(0);
+      assert.deepEqual(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)])),storedBefore);
+      checks+=6;
+      console.log('CUSTODY_STORAGE_DENIAL=PASS panel=market-indicator checks=6');
+    }finally{await page.evaluate(()=>window.__restoreCustodyProbe());}
     const raw=await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'c10-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:seed.id});
     assert.ok(raw&&!raw.includes(scope.geographyKey)&&!raw.includes('marketEvidenceInput'));checks++;
     assert.equal(await canonical(),before);checks++;
