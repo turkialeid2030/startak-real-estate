@@ -143,6 +143,11 @@ step('TEST_DISCOVERY_AND_REGRESSION', () => {
     'tests/architecture/run_riai_strategic_evidence_governance_v1.js',
     'tests/architecture/run_residential_income_lifecycle_location_upside_v1.js',
     'tests/runtime/run_riai_openai_responses_adapter.js',
+    'tests/architecture/run_riai_monetary_budget.js',
+    'tests/defects/riai_live_canary_contract.js',
+    'tests/architecture/run_qcr_execution_board.js',
+    'tests/architecture/run_qcr_evidence_acquisition.js',
+    'tests/architecture/run_qualification_program_gate.js',
     'tests/runtime/run_riai_client_redirect_boundary.js',
     ...['postgres_runtime_rls_probe','controlled_postgres_migration_runner','controlled_staging_postgres_qualification','controlled_staging_api_security_qualification','controlled_backup_restore_qualification','controlled_dr_failover_qualification','controlled_observability_incident_qualification','independent_security_uat_evidence_gate','productization_release_candidate_evidence_bundle'].map(name=>'tests/runtime/run_'+name+'_tests.js'),
   ]);

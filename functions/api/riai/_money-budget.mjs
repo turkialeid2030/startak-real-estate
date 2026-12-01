@@ -1,9 +1,15 @@
 // Operator-supplied conservative price ceiling, not a price lookup or invoice.
 // USD micros are integers; billing outside this explicit bound is unqualified.
+export function parseMonetaryInteger(value) {
+  if (typeof value === 'number') return Number.isSafeInteger(value) ? value : NaN;
+  if (typeof value !== 'string' || !/^\d+$/.test(value.trim())) return NaN;
+  const parsed=Number(value.trim());
+  return Number.isSafeInteger(parsed) ? parsed : NaN;
+}
 export function monetaryReservation(env, model, tokens, now = Date.now()) {
-  const rate=Number(env.RIAI_AI_MAX_USD_MICROS_PER_TOKEN);
-  const fixed=Number(env.RIAI_AI_FIXED_USD_MICROS_PER_REQUEST);
-  const limit=Number(env.RIAI_AI_GLOBAL_USD_MICROS_PER_DAY);
+  const rate=parseMonetaryInteger(env.RIAI_AI_MAX_USD_MICROS_PER_TOKEN);
+  const fixed=parseMonetaryInteger(env.RIAI_AI_FIXED_USD_MICROS_PER_REQUEST);
+  const limit=parseMonetaryInteger(env.RIAI_AI_GLOBAL_USD_MICROS_PER_DAY);
   const expires=env.RIAI_AI_PRICE_BOUND_EXPIRES_AT;
   if (env.RIAI_AI_PRICE_BOUND_MODEL !== model || !Number.isSafeInteger(tokens) || tokens<=0
     || !Number.isSafeInteger(rate) || rate<=0 || env.RIAI_AI_FIXED_USD_MICROS_PER_REQUEST == null
