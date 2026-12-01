@@ -86,6 +86,22 @@ function fromMoney(value) { return scaledToNumber(value, MONEY_DIGITS); }
 function toRate(value) { return decimalToScaled(value, RATE_DIGITS); }
 function fromRate(value) { return scaledToNumber(value, RATE_DIGITS); }
 
+// Financing ceilings are maxima, not nearest-rounded monetary estimates.
+function floorNonnegativeProduct(a,b,digits){
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0)throw new RangeError('ceiling inputs must be finite and nonnegative');
+  const decimalDigits=value=>{
+    const [mantissa,exponent='0']=String(value).toLowerCase().split('e');
+    return Math.max(0,(mantissa.split('.')[1]||'').length-Number(exponent));
+  };
+  const ad=decimalDigits(a),bd=decimalDigits(b);
+  const product=decimalToScaled(a,ad)*decimalToScaled(b,bd);
+  const shift=digits-ad-bd;
+  const scaled=shift>=0?product*pow10(shift):product/pow10(-shift);
+  const result=Number(String(scaled)+'e-'+digits);
+  if(!Number.isFinite(result)||decimalToScaled(result,digits)>scaled)throw new RangeError('ceiling cannot be represented conservatively');
+  return result;
+}
+
 function money(value) { return fromMoney(toMoney(value)); }
 function moneyAdd(...values) { return fromMoney(values.reduce((sum, value) => sum + toMoney(value), 0n)); }
 function moneySub(a, b) { return fromMoney(toMoney(a) - toMoney(b)); }
@@ -287,6 +303,7 @@ module.exports = {
   DEFAULT_IRR_LO,
   DEFAULT_IRR_HI,
   MAX_AUTO_IRR_HI,
+  floorNonnegativeProduct,
   decimalToScaled,
   roundDiv,
   toMoney,

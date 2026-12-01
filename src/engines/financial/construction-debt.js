@@ -10,6 +10,7 @@ const {
   rateDivInt,
   roundDiv,
   moneyMulRate,
+  floorNonnegativeProduct,
   allocateMoney,
 } = require('./precision');
 
@@ -31,6 +32,7 @@ function simulateConstructionFacility({
   debtFraction,
   annualRate,
   constructionYears,
+  conservativeDraws = false,
 }) {
   [
     ['landCost', landCost], ['constructionCost', constructionCost],
@@ -42,8 +44,8 @@ function simulateConstructionFacility({
 
   const constructionMonths = normalizeConstructionMonths(constructionYears);
   const monthlyRate = rateDivInt(annualRate, 12);
-  const landDebtDraw = moneyMulRate(landCost, debtFraction);
-  const constructionDebtPrincipal = moneyMulRate(constructionCost, debtFraction);
+  const landDebtDraw = conservativeDraws ? floorNonnegativeProduct(landCost, debtFraction, 2) : moneyMulRate(landCost, debtFraction);
+  const constructionDebtPrincipal = conservativeDraws ? floorNonnegativeProduct(constructionCost, debtFraction, 2) : moneyMulRate(constructionCost, debtFraction);
   const monthlyDraws = allocateMoney(constructionDebtPrincipal, constructionMonths);
   const monthlyConstructionDraw = constructionDebtPrincipal / constructionMonths;
   let balance = toMoney(landDebtDraw);
@@ -144,13 +146,14 @@ function sizeConstructionFacilityByLtcAndDscr({
 
   const evaluate = (debtFraction) => {
     const normalizedFraction = fromRate(toRate(debtFraction));
-    const facility = simulateConstructionFacility({ landCost, constructionCost, debtFraction: normalizedFraction, annualRate, constructionYears });
+    const facility = simulateConstructionFacility({ landCost, constructionCost, debtFraction: normalizedFraction, annualRate, constructionYears, conservativeDraws: true });
     const termPlan = buildMonthlyDebtPlan(facility.completionBalance, annualRate, termTenorYears, termOptions);
     const dscr = minimumDscr(sizingNoi, termPlan.annualDebtService);
     return { debtFraction: normalizedFraction, facility, termPlan, dscr };
   };
 
-  const maxEval = evaluate(maxDebtFraction);
+  const conservativeMax = floorNonnegativeProduct(maxDebtFraction, 1, 12);
+  const maxEval = evaluate(conservativeMax);
   if (maxEval.dscr !== null && maxEval.dscr >= minDscrThreshold) {
     return {
       maxDebtFraction,
@@ -163,7 +166,7 @@ function sizeConstructionFacilityByLtcAndDscr({
   }
 
   let lo = 0n;
-  let hi = toRate(maxDebtFraction);
+  let hi = toRate(conservativeMax);
   let best = 0n;
   let bestEval = evaluate(0);
   while (lo <= hi) {

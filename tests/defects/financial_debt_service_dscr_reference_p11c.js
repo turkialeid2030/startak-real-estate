@@ -142,5 +142,21 @@ assert.equal(financial.minimumDscr([1e307],[0.01]),null);boundaryChecks++;
 assert.equal(financial.minimumDscr([1e308],[100]),null);boundaryChecks++;
 assert.equal(financial.minimumDscr([200,200],[0.001,100]),null);boundaryChecks++;
 console.log('DSCR_EVIDENCE_BOUNDARY=PASS checks='+boundaryChecks);
+// A hard financing ceiling cannot be rounded upward, even by a halala.
+let capChecks=0;
+for(const [costBase,ltv,expected] of [[100.01,.5,50],[100.02,.25,25],[.01,.5,0],[100.009,.5,50],[1000000,.5000000000006,500000],[100,.6,60],[100,1,100],[100,0,0]]){
+ const result=financial.sizeDebtByLtvAndDscr({costBase,ltv,annualNoi:[1e8],minDscrThreshold:1.25,annualRate:0,tenorYears:1});
+ assert.equal(result.ltvLimit,expected);capChecks++;
+ assert.equal(result.loanAmount,expected);capChecks++;
+ assert.ok(result.loanAmount<=costBase*ltv+1e-10);capChecks++;
+}
+for(const [landCost,constructionCost,maxDebtFraction,expectedFraction,expectedPrincipal] of [[100.01,100.01,.5,.5,100],[100.02,100.02,.25,.25,50],[1000000,1000000,.5000000000006,.5,1000000],[100,200,.6,.6,180],[100,200,1,1,300],[100,200,0,0,0]]){
+ const result=financial.sizeConstructionFacilityByLtcAndDscr({landCost,constructionCost,maxDebtFraction,annualRate:0,constructionYears:1,termTenorYears:1,annualNoi:[1e8],minDscrThreshold:1.25});
+ assert.equal(result.debtFraction,expectedFraction);capChecks++;
+ assert.equal(result.facility.principalDebtDraws,expectedPrincipal);capChecks++;
+ assert.ok(result.debtFraction<=maxDebtFraction);capChecks++;
+ assert.ok(result.facility.principalDebtDraws<=(landCost+constructionCost)*maxDebtFraction+1e-9);capChecks++;
+}
+console.log('FINANCING_HARD_CAP_ROUNDING=PASS checks='+capChecks);
 console.log(`FINANCIAL_DEBT_SERVICE_DSCR_REFERENCE_P11C_CASES=${cases}`);
 console.log('financial_debt_service_dscr_reference_p11c: PASS');

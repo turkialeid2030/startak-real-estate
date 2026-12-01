@@ -10,7 +10,7 @@ const {
   toRate,
   rateDivInt,
   roundDiv,
-  moneyMulRate,
+  floorNonnegativeProduct,
   fixedPointAnnuityPayment,
 } = require('./precision');
 
@@ -248,7 +248,7 @@ function sizeDebtByLtvAndDscr({
   if (minDscrThreshold <= 0) throw new RangeError('minDscrThreshold must be > 0');
   if (!Array.isArray(annualNoi) || annualNoi.length === 0) throw new RangeError('annualNoi must be a non-empty array');
 
-  const ltvLimit = moneyMulRate(costBase, ltv);
+  const ltvLimit = floorNonnegativeProduct(costBase, ltv, 2);
   if (ltvLimit <= 0 || annualNoi.some((noi) => !Number.isFinite(noi) || noi <= 0)) {
     return {
       ltvLimit,
