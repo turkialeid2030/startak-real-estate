@@ -74,4 +74,21 @@ for(const scale of [1e-12,1e-9,1e-6,0.01,1,1e6,1e12]){
  assert.equal(financial.analyzeIRR([-100*scale,230*scale,-132*scale]).reliability,financial.IRR_RELIABILITY.MULTIPLE_ROOT_RISK);scaleChecks++;
 }
 console.log('IRR_SCALE_INVARIANCE=PASS checks='+scaleChecks);
+// Independent MIRR identities, including finite results whose intermediate
+// present/future values or ratio overflow/underflow binary Number arithmetic.
+let mirrChecks=0;
+for(const scale of [1e-308,1e-200,1e-9,1,1e9,1e200,1e308]){
+ const flows=[-scale,scale,scale];
+ close(financial.computeMIRR(flows),Math.sqrt(2)-1,1e-11,'MIRR scale invariant');mirrChecks+=2;
+ close(financial.computeMIRR(flows,{financeRate:0.1,reinvestRate:0.2}),Math.sqrt(2.2)-1,1e-11,'MIRR reinvestment');mirrChecks+=2;
+}
+const long=[-100,100,...Array(1099).fill(0)];
+close(financial.computeMIRR(long,{financeRate:0,reinvestRate:1}),Math.pow(2,1099/1100)-1,1e-11,'long horizon MIRR');mirrChecks+=2;
+const large=financial.computeMIRR([-1e-200,0,1e200]);
+assert.ok(Number.isFinite(large));assert.ok(Math.abs(large/1e200-1)<1e-11);mirrChecks+=2;
+close(financial.computeMIRR([-1e308,0,1e-308]),-1,1e-12,'tiny ratio MIRR');mirrChecks+=2;
+assert.ok(Number.isNaN(financial.computeMIRR([-1e-308,1e308])));mirrChecks++;
+for(const flows of [[0,1],[-1,0],[0,0],[1,NaN],[-1,Infinity]]){assert.ok(Number.isNaN(financial.computeMIRR(flows)));mirrChecks++;}
+assert.ok(Number.isNaN(financial.computeMIRR([-1,2],{financeRate:-1})));mirrChecks++;
+console.log('MIRR_NUMERIC_BOUNDARY=PASS checks='+mirrChecks);
 console.log('IRR_ADAPTIVE_BRACKET_P19=PASS');
