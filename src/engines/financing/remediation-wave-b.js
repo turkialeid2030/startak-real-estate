@@ -181,8 +181,9 @@ function applyLandDevelopmentFinancing(inputs, baseResult) {
   const operatingYears = Math.max(1, Math.round(inputs.operatingPeriod));
   const debtFraction = sizing.debtFraction;
 
-  const initialLandEquity = baseResult.totalLandAcquisitionCost * (1 - debtFraction);
-  const totalConstructionEquity = baseResult.totalConstructionCost * (1 - debtFraction);
+  // Actual principal draws, not the nominal financing fraction, fund costs.
+  const initialLandEquity = baseResult.totalLandAcquisitionCost - facility.landDebtDraw;
+  const totalConstructionEquity = baseResult.totalConstructionCost - facility.constructionDebtPrincipal;
   const perYearConstructionEquity = totalConstructionEquity / constructionYears;
   const equityRequired = initialLandEquity + totalConstructionEquity;
   const leveredCashflows = [-initialLandEquity];

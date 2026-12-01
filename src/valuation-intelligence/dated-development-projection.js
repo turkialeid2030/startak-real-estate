@@ -58,8 +58,11 @@ function projectDatedDevelopment({inputs,startDate='',sourceReference='',incomeT
    return fail('COST_ROUNDING_RECONCILIATION_REQUIRED');
   const financed=inputs.leverageEnabled===true&&inputs.ltv>0;
   const fraction=financed?canonical.constructionDebtFraction:0;
-  const facility=simulateConstructionFacility({landCost:fromMoney(land),constructionCost:fromMoney(cost),
-   debtFraction:fraction,annualRate:inputs.loanRate,constructionYears:inputs.constructionPeriod});
+  // Replay the canonical sizing policy from the same source costs. Rounding
+  // the cost basis first, or using nearest-rounded standalone draws, can
+  // produce a different financing schedule at a hard-cap boundary.
+  const facility=simulateConstructionFacility({landCost:canonical.totalLandAcquisitionCost,constructionCost:canonical.totalConstructionCost,
+   debtFraction:fraction,annualRate:inputs.loanRate,constructionYears:inputs.constructionPeriod,conservativeDraws:financed});
   const months=facility.constructionMonths,operationMonths=inputs.operatingPeriod*12;
   const completionDate=calendarMonthDate(startDate,months),exitDate=calendarMonthDate(startDate,months+operationMonths);
   if(!completionDate||!exitDate)return fail('PROJECTION_CALENDAR_OUT_OF_RANGE');

@@ -70,4 +70,20 @@ const zeroDebt=projectDatedDevelopment({...valid,inputs:{...valid.inputs,ltv:0,e
 ok(zeroDebt.status==='ILLUSTRATIVE_DATED_DEVELOPMENT_CALCULATED'&&zeroDebt.equity.annualDiscountRate===0.1&&
  zeroDebt.accounting.canonicalMonthlyFinancingAmountsMatched===null,'zero requested debt does not create a leverage risk premium');
 near(zeroDebt.project.xnpvSar,zeroDebt.equity.xnpvSar,0.000001,'zero-debt project and equity dated returns agree');
+// Hard-cap rounding must be replayed identically by the dated illustration.
+// The fraction alone cannot reconstruct an actual rounded cash contribution.
+let drawChecks=0;
+for(const [landPricePerSqm,constructionCostPerSqm] of [[1000.0001,1000.0001],[1000.0003,1000.0003],[1000.0005,1000.0007]]){
+ const inputs={...valid.inputs,landPricePerSqm,constructionCostPerSqm,ltv:0.5};
+ const c=calculateInvestmentCase({studyType:STUDY_TYPE.LAND_DEVELOPMENT,inputs});
+ const r=projectDatedDevelopment({...valid,inputs});
+ assert.equal(r.status,'ILLUSTRATIVE_DATED_DEVELOPMENT_CALCULATED',String(r.blockers));drawChecks++;
+ assert.equal(r.accounting.canonicalMonthlyFinancingAmountsMatched,true);drawChecks++;
+ assert.equal(r.accounting.principalDebtDrawsSar,c.loanAmount);drawChecks++;
+ near(c.equityRequired+c.loanAmount,c.totalProjectCost,1e-8,'equity and actual principal reconcile');drawChecks++;
+ near(-c.leveredCashflows.slice(0,c.constructionYears+1).reduce((a,b)=>a+b,0),c.equityRequired,1e-8,'annual equity matches contribution');drawChecks++;
+ assert.equal(r.accounting.projectAndEquityCashflowsReconciled,true);drawChecks++;
+ assert.equal(r.transactionAuthorized,false);drawChecks++;
+}
+console.log('D05_HARD_CAP_DRAW_RECONCILIATION=PASS checks='+drawChecks);
 console.log('D05_DATED_DEVELOPMENT_MONTHLY_PROJECTION=PASS references='+reference.cases.length+' checks='+checks);
