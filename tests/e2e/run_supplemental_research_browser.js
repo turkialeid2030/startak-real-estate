@@ -6,7 +6,7 @@ const {chromium,firefox,webkit,expect}=require('@playwright/test');
  const name=process.env.STARTAK_BROWSER||'chromium',browser=await ({chromium,firefox,webkit}[name]).launch({headless:true});let checks=0;
  try{for(const width of [390,768,1366])for(const locale of ['ar-SA','en']){
   const startChecks=checks,t=(ar,en)=>locale==='en'?en:ar;
-  const page=await browser.newPage({viewport:{width,height:width===390?844:900},acceptDownloads:true,locale});
+  const context=await browser.newContext({viewport:{width,height:width===390?844:900},acceptDownloads:true,locale});const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.addInitScript(l=>localStorage.setItem('startak.presentation.locale',l),locale);
   await page.goto(new URL('/?ownerView=advanced',process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173').href);
@@ -64,6 +64,8 @@ const {chromium,firefox,webkit,expect}=require('@playwright/test');
    const readPortfolio=()=>page.evaluate(k=>localStorage.getItem(k),portfolioKey);
    const ciphertext=await readPortfolio();
    assert.ok(ciphertext&&!ciphertext.includes('openingValue')&&!ciphertext.includes('cashDistributions'));checks++;
+   checks+=await require('./custody-cross-tab-fixture').assertCancelledQueuedSave({page,key:'supplemental-portfolio-encrypted-draft:v1:SYNTH-PORTFOLIO',lockKey:'supplemental-encrypted-draft:v1:portfolio:SYNTH-PORTFOLIO',namespace:portfolioNamespace,prefix:'supplemental',passphrase:'synthetic-portfolio-passphrase',custodyHiddenOnReset:true});
+   await importSnapshot(snapshot);await expect(el('local-custody')).toBeVisible();await load(portfolio);await expect(el('result')).toBeVisible();checks+=2;
    // Restore from an actual page reload; another portfolio cannot open the saved draft.
    const reloadStart=checks;
    await page.reload();await expect(panel).toBeVisible();await expect(el('result')).toHaveCount(0);checks+=2;
@@ -110,6 +112,8 @@ const {chromium,firefox,webkit,expect}=require('@playwright/test');
    await expect(el('storage-notice')).toContainText(t('تم التحقق من الحفظ المحلي المشفر','Encrypted local save verified'),{timeout:15000});checks+=2;
    const key=NAMESPACE+'supplemental-encrypted-draft:v1:'+scope.caseId+':gross';
    const raw=await page.evaluate(k=>localStorage.getItem(k),key);assert.ok(raw&&!raw.includes(scope.propertyRef)&&!raw.includes('annualGrossRent'));checks++;
+   checks+=await require('./custody-cross-tab-fixture').assertCancelledQueuedSave({page,key:'supplemental-encrypted-draft:v1:'+scope.caseId+':gross',lockKey:'supplemental-encrypted-draft:v1:'+scope.caseId,namespace:NAMESPACE,prefix:'supplemental',passphrase:'synthetic-browser-finance-42'});
+   await load(gross);await expect(el('result')).toBeVisible();checks++;
    await bind(seeds[1]);await expect(el('result')).toHaveCount(0);checks++;
    // An existing draft for another deal must not be unlocked by the same passphrase.
    await el('method').selectOption('gross');await el('property').fill(scope.propertyRef);await el('date').fill(scope.asOfDate);
@@ -143,7 +147,7 @@ const {chromium,firefox,webkit,expect}=require('@playwright/test');
    assert.deepEqual(await records(),before);checks++;
   }
   assert.equal(errors.length,0,errors.join(';'));checks++;
-  console.log('SUPPLEMENTAL_RESEARCH_CONFIGURATION=PASS browser='+name+' locale='+locale+' width='+width+' checks='+(checks-startChecks));await page.close();
+  console.log('SUPPLEMENTAL_RESEARCH_CONFIGURATION=PASS browser='+name+' locale='+locale+' width='+width+' checks='+(checks-startChecks));await context.close();
  }}finally{await browser.close();}
  console.log('SUPPLEMENTAL_RESEARCH_BROWSER=PASS browser='+name+' checks='+checks+' synthetic_only=true');
 })().catch(e=>{console.error(e);process.exitCode=1;});
