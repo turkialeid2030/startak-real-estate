@@ -1,7 +1,7 @@
 import { readBoundedText } from './_bounded-body.mjs';
 import { qualitativeOutputError } from './_qualitative-output.mjs';
 import { reserveGatewayQuota, settleGatewayQuota, verifiedUsage } from './_quota-client.mjs';
-import { monetaryReservation } from './_money-budget.mjs';
+import { monetaryReservation, parseMonetaryInteger as parseConfiguredInteger } from './_money-budget.mjs';
 import { resolveModernModel, matchesReportedModel } from './_model-policy.mjs';
 import {
   enforceSnapshotDataDiscipline,
@@ -236,8 +236,8 @@ function resolveProviderProtocol(env) {
 }
 
 function providerOutputBudget(env) {
-  const rawLimit = trimText(env.RIAI_AI_MAX_OUTPUT_TOKENS, 32);
-  const value = rawLimit ? Number(rawLimit) : DEFAULT_MAX_OUTPUT_TOKENS;
+  const rawLimit = env.RIAI_AI_MAX_OUTPUT_TOKENS;
+  const value = rawLimit===undefined || (typeof rawLimit==='string' && !rawLimit.trim()) ? DEFAULT_MAX_OUTPUT_TOKENS : parseConfiguredInteger(rawLimit);
   if (!Number.isInteger(value) || value < MIN_MAX_OUTPUT_TOKENS || value > MAX_MAX_OUTPUT_TOKENS) {
     return { error: 'AI_MAX_OUTPUT_TOKENS_INVALID' };
   }
@@ -597,7 +597,7 @@ async function handleRequestPost(context) {
   const dailyTokens = resolveTokenBudgetConfig(env).globalPerDay;
   if (!Number.isSafeInteger(dailyTokens) || dailyTokens <= 0) return json({ok:false,code:'AI_TOKEN_BUDGET_NOT_CONFIGURED',aiModelUsed:false, providerRequestAttempted: false, automaticRetryAllowed: false},503);
   // Operator must qualify this bound for the configured model/protocol, including hidden overhead.
-  const inputBound = Number(env.RIAI_AI_INPUT_TOKEN_UPPER_BOUND);
+  const inputBound = parseConfiguredInteger(env.RIAI_AI_INPUT_TOKEN_UPPER_BOUND);
   const requestBytes = new TextEncoder().encode(JSON.stringify(providerRequest)).length;
   if (!Number.isSafeInteger(inputBound) || inputBound < requestBytes || !Number.isSafeInteger(inputBound + outputBudget.value)) return json({ok:false,code:'AI_INPUT_TOKEN_BOUND_NOT_QUALIFIED',aiModelUsed:false, providerRequestAttempted: false, automaticRetryAllowed: false},503);
   const rates = resolveRateLimitConfig(env);

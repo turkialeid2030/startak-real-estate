@@ -1,3 +1,4 @@
+import {parseMonetaryInteger as parseConfiguredInteger} from './_money-budget.mjs';
 import { sha256Hex } from './_guardrails.mjs';
 
 import { readBoundedText } from './_bounded-body.mjs';
@@ -118,8 +119,8 @@ async function createPublicAccessIdentity(request, env = {}) {
 }
 
 function resolveTokenBudgetConfig(env = {}) {
-  const raw = Number(env.RIAI_AI_GLOBAL_TOKEN_BUDGET_PER_DAY);
-  const ttlRaw = Number(env.RIAI_AI_TOKEN_BUDGET_TTL_SECONDS);
+  const raw = parseConfiguredInteger(env.RIAI_AI_GLOBAL_TOKEN_BUDGET_PER_DAY);
+  const ttlRaw = parseConfiguredInteger(env.RIAI_AI_TOKEN_BUDGET_TTL_SECONDS);
   return Object.freeze({
     globalPerDay: Number.isInteger(raw) && raw > 0 ? raw : null,
     ttlSeconds: Number.isInteger(ttlRaw) && ttlRaw >= 86400 ? ttlRaw : DEFAULT_BUDGET_TTL_SECONDS,

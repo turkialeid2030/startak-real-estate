@@ -127,6 +127,17 @@ async function main() {
     assert.strictEqual(invalidProtocolResponse.status, 503);
     assert.strictEqual(invalidPayload.code, 'AI_PROVIDER_PROTOCOL_INVALID');
     assert.strictEqual(invalidProviderCalls, 0);
+    let numericConfigChecks=0;
+    for(const [field,code] of [['RIAI_AI_INPUT_TOKEN_UPPER_BOUND','AI_INPUT_TOKEN_BOUND_NOT_QUALIFIED'],['RIAI_AI_GLOBAL_TOKEN_BUDGET_PER_DAY','AI_TOKEN_BUDGET_NOT_CONFIGURED'],['RIAI_AI_MAX_OUTPUT_TOKENS','AI_MAX_OUTPUT_TOKENS_INVALID']]){
+      for(const value of [true,[256],'0x100','256e0','256.0','+256','256.5']){
+        const before=invalidProviderCalls;
+        const result=await onRequestPost({request:request(),env:env({[field]:value})});
+        const json=await result.json();
+        assert.strictEqual(result.status,503);assert.strictEqual(json.code,code);assert.strictEqual(invalidProviderCalls,before);numericConfigChecks+=3;
+      }
+    }
+    console.log('RIAI_NUMERIC_CONFIG_BOUNDARY=PASS checks='+numericConfigChecks+' provider_calls=0');
+
 
     global.fetch = async () => jsonResponse({
       id: 'resp_incomplete',

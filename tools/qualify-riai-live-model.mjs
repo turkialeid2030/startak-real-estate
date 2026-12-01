@@ -2,7 +2,7 @@
 // This does not authorize a production release or prove production key equivalence.
 import {pathToFileURL} from 'node:url';
 import {MODEL_PROFILES,MODEL_CATALOG_REVIEW_DATE,resolveModernModel,matchesReportedModel} from '../functions/api/riai/_model-policy.mjs';
-import {monetaryReservation} from '../functions/api/riai/_money-budget.mjs';
+import {monetaryReservation,parseMonetaryInteger as parseConfiguredInteger} from '../functions/api/riai/_money-budget.mjs';
 import {readBoundedText} from '../functions/api/riai/_bounded-body.mjs';
 const URL='https://api.openai.com/v1/responses';
 const OUTPUT_LIMIT=256,MAX_RESPONSE_BYTES=65536,MAX_TIMEOUT_MS=30000;
@@ -17,7 +17,7 @@ export async function qualifyLiveModel({env=process.env,fetchImpl=globalThis.fet
  {role:'developer',content:[{type:'input_text',text:'Synthetic connectivity test only. Return the requested fixed JSON. No tools, no external data.'}]},
  {role:'user',content:[{type:'input_text',text:'Return {"status":"ok","synthetic":true}.'}]}
  ],text:{format:{type:'json_schema',name:'synthetic_canary',strict:true,schema:{type:'object',properties:{status:{type:'string',enum:['ok']},synthetic:{type:'boolean',enum:[true]}},required:['status','synthetic'],additionalProperties:false}}}};
- const payload=JSON.stringify(body),inputBound=Number(env.RIAI_AI_INPUT_TOKEN_UPPER_BOUND),cap=Number(env.RIAI_LIVE_CANARY_MAX_USD_MICROS);
+ const payload=JSON.stringify(body),inputBound=parseConfiguredInteger(env.RIAI_AI_INPUT_TOKEN_UPPER_BOUND),cap=parseConfiguredInteger(env.RIAI_LIVE_CANARY_MAX_USD_MICROS);
  if(!Number.isSafeInteger(inputBound)||inputBound<Buffer.byteLength(payload)||inputBound>32768||!Number.isSafeInteger(cap)||cap<=0||cap>2000000)return fail('CANARY_BOUND_INVALID');
  const budget=monetaryReservation(env,model,inputBound+OUTPUT_LIMIT,now);
  if(!budget.ok)return fail(budget.code);

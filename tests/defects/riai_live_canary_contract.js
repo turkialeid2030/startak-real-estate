@@ -82,5 +82,14 @@ const assert=require('node:assert/strict');
  const reasonedResult=await qualifyLiveModel({env,now,fetchImpl:async()=>new Response(JSON.stringify(reasoned))});
  assert.equal(reasonedResult.ok,true);assert.equal(reasonedResult.productionAuthorized,false);outputChecks+=2;
  console.log('RIAI_CANARY_OUTPUT_CONTRACT=PASS checks='+outputChecks+' mocked_provider_only=true');
+ let configChecks=0;
+ for(const field of ['RIAI_AI_INPUT_TOKEN_UPPER_BOUND','RIAI_LIVE_CANARY_MAX_USD_MICROS']){
+  for(const value of [null,undefined,true,[50000],'0x7530','3e4','30000.0','+30000','30000.5']){
+   let requests=0;
+   const x=await qualifyLiveModel({env:{...env,[field]:value},now,fetchImpl:async()=>{requests++;return new Response(JSON.stringify(good));}});
+   assert.equal(x.code,'CANARY_BOUND_INVALID');assert.equal(x.providerRequestAttempted,false);assert.equal(requests,0);configChecks+=3;
+  }
+ }
+ console.log('RIAI_CANARY_CONFIG_BOUNDARY=PASS checks='+configChecks);
  console.log('RIAI_LIVE_CANARY_CONTRACT=PASS mocked_provider_only=true');
 })().catch(e=>{console.error(e);process.exitCode=1;});
