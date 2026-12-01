@@ -6,7 +6,7 @@ const {fixture,scope,expectedValues}=require('../defects/asset_efficiency_four_a
 (async()=>{
  const name=process.env.STARTAK_BROWSER||'chromium',browser=await ({chromium,firefox,webkit}[name]).launch({headless:true});let checks=0;
  try{for(const locale of ['ar-SA','en']){
-  const page=await browser.newPage({viewport:{width:390,height:844},acceptDownloads:true,locale});
+  const context=await browser.newContext({viewport:{width:390,height:844},acceptDownloads:true,locale});const page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.addInitScript(l=>localStorage.setItem('startak.presentation.locale',l),locale);
   await page.goto(new URL('/?ownerView=advanced',process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173').href);
@@ -54,6 +54,8 @@ const {fixture,scope,expectedValues}=require('../defects/asset_efficiency_four_a
    await el('efficiency-consent').check();await el('efficiency-encrypted-save').click();
    await expect(el('efficiency-storage-notice')).toContainText('تم التحقق من الحفظ المحلي المشفر',{timeout:15000});checks++;
 
+    checks+=await require('./custody-cross-tab-fixture').assertCancelledQueuedSave({page,key:'efficiency-encrypted-draft:v1:'+scope.caseId,namespace:NAMESPACE,prefix:'efficiency',passphrase:'synthetic-browser-efficiency-42'});
+    await load(fixture());await expect(el('efficiency-result')).toBeVisible();checks++;
     // A denied storage probe must revoke previously displayed research output.
     await expect(page.getByTestId('efficiency-result')).toBeVisible();
     const storedBefore=await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('encrypted-draft:v1:')).sort().map(k=>[k,localStorage.getItem(k)]));
@@ -84,7 +86,7 @@ const {fixture,scope,expectedValues}=require('../defects/asset_efficiency_four_a
    assert.equal(await page.evaluate(({namespace,id})=>localStorage.getItem(namespace+'efficiency-encrypted-draft:v1:'+id),{namespace:NAMESPACE,id:scope.caseId}),null);checks++;
    assert.deepEqual(await records(),before);checks++;
   }
-  assert.equal(errors.length,0,errors.join(';'));checks++;await page.close();
+  assert.equal(errors.length,0,errors.join(';'));checks++;await context.close();
  }}finally{await browser.close();}
  console.log('ASSET_EFFICIENCY_BROWSER_AND_SCOPE=PASS browser='+name+' checks='+checks+' synthetic_only=true');
 })().catch(e=>{console.error(e);process.exitCode=1;});
