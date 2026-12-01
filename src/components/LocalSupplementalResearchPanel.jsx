@@ -42,8 +42,8 @@ export default function LocalSupplementalResearchPanel(){
  }
  async function persist(action){
   if(!custodyReady||!ready||passphrase.length<12)return;
-  // Revoke stale output before attempting an unlock, even when storage is denied.
-  if(action==='load'){setResult(null);setSource(null);}
+  // Revoke stale output before unlock or deletion, even when storage is denied.
+  if(action==='load'||action==='delete'){setResult(null);setSource(null);setReportText(null);setAppendixNotice('');if(reportRef.current)reportRef.current.value='';}
   if(!browserStorage.isAvailable()){
    epoch.current++;setBusy(false);setPassphrase('');setConfirmed(false);setOverwrite(false);setConfirmDelete(false);setNotice('failed');return;
   }
@@ -102,6 +102,6 @@ export default function LocalSupplementalResearchPanel(){
  <p className="mt-2 text-xs text-amber-200">{t('الملحق مستقل وغير معتمد؛ ربط البصمة لا يثبت هوية مُصدر التقرير ولا يرفع حالة اعتماده.','Separate uncertified appendix; digest linkage does not authenticate the report issuer or upgrade QA.')}</p>
  <button data-testid="supplemental-appendix" type="button" disabled={busy||!source||(!isPortfolio&&appendixNotice==='invalid')} onClick={exportAppendix} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs disabled:opacity-50">{t('تصدير الملحق التحليلي الموثق بالبصمة','Export digest-linked analytical appendix')}</button>
  <p role="status" data-testid="supplemental-appendix-status" className="text-xs">{({linked:t('تمت مطابقة مرجع التقرير','Reference report matched'),invalid:t('تعذر مطابقة المرجع أو المدخلات','Reference or input mismatch'),exported:t('تم إنشاء الملحق المستقل','Separate appendix generated')})[appendixNotice]||''}</p>
- <button data-testid="supplemental-report" type="button" onClick={()=>download('supplemental-research-report.json',{...result,kind:'LOCAL_RESEARCH_DRAFT'})} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة التحليل','Export research draft')}</button></div>}
+ <button data-testid="supplemental-report" type="button" disabled={busy} onClick={()=>download('supplemental-research-report.json',{...result,kind:'LOCAL_RESEARCH_DRAFT'})} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة التحليل','Export research draft')}</button></div>}
  </section>;
 }
