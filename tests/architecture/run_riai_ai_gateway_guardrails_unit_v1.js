@@ -3,6 +3,16 @@ const assert = require('assert');
 class FakeKV { constructor(){ this.map=new Map(); } async get(k){ return this.map.get(k) ?? null; } async put(k,v){ this.map.set(k,v); } }
 (async () => {
   const g = await import('../../functions/api/riai/_guardrails.mjs');
+  let rateChecks=0;
+  assert.deepEqual(g.resolveRateLimitConfig({}),g.RATE_LIMIT_DEFAULTS);rateChecks++;
+  for(const field of ['RIAI_AI_RATE_PER_MINUTE','RIAI_AI_RATE_PER_DAY','RIAI_AI_RATE_GLOBAL_PER_DAY','RIAI_AI_RATE_TTL_SECONDS']){
+    for(const value of [true,false,null,[],[1],'',' ','0','-1','0x10','1e2','1.0','+1','1.5',Number.MAX_SAFE_INTEGER+1]){
+      const r=g.resolveRateLimitConfig({[field]:value});
+      assert.equal(r.error,'AI_RATE_LIMIT_CONFIG_INVALID');rateChecks++;
+    }
+  }
+  assert.deepEqual(g.resolveRateLimitConfig({RIAI_AI_RATE_PER_MINUTE:'2',RIAI_AI_RATE_PER_DAY:10,RIAI_AI_RATE_GLOBAL_PER_DAY:'100',RIAI_AI_RATE_TTL_SECONDS:'90000'}),{perSubjectPerMinute:2,perSubjectPerDay:10,globalPerDay:100,ttlSeconds:90000});rateChecks++;
+  console.log('RIAI_RATE_LIMIT_CONFIG_CONTRACT=PASS checks='+rateChecks);
   const valid = { schemaVersion:1, capability:'RESIDENTIAL_INCOME_ACQUISITION_AI_ASSIST', governance:{ rawOperatingCaseIncluded:false, tenantNamesIncluded:false, evidenceDocumentTextIncluded:false, automaticInvestmentRecommendationAllowed:false, legalConclusionAllowed:false, transactionAuthorizationAllowed:false } };
   assert.equal(g.enforceSnapshotDataDiscipline(valid).ok, true);
   const spoof = JSON.parse(JSON.stringify(valid)); spoof.note = 'Tenant: Ahmed Al-Otaibi';

@@ -601,6 +601,7 @@ async function handleRequestPost(context) {
   const requestBytes = new TextEncoder().encode(JSON.stringify(providerRequest)).length;
   if (!Number.isSafeInteger(inputBound) || inputBound < requestBytes || !Number.isSafeInteger(inputBound + outputBudget.value)) return json({ok:false,code:'AI_INPUT_TOKEN_BOUND_NOT_QUALIFIED',aiModelUsed:false, providerRequestAttempted: false, automaticRetryAllowed: false},503);
   const rates = resolveRateLimitConfig(env);
+  if (rates.error) return json({ok:false,code:rates.error,aiModelUsed:false,providerRequestAttempted:false,automaticRetryAllowed:false},503);
   const monetary = monetaryReservation(env,model,inputBound + outputBudget.value);
   if (!monetary.ok) return json({ok:false,code:monetary.code,aiModelUsed:false, providerRequestAttempted: false, automaticRetryAllowed: false},503);
   const subjectHash = await sha256Hex(`${env.RIAI_AUDIT_SUBJECT_SALT || ''}:${access.subject}`);

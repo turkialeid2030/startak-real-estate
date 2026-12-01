@@ -1,3 +1,4 @@
+import {parseMonetaryInteger as parseConfiguredInteger} from './_money-budget.mjs';
 const SNAPSHOT_TOKEN_PATTERN = /^[A-Za-z0-9_.:*+\-/]{1,200}$/;
 const SNAPSHOT_LIMITS = Object.freeze({ maxBytes: 16384, maxDepth: 8, maxNodes: 2000, maxStringLength: 200 });
 
@@ -94,14 +95,16 @@ function enforceSnapshotSchema(snapshot){
 }
 
 const RATE_LIMIT_DEFAULTS = Object.freeze({ perSubjectPerMinute: 6, perSubjectPerDay: 60, globalPerDay: 2000, ttlSeconds: 90000 });
-function positiveInt(raw, fallback) { const value = Number(raw); return Number.isInteger(value) && value > 0 ? value : fallback; }
 function resolveRateLimitConfig(env = {}) {
-  return Object.freeze({
-    perSubjectPerMinute: positiveInt(env.RIAI_AI_RATE_PER_MINUTE, RATE_LIMIT_DEFAULTS.perSubjectPerMinute),
-    perSubjectPerDay: positiveInt(env.RIAI_AI_RATE_PER_DAY, RATE_LIMIT_DEFAULTS.perSubjectPerDay),
-    globalPerDay: positiveInt(env.RIAI_AI_RATE_GLOBAL_PER_DAY, RATE_LIMIT_DEFAULTS.globalPerDay),
-    ttlSeconds: positiveInt(env.RIAI_AI_RATE_TTL_SECONDS, RATE_LIMIT_DEFAULTS.ttlSeconds),
-  });
+  const fields={perSubjectPerMinute:'RIAI_AI_RATE_PER_MINUTE',perSubjectPerDay:'RIAI_AI_RATE_PER_DAY',globalPerDay:'RIAI_AI_RATE_GLOBAL_PER_DAY',ttlSeconds:'RIAI_AI_RATE_TTL_SECONDS'};
+  const config={};
+  for(const [name,key] of Object.entries(fields)){
+    const raw=env[key];
+    const value=raw===undefined?RATE_LIMIT_DEFAULTS[name]:parseConfiguredInteger(raw);
+    if(!Number.isSafeInteger(value)||value<=0)return Object.freeze({error:'AI_RATE_LIMIT_CONFIG_INVALID'});
+    config[name]=value;
+  }
+  return Object.freeze(config);
 }
 // Legacy KV admission is intentionally disabled: callers must use the atomic namespace.
 async function checkAndConsumeRateLimit({ store } = {}) {

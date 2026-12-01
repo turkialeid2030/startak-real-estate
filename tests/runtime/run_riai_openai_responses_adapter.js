@@ -136,6 +136,16 @@ async function main() {
         assert.strictEqual(result.status,503);assert.strictEqual(json.code,code);assert.strictEqual(invalidProviderCalls,before);numericConfigChecks+=3;
       }
     }
+    let rateConfigChecks=0;
+    for(const field of ['RIAI_AI_RATE_PER_MINUTE','RIAI_AI_RATE_PER_DAY','RIAI_AI_RATE_GLOBAL_PER_DAY','RIAI_AI_RATE_TTL_SECONDS']){
+      for(const value of [true,null,'0','0x10','1e2','1.0','+1','1.5',Number.MAX_SAFE_INTEGER+1]){
+        const before=invalidProviderCalls;
+        const result=await onRequestPost({request:request(),env:env({[field]:value})});
+        const body=await result.json();
+        assert.strictEqual(result.status,503);assert.strictEqual(body.code,'AI_RATE_LIMIT_CONFIG_INVALID');assert.strictEqual(invalidProviderCalls,before);rateConfigChecks+=3;
+      }
+    }
+    console.log('RIAI_RATE_LIMIT_GATEWAY_BOUNDARY=PASS checks='+rateConfigChecks+' provider_calls=0');
     console.log('RIAI_NUMERIC_CONFIG_BOUNDARY=PASS checks='+numericConfigChecks+' provider_calls=0');
 
 
