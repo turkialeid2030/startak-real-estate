@@ -15,6 +15,12 @@ const input=args(),opts={storage,dealId,propertyRef:scope.propertyRef,marketScop
  const key='c20-encrypted-draft:v1:'+dealId;assert.equal(map.has(key),false);
  assert.equal((await save(opts)).saved,true);
  const first=map.get(key);assert.ok(first);
+ // Reject cancelled reads before work and after the asynchronous review.
+ await assert.rejects(()=>load({...opts,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ let currentChecks=0;
+ await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),first);
+ console.log('CUSTODY_LOAD_CANCELLATION=PASS module=urban_growth checks=3');
  for(const secret of [opts.propertyRef,opts.marketScopeRef,opts.passphrase,'reviewPolicy'])assert.equal(first.includes(secret),false);
  assert.equal(map.get('deals-index'),index);assert.equal(map.get('deal:'+dealId),record);
  const restored=await load(opts);assert.equal(restored.found,true);assert.deepEqual(restored.result.review,evaluate(input).review);

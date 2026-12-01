@@ -45,8 +45,10 @@ async function saveUnlocked(options){
  return {saved:true,localResearchOnly:true,transactionAuthorized:false};
 }
 async function loadEncryptedMarketIndicatorDraft(options){
+ const {isCurrent=()=>true}=options;
+ if(!isCurrent())throw Error('C10_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  const {storage,marketContextId,geographyKey,assetType,asOfDate,passphrase}=options,s=await scope(options),raw=await storage.get(s.key);
- if(raw==null)return {found:false};
+ if(raw==null){if(!isCurrent())throw Error('C10_DRAFT_SCOPE_OR_STORAGE_CHANGED');return {found:false};}
  if(typeof raw!=='string'||raw.length>MAX_BYTES*2+1024)throw Error('C10_ENVELOPE_INVALID');
  let text;
  try{
@@ -56,7 +58,7 @@ async function loadEncryptedMarketIndicatorDraft(options){
   text=dec.decode(await native().subtle.decrypt({name:'AES-GCM',iv,additionalData:s.aad},secret,cipher));
  }catch{throw Error('C10_DRAFT_UNLOCK_FAILED');}
  const valid=await verified(text,marketContextId,geographyKey,assetType,asOfDate);
- if((await scope(options)).identity!==s.identity||await storage.get(s.key)!==raw)throw Error('C10_DRAFT_SCOPE_OR_STORAGE_CHANGED');
+ if((await scope(options)).identity!==s.identity||await storage.get(s.key)!==raw||!isCurrent())throw Error('C10_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  return {found:true,...valid,localResearchOnly:true,transactionAuthorized:false};
 }
 module.exports={saveEncryptedMarketIndicatorDraft,loadEncryptedMarketIndicatorDraft};

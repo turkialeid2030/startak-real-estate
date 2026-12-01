@@ -35,15 +35,8 @@ async function verified(text,id,propertyRef,marketScopeRef,asOfDate){
  return {text:sanitized,result};
 }
 // Serialize this module's mutations; Web Locks also serialize cooperative tabs.
-const queues=new Map();
-async function exclusive(id,task){
- const key=PREFIX+id;
- if(globalThis.navigator?.locks?.request)return globalThis.navigator.locks.request(key,{mode:'exclusive'},task);
- if(typeof window!=='undefined')throw Error('EFFICIENCY_CROSS_TAB_LOCK_UNAVAILABLE');
- const previous=queues.get(key)||Promise.resolve();
- const current=previous.catch(()=>{}).then(task);queues.set(key,current);
- try{return await current;}finally{if(queues.get(key)===current)queues.delete(key);}
-}
+const {withEncryptedDraftWriteLock}=require('../../storage/encrypted-draft-write-lock');
+function exclusive(id,task){return withEncryptedDraftWriteLock(PREFIX+id,'EFFICIENCY_CROSS_TAB_LOCK_UNAVAILABLE',task);}
 async function saveEncryptedEfficiencyDraft(options){
  return exclusive(options.dealId,()=>saveUnlocked(options));
 }
@@ -62,8 +55,10 @@ async function saveUnlocked(options){
  return {saved:true,localResearchOnly:true,transactionAuthorized:false};
 }
 async function loadEncryptedEfficiencyDraft(options){
+ const {isCurrent=()=>true}=options;
+ if(!isCurrent())throw Error('EFFICIENCY_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  const {storage,propertyRef,marketScopeRef,asOfDate,passphrase}=options,s=await scope(options),raw=await storage.get(s.key);
- if(raw==null)return {found:false};
+ if(raw==null){if(!isCurrent())throw Error('EFFICIENCY_DRAFT_SCOPE_OR_STORAGE_CHANGED');return {found:false};}
  if(typeof raw!=='string'||raw.length>MAX_BYTES*2+1024)throw Error('EFFICIENCY_ENVELOPE_INVALID');
  let text;
  try{
@@ -73,7 +68,7 @@ async function loadEncryptedEfficiencyDraft(options){
   text=dec.decode(await native().subtle.decrypt({name:'AES-GCM',iv,additionalData:s.aad},secret,cipher));
  }catch{throw Error('EFFICIENCY_DRAFT_UNLOCK_FAILED');}
  const valid=await verified(text,s.id,propertyRef,marketScopeRef,asOfDate);
- if((await scope(options)).identity!==s.identity||await storage.get(s.key)!==raw)throw Error('EFFICIENCY_DRAFT_SCOPE_OR_STORAGE_CHANGED');
+ if((await scope(options)).identity!==s.identity||await storage.get(s.key)!==raw||!isCurrent())throw Error('EFFICIENCY_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  return {found:true,...valid,localResearchOnly:true,transactionAuthorized:false};
 }
 async function deleteEncryptedEfficiencyDraft(options){

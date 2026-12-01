@@ -18,6 +18,12 @@ const opts={...scope,storage,dealId,passphrase:'synthetic-efficiency-passphrase-
  assert.equal(competing.filter(x=>x.status==='fulfilled').length,1);
  assert.equal(competing.filter(x=>x.status==='rejected').length,1);
  const first=map.get(key);assert.ok(first);
+ // Reject cancelled reads before work and after the asynchronous review.
+ await assert.rejects(()=>load({...opts,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ let currentChecks=0;
+ await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),first);
+ console.log('CUSTODY_LOAD_CANCELLATION=PASS module=efficiency checks=3');
  for(const secret of [scope.propertyRef,scope.marketScopeRef,opts.passphrase,'groups','DROP-ME'])assert.equal(first.includes(secret),false);
  const restored=await load(opts);assert.equal(restored.found,true);assert.deepEqual(restored.result,evaluateEfficiency(input,scope));
  assert.equal(restored.result.spendingAuthorized,false);assert.ok(!restored.text.includes('DROP-ME'));assert.equal(JSON.parse(restored.text).report,undefined);

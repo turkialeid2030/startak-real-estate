@@ -20,6 +20,12 @@ const gold=require('../reference/RE-GOLD-baseline.json');
  assert.equal(await storage.get(key),null);
  assert.equal((await save(opts)).saved,true);
  const encrypted=await storage.get(key);assert.ok(encrypted&&!encrypted.includes(expected.propertyRef)&&!encrypted.includes('SYNTH-SOURCE')&&!encrypted.includes(opts.passphrase));
+ // Reject cancelled reads before work and after the asynchronous review.
+ await assert.rejects(()=>load({...opts,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ let currentChecks=0;
+ await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(await storage.get(key),encrypted);
+ console.log('CUSTODY_LOAD_CANCELLATION=PASS module=supplemental checks=3');
  await assert.rejects(()=>save(opts),/CONFIRM_OVERWRITE/);
  const restored=await load(opts);assert.equal(restored.found,true);
  assert.equal(restored.result.metrics.find(m=>m.id==='PROFITABILITY_INDEX_CONVENTIONAL').value,1.2);

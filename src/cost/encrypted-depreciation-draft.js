@@ -28,15 +28,8 @@ async function verified(text,dealId,propertyRef){
  return {text:JSON.stringify({packet,allocations,omissionReviews,ageLifeChecks}),result};
 }
 // Serialize cooperating callers per saved deal; refuse browser writes without cross-tab locks.
-const queues=new Map();
-async function exclusive(id,task){
- const key=PREFIX+id;
- if(globalThis.navigator?.locks?.request)return globalThis.navigator.locks.request(key,{mode:'exclusive'},task);
- if(typeof window!=='undefined')throw Error('C59_CROSS_TAB_LOCK_UNAVAILABLE');
- const previous=queues.get(key)||Promise.resolve();
- const current=previous.catch(()=>{}).then(task);queues.set(key,current);
- try{return await current;}finally{if(queues.get(key)===current)queues.delete(key);}
-}
+const {withEncryptedDraftWriteLock}=require('../storage/encrypted-draft-write-lock');
+function exclusive(id,task){return withEncryptedDraftWriteLock(PREFIX+id,'C59_CROSS_TAB_LOCK_UNAVAILABLE',task);}
 async function saveEncryptedDepreciationDraft(options){
  return exclusive(options.dealId,()=>saveUnlocked(options));
 }
@@ -56,9 +49,10 @@ async function saveUnlocked({storage,dealId,propertyRef,passphrase,text,confirme
  if(await storage.get(key)!==value)throw Error('C59_PERSISTENCE_NOT_VERIFIED');
  return {saved:true,localResearchOnly:true,transactionAuthorized:false};
 }
-async function loadEncryptedDepreciationDraft({storage,dealId,propertyRef,passphrase}){
+async function loadEncryptedDepreciationDraft({storage,dealId,propertyRef,passphrase,isCurrent=()=>true}){
+ if(!isCurrent())throw Error('C59_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  const {id,aad,identity}=await scope(storage,dealId,propertyRef),raw=await storage.get(keyFor(id));
- if(raw==null)return {found:false};
+ if(raw==null){if(!isCurrent())throw Error('C59_DRAFT_SCOPE_OR_STORAGE_CHANGED');return {found:false};}
  if(typeof raw!=='string'||raw.length>MAX_BYTES*2+1024)throw Error('C59_ENVELOPE_INVALID');
  let text;
  try{
@@ -69,7 +63,7 @@ async function loadEncryptedDepreciationDraft({storage,dealId,propertyRef,passph
   text=dec.decode(await cryptoApi().subtle.decrypt({name:'AES-GCM',iv,additionalData:aad},secret,cipher));
  }catch{throw Error('C59_DRAFT_UNLOCK_FAILED');}
  const valid=await verified(text,id,propertyRef);
- if((await scope(storage,dealId,propertyRef)).identity!==identity||await storage.get(keyFor(id))!==raw)throw Error('C59_DRAFT_SCOPE_OR_STORAGE_CHANGED');
+ if((await scope(storage,dealId,propertyRef)).identity!==identity||await storage.get(keyFor(id))!==raw||!isCurrent())throw Error('C59_DRAFT_SCOPE_OR_STORAGE_CHANGED');
  return {found:true,...valid,localResearchOnly:true,transactionAuthorized:false};
 }
 module.exports={saveEncryptedDepreciationDraft,loadEncryptedDepreciationDraft};

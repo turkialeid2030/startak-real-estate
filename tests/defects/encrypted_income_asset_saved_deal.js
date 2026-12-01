@@ -15,6 +15,12 @@ const input=args(),opts={storage,dealId:caseId,propertyRef,asOfDate,passphrase:'
  const key='c11-encrypted-draft:v1:'+caseId;assert.equal(map.has(key),false);
  assert.equal((await save(opts)).saved,true);
  const first=map.get(key);assert.ok(first);
+ // Reject cancelled reads before work and after the asynchronous review.
+ await assert.rejects(()=>load({...opts,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ let currentChecks=0;
+ await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),first);
+ console.log('CUSTODY_LOAD_CANCELLATION=PASS module=income_asset checks=3');
  for(const secret of [propertyRef,opts.passphrase,'leaseRecords','SYNTH-REVIEWER'])assert.equal(first.includes(secret),false);
  assert.equal(map.get('deals-index'),index);assert.equal(map.get('deal:'+caseId),record);
  const restored=await load(opts);assert.equal(restored.found,true);assert.deepEqual(restored.result.metrics,evaluate(input).metrics);

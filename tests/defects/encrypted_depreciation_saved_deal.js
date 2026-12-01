@@ -14,6 +14,12 @@ const opts={storage,dealId:deal.id,propertyRef:scope.propertyRef,passphrase:'syn
  const x=await save(opts);assert.equal(x.saved,true);assert.equal(x.transactionAuthorized,false);
  const key=[...map.keys()].find(k=>k.startsWith('c59-encrypted-draft:'));
  const first=map.get(key);assert.ok(first);
+ // Reject cancelled reads before work and after the asynchronous review.
+ await assert.rejects(()=>load({...opts,isCurrent:()=>false}),/SCOPE_OR_STORAGE_CHANGED/);
+ let currentChecks=0;
+ await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
+ assert.equal(map.get(key),first);
+ console.log('CUSTODY_LOAD_CANCELLATION=PASS module=depreciation checks=3');
  for(const secret of [scope.propertyRef,opts.passphrase,'1250000','allocations','SYNTH-CAUSE'])assert.equal(first.includes(secret),false);
  assert.equal(map.get('deals-index'),index);assert.equal(map.get('deal:'+deal.id),JSON.stringify(deal));
  const result=await load(opts);assert.equal(result.found,true);assert.equal(result.result.costApproachValueIndicationSar,1250000);
