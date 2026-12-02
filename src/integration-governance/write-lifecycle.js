@@ -1,4 +1,6 @@
 'use strict';
+const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const {
   INTEGRATION_OPERATION,
@@ -25,7 +27,7 @@ function requireString(value, field) {
 
 function normalizeIsoTimestamp(value, field) {
   requireString(value, field);
-  const date = new Date(value);
+  const date = new Date(strictCalendarDateMs(value));
   if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
   return date.toISOString();
 }
@@ -43,7 +45,12 @@ function normalizeRefs(value, field) {
   return Object.freeze([...new Set(value.map((item) => requireString(String(item), field)))]);
 }
 
+function ordered(previous,next){
+  const before=strictCalendarDateMs(previous),after=strictCalendarDateMs(next);
+  if(!Number.isFinite(before)||!Number.isFinite(after)||after<before)throw Object.assign(new Error('WRITE_CHRONOLOGY_INVALID'),{code:'WRITE_CHRONOLOGY_INVALID'});
+}
 function assertWriteEnvelope(envelope) {
+  if(!isPlainJson(envelope))throw new TypeError('WRITE_ENVELOPE_GOVERNANCE_INVALID');
   if (!envelope || typeof envelope !== 'object') throw new TypeError('envelope must be an object');
   if (envelope.operation !== INTEGRATION_OPERATION.PROPOSE_WRITE) {
     const error = new Error('Write lifecycle requires a PROPOSE_WRITE integration envelope');
@@ -74,6 +81,7 @@ function createWriteProposal({
   correlationId,
 } = {}) {
   assertWriteEnvelope(envelope);
+  ordered(envelope.observedAt,proposedAt);
 
   return deepFreeze({
     schemaVersion: 1,
@@ -101,14 +109,15 @@ function createWriteProposal({
 }
 
 function approveWriteProposal({ proposal, approvalId, approvedBy, approvedAt, approvalReason } = {}) {
-  if (!proposal || proposal.status !== WRITE_LIFECYCLE_STATUS.PROPOSED) {
+  if (!proposal || !isPlainJson(proposal) || proposal.status !== WRITE_LIFECYCLE_STATUS.PROPOSED || proposal.directWriteAuthorized!==false || proposal.transactionAuthorized!==false || proposal.eligibleForGovernedCommit!==false || proposal.approval!==null || proposal.commit!==null) {
     const error = new Error('Only PROPOSED writes can be approved');
     error.code = 'WRITE_NOT_PROPOSED';
     throw error;
   }
 
+  ordered(proposal.proposedAt,approvedAt);
   return deepFreeze({
-    ...proposal,
+    ...structuredClone(proposal),
     status: WRITE_LIFECYCLE_STATUS.APPROVED,
     approval: {
       approvalId: requireString(approvalId, 'approvalId'),
@@ -124,14 +133,15 @@ function approveWriteProposal({ proposal, approvalId, approvedBy, approvedAt, ap
 }
 
 function rejectWriteProposal({ proposal, rejectionId, rejectedBy, rejectedAt, rejectionReason } = {}) {
-  if (!proposal || proposal.status !== WRITE_LIFECYCLE_STATUS.PROPOSED) {
+  if (!proposal || !isPlainJson(proposal) || proposal.status !== WRITE_LIFECYCLE_STATUS.PROPOSED || proposal.directWriteAuthorized!==false || proposal.transactionAuthorized!==false || proposal.eligibleForGovernedCommit!==false || proposal.approval!==null || proposal.commit!==null) {
     const error = new Error('Only PROPOSED writes can be rejected');
     error.code = 'WRITE_NOT_PROPOSED';
     throw error;
   }
 
+  ordered(proposal.proposedAt,rejectedAt);
   return deepFreeze({
-    ...proposal,
+    ...structuredClone(proposal),
     status: WRITE_LIFECYCLE_STATUS.REJECTED,
     approval: {
       rejectionId: requireString(rejectionId, 'rejectionId'),
@@ -155,14 +165,16 @@ function recordGovernedWriteCommit({
   newStateHashSha256,
   auditEventId,
 } = {}) {
-  if (!approvedProposal || approvedProposal.status !== WRITE_LIFECYCLE_STATUS.APPROVED || approvedProposal.eligibleForGovernedCommit !== true) {
+  if (!approvedProposal || !isPlainJson(approvedProposal) || approvedProposal.directWriteAuthorized!==false || approvedProposal.transactionAuthorized!==false || approvedProposal.commit!==null || approvedProposal.approval?.actorType!=='HUMAN' || approvedProposal.status !== WRITE_LIFECYCLE_STATUS.APPROVED || approvedProposal.eligibleForGovernedCommit !== true) {
     const error = new Error('Only APPROVED writes are eligible for governed commit recording');
     error.code = 'APPROVED_WRITE_REQUIRED';
     throw error;
   }
 
+  ordered(approvedProposal.proposedAt,approvedProposal.approval.approvedAt);
+  ordered(approvedProposal.approval.approvedAt,committedAt);
   return deepFreeze({
-    ...approvedProposal,
+    ...structuredClone(approvedProposal),
     status: WRITE_LIFECYCLE_STATUS.COMMITTED,
     commit: {
       commitId: requireString(commitId, 'commitId'),
