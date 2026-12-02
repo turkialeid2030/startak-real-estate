@@ -7,7 +7,9 @@ function UnavailableWorkspace({ surface }) {
   const en = locale === 'en';
   const name = surface === 'documents'
     ? (en ? 'Document workspace' : 'مساحة المستندات')
-    : (en ? 'Case workspace' : 'مساحة الحالة');
+    : surface === 'cashflow-chart' || surface === 'sensitivity-chart'
+      ? (en ? 'Financial chart' : 'الرسم المالي')
+      : (en ? 'Case workspace' : 'مساحة الحالة');
   return <section role="alert" data-testid={`workspace-unavailable-${surface}`}
     className="mx-auto my-4 max-w-7xl rounded-lg border border-amber-700 p-4 text-amber-200">
     <h2 className="font-semibold">{en ? `${name} is unavailable` : `تعذر عرض ${name}`}</h2>
