@@ -35,8 +35,14 @@ async function main(){
    assert.deepEqual((await p.load({identityContext:identity,workspaceId:'W'})).workspace,make());checks++;
   }
  }
- const invalid=make();invalid.toJSON=()=>({...make(),authority:{...authority(),releaseAuthorized:true}});
- await assert.rejects(p.save({identityContext:identity,workspace:invalid,expectedVersion:2,operationId:'invalid'}),e=>e.code==='WORKSPACE_AUTHORITY_INVARIANT_VIOLATION');checks++;
+ // The hardened boundary refuses executable serialization hooks before
+ // reading or invoking them. Preserve the separate authority invariant.
+ let serializationCalls=0;
+ const invalid=make();invalid.toJSON=()=>{serializationCalls++;return make();};
+ await assert.rejects(p.save({identityContext:identity,workspace:invalid,expectedVersion:2,operationId:'invalid'}),e=>e.code==='INVALID_CANONICAL_WORKSPACE');checks++;
+ assert.equal(serializationCalls,0);checks++;
+ const unauthorized=make();unauthorized.authority.releaseAuthorized=true;
+ await assert.rejects(p.save({identityContext:identity,workspace:unauthorized,expectedVersion:2,operationId:'authority'}),e=>e.code==='WORKSPACE_AUTHORITY_INVARIANT_VIOLATION');checks++;
  const cyclic=make();cyclic.self=cyclic;
  await assert.rejects(p.save({identityContext:identity,workspace:cyclic,expectedVersion:2,operationId:'cyclic'}),e=>e.code==='INVALID_CANONICAL_WORKSPACE');checks++;
  assert.equal((await p.load({identityContext:identity,workspaceId:'W'})).version,2);checks++;
