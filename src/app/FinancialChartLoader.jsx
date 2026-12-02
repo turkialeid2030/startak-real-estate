@@ -2,40 +2,7 @@ import React from 'react';
 import WorkspaceErrorBoundary from '../components/WorkspaceErrorBoundary.jsx';
 import FinancialChartFallback from './FinancialChartFallback.jsx';
 const {useLocale}=require('../i18n/LocaleContext.js');
-// User-initiated same-origin check; downloaded bytes are never executed.
-const {getBuildMetadata}=require('../runtime/build-metadata.js');
-async function checkFinancialChartDelivery(){
- const controller=new AbortController();
- const timeout=setTimeout(()=>controller.abort(),15000);
- try{
-  const options={credentials:'omit',redirect:'error',signal:controller.signal};
-  const metadata=getBuildMetadata();
-  const readJson=async path=>{
-   const response=await fetch(path,{...options,cache:'no-store'});
-   if(!response.ok||!/^application\/json\b/i.test(response.headers.get('content-type')||''))throw Error('MANIFEST_UNAVAILABLE');
-   return response.json();
-  };
-  const [release,manifest]=await Promise.all([readJson('/release-manifest.json'),readJson('/asset-manifest.json')]);
-  if(release.schemaVersion!==1||manifest.schemaVersion!==1||release.buildId!==metadata.buildId||
-    release.sourceCommit!==metadata.sourceCommit||manifest.sourceCommit!==metadata.sourceCommit||
-    !Array.isArray(manifest.assets))throw Error('RELEASE_MISMATCH');
-  for(const kind of ['FinancialCharts','FinancialChartPrimary','FinancialChartRecovery']){
-   const pattern=new RegExp('^assets/'+kind+'-[A-Za-z0-9_-]+\\.js$');
-   const matches=manifest.assets.filter(a=>a&&typeof a.path==='string'&&pattern.test(a.path));
-   if(matches.length!==1)throw Error('CHART_MANIFEST_MISMATCH');
-   const asset=matches[0];
-   if(!Number.isSafeInteger(asset.sizeBytes)||asset.sizeBytes<=0||asset.sizeBytes>20000000||
-      !/^[a-f0-9]{64}$/.test(asset.sha256))throw Error('CHART_MANIFEST_INVALID');
-   const response=await fetch('/'+asset.path,{...options,cache:'reload'});
-   if(!response.ok||!/(?:javascript|ecmascript)/i.test(response.headers.get('content-type')||''))throw Error('CHART_DELIVERY_INVALID');
-   const bytes=await response.arrayBuffer();
-   if(bytes.byteLength!==asset.sizeBytes)throw Error('CHART_SIZE_MISMATCH');
-   const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-   if(digest!==asset.sha256)throw Error('CHART_DIGEST_MISMATCH');
-  }
-  return true;
- }catch(_){return false;}finally{clearTimeout(timeout);}
-}
+const {checkFinancialChartDelivery}=require('./financial-chart-delivery.js');
 
 const primary=importer=>React.lazy(importer);
 const charts={
