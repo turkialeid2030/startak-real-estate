@@ -59,6 +59,16 @@ function createOidcBearerAuthenticator({
   const configuredIssuer = requiredString(issuer, 'issuer');
   const configuredAudience = requiredString(audience, 'audience');
   if (!jwksProvider || typeof jwksProvider.getJwks !== 'function') throw new TypeError('jwksProvider.getJwks is required');
+  // A provider declaring its pinned issuer must match this authenticator.
+  // Normalize URL serialization only for comparison; the JWT issuer remains exact.
+  if(jwksProvider.issuer!==undefined){
+    let same=false;
+    try{same=new URL(configuredIssuer).href===new URL(jwksProvider.issuer).href;}catch{}
+    if(!same)throw new TypeError('JWKS_PROVIDER_ISSUER_MISMATCH');
+  }
+  const getTrustedJwks=jwksProvider.getJwks.bind(jwksProvider);
+  if(!Array.isArray(allowedAlgorithms))throw new TypeError('allowedAlgorithms must be an array');
+  const configuredAlgorithms=Object.freeze([...allowedAlgorithms]);
 
   async function authenticate({
     authorizationHeader,
@@ -71,7 +81,7 @@ function createOidcBearerAuthenticator({
 
     let jwks;
     try {
-      jwks = await jwksProvider.getJwks({ forceRefresh: Boolean(forceJwksRefresh) });
+      jwks = await getTrustedJwks({ forceRefresh: Boolean(forceJwksRefresh) });
     } catch (_) {
       return hold(AUTHENTICATION_STATUS.HOLD_JWKS, 'TRUSTED_JWKS_UNAVAILABLE');
     }
@@ -82,7 +92,7 @@ function createOidcBearerAuthenticator({
       audience: configuredAudience,
       jwks,
       requiredTenantId,
-      allowedAlgorithms,
+      allowedAlgorithms: configuredAlgorithms,
       // Use the verification-time clock, after potentially slow JWKS retrieval.
       // Explicit time is reserved for trusted deterministic callers.
       nowEpochSeconds: nowEpochSeconds === undefined ? Math.floor(Date.now() / 1000) : nowEpochSeconds,

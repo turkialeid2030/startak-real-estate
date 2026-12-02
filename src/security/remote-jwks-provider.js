@@ -23,6 +23,18 @@ function validateHttpsUrl(value, field) {
   return url.toString();
 }
 
+// JSON-decoded metadata may include arrays (key_ops, x5c) or extensions.
+ // Freeze every nested object before exposing the shared cached keyset.
+function freezeJsonTree(root){
+ const stack=[root];
+ while(stack.length){
+  const value=stack.pop();
+  if(!value||typeof value!=='object'||Object.isFrozen(value))continue;
+  for(const child of Object.values(value))if(child&&typeof child==='object')stack.push(child);
+  Object.freeze(value);
+ }
+ return root;
+}
 function normalizeJwks(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.keys)) {
     throw new Error('JWKS_DOCUMENT_INVALID');
@@ -37,7 +49,7 @@ function normalizeJwks(value) {
       throw new Error(`JWKS_PRIVATE_KEY_MATERIAL_REJECTED:${index}`);
     }
     if (typeof key.kid !== 'string' || key.kid.trim() === '') throw new Error(`JWKS_KID_REQUIRED:${index}`);
-    return Object.freeze({ ...key });
+    return freezeJsonTree({ ...key });
   });
   if (keys.length === 0) throw new Error('JWKS_KEYS_REQUIRED');
   return Object.freeze({ keys: Object.freeze(keys) });
@@ -122,6 +134,7 @@ function createRemoteJwksProvider({
 
   let cached = null;
   let cachedAt = 0;
+  let lastObservedAt = null;
   let inFlight = null;
   // Monotonic epoch prevents a previously started HTTP response from
   // restoring keys after invalidation or an explicit key rotation refresh.
@@ -133,6 +146,7 @@ function createRemoteJwksProvider({
       headers: { accept: 'application/json' },
       redirect: 'error',
       cache: 'no-store',
+      credentials: 'omit',
       signal,
     });
     if (!response || response.ok !== true || response.status !== 200) throw new Error('JWKS_FETCH_FAILED');
@@ -140,7 +154,7 @@ function createRemoteJwksProvider({
     const contentType = typeof response.headers?.get === 'function'
       ? String(response.headers.get('content-type') || '').toLowerCase()
       : '';
-    if (contentType && !contentType.includes('application/json') && !contentType.includes('+json')) {
+    if (contentType && !/^application\/(?:json|[a-z0-9!#$&^_.+-]+\+json)(?:\s*;.*)?$/.test(contentType.trim())) {
       throw new Error('JWKS_CONTENT_TYPE_INVALID');
     }
 
@@ -168,17 +182,22 @@ function createRemoteJwksProvider({
     return Promise.race([fetchJwks(controller.signal), deadline]).finally(() => clearTimeout(timer));
   }
 
-  async function getJwks({ forceRefresh = false } = {}) {
-    const current = nowMs();
-    if (!Number.isFinite(current)) throw new Error('JWKS_CLOCK_INVALID');
-    if (cached && current < cachedAt) {
-      invalidate();
-      throw new Error('JWKS_CLOCK_REGRESSION');
+  function observeClock(){
+    const current=nowMs();
+    if(!Number.isFinite(current)){invalidate();throw new Error('JWKS_CLOCK_INVALID');}
+    if(lastObservedAt!==null&&current<lastObservedAt){
+      invalidate();lastObservedAt=current;throw new Error('JWKS_CLOCK_REGRESSION');
     }
+    lastObservedAt=current;return current;
+  }
+  async function getJwks({ forceRefresh = false } = {}) {
+    const current=observeClock();
     if (!forceRefresh && inFlight) return inFlight;
     if (!forceRefresh && cached && current - cachedAt < cacheTtlMs) return cached;
     // Never serve the previous keyset while rotation is pending or has failed.
-    if (forceRefresh) { cached = null; cachedAt = 0; }
+    // Once expired or explicitly refreshed, old keys cannot be resurrected
+    // after a failed fetch even if the wall clock subsequently moves back.
+    cached = null; cachedAt = 0;
 
     const requestEpoch = ++cacheEpoch;
     const request = fetchWithDeadline()
@@ -186,8 +205,7 @@ function createRemoteJwksProvider({
         if (cacheEpoch !== requestEpoch) {
           throw new Error('JWKS_FETCH_SUPERSEDED_OR_INVALIDATED');
         }
-        const completedAt = nowMs();
-        if (!Number.isFinite(completedAt) || completedAt < current) throw new Error('JWKS_CLOCK_INVALID');
+        const completedAt = observeClock();
         cached = jwks;
         cachedAt = completedAt;
         return jwks;

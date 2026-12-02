@@ -419,6 +419,48 @@ function verify(token, overrides = {}) {
     await assert.rejects(failedRotation.getJwks({ forceRefresh: true }), /rotation unavailable/);
     await assert.rejects(failedRotation.getJwks(), /rotation unavailable/);
   });
+  // Cache expiry must be irreversible even after a failed fetch and rollback.
+  let cacheClock=100,cacheFetches=0;
+  const expiredCache=createRemoteJwksProvider({issuer:ISSUER,jwksUri:'https://issuer.example/jwks',cacheTtlMs:10,nowMs:()=>cacheClock,
+    fetchImpl:async()=>{if(++cacheFetches>1)throw Error('synthetic unavailable');return deferredResponse();}});
+  await checkAsync(async()=>{
+    await expiredCache.getJwks();cacheClock=120;
+    await assert.rejects(expiredCache.getJwks(),/synthetic unavailable/);
+    cacheClock=105;
+    await assert.rejects(expiredCache.getJwks(),/JWKS_CLOCK_REGRESSION/);
+    await assert.rejects(expiredCache.getJwks(),/synthetic unavailable/);
+    assert.equal(cacheFetches,3);
+  });
+  // Separate provider caches cannot share or mutate nested metadata.
+  const withOps={keys:[{...trustedJwk,key_ops:['verify'],extension:{nested:['public']}}]};
+  let fetchOptions;
+  const immutable=createRemoteJwksProvider({issuer:ISSUER,jwksUri:'https://issuer.example/keys-A',
+    fetchImpl:async(_url,opts)=>{fetchOptions=opts;return new Response(JSON.stringify(withOps),{headers:{'content-type':'application/jwk-set+json'}});}});
+  const other=createRemoteJwksProvider({issuer:'https://other.example/',jwksUri:'https://other.example/keys-B',
+    fetchImpl:async()=>new Response(JSON.stringify(rotatedJwks),{headers:{'content-type':'application/json'}})});
+  await checkAsync(async()=>{
+    const a=await immutable.getJwks(),b=await other.getJwks();
+    assert.equal(fetchOptions.credentials,'omit');
+    assert.notEqual(a.keys[0].kid,b.keys[0].kid);
+    assert.throws(()=>a.keys[0].key_ops.push('sign'),TypeError);
+    assert.throws(()=>a.keys[0].extension.nested.push('mutated'),TypeError);
+    assert.deepEqual((await immutable.getJwks()).keys[0].key_ops,['verify']);
+    assert.equal((await other.getJwks()).keys[0].kid,'rotated-test-key');
+  });
+  check(()=>assert.throws(()=>createOidcBearerAuthenticator({issuer:ISSUER,audience:AUDIENCE,jwksProvider:other}),/JWKS_PROVIDER_ISSUER_MISMATCH/));
+  for(const mime of ['text/html; marker=application/json','text/plain+json','application/jsonp']){
+    const invalid=createRemoteJwksProvider({issuer:ISSUER,jwksUri:'https://issuer.example/jwks',
+      fetchImpl:async()=>new Response(JSON.stringify(jwks),{headers:{'content-type':mime}})});
+    await checkAsync(()=>assert.rejects(invalid.getJwks(),/JWKS_CONTENT_TYPE_INVALID/));
+  }
+  const algorithms=['RS256'];
+  const mutableProvider={getJwks:async()=>jwks};
+  const pinned=createOidcBearerAuthenticator({issuer:ISSUER,audience:AUDIENCE,jwksProvider:mutableProvider,allowedAlgorithms:algorithms,clockToleranceSeconds:0});
+  algorithms[0]='HS256';mutableProvider.getJwks=async()=>{throw Error('replaced');};
+  await checkAsync(async()=>{
+    const out=await pinned.authenticate({authorizationHeader:'Bearer '+validToken,requiredTenantId:TENANT,nowEpochSeconds:NOW});
+    assert.equal(out.authorizationReady,true);
+  });
   // Canonical compact JWTs have exactly one base64url representation.
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   const signedParts = validToken.split('.');
