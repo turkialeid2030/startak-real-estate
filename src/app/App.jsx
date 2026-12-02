@@ -1628,7 +1628,7 @@ function DealsPanel({
 // ============================================================
 // APP SHELL
 // ============================================================
-export default function App() {
+export default function App({onAdvancedOpened=()=>{}}={}) {
   const { t, dir, locale, setLocale } = useLocale();
   const {setLinkedCase}=usePersonalCaseSession();
   // Presentation state only. The valuation and saved-deal state remains canonical.
@@ -2178,7 +2178,7 @@ export default function App() {
         onMarketSubjectChange={(key,value)=>setOwnerMarketSubject(prior=>({...prior,[key]:value}))}
         onChangeInput={(key,value)=>(mode==='building'?setBuildingInputs:setLandInputs)(prior=>({...prior,[key]:value}))}
         results={results} validationError={activeValidationError}
-        onAdvanced={()=>setOwnerView('advanced')}
+        onAdvanced={()=>{onAdvancedOpened();setOwnerView('advanced');}}
         onLocaleSwitch={()=>setLocale(locale==='ar-SA'?'en':'ar-SA')}
         onExitCapTextCommit={rawText=>{
           try{

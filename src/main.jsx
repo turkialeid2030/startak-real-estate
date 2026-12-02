@@ -37,8 +37,11 @@ installGlobalHandlers(); // privacy-minimized live Sentry provider
 // ExecutableInvestmentCase. Decision Intelligence may render only from that
 // local canonical route. Institutional Investment Committee, action-review, outcome-feedback
 // and learning remain disabled until they receive an equivalent controlled path.
-ReactDOM.createRoot(document.getElementById('root')).render(
-  <React.StrictMode>
+function OwnerApplication(){
+  // Once opened, preserve mounted workspaces and unsaved drafts across view
+  // switches. A simple-only session does not fetch these ten lazy modules.
+  const [advancedOpened,setAdvancedOpened]=React.useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced');
+  return (
     <LocaleProvider defaultLocale="ar-SA">
       <AppraisalReviewSessionProvider>
       <PersonalCaseSessionProvider>
@@ -46,9 +49,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <ComplianceBoundaryNotice />
       <AssetSupportPanel />
       </div>
-      <App />
+      <App onAdvancedOpened={()=>setAdvancedOpened(true)} />
       <div className="owner-advanced-only">
       <ExitCapGuidanceEnhancer />
+      {advancedOpened&&<>
       <WorkspaceErrorBoundary surface="documents">
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">جارٍ تحميل مساحة المستندات…</p>}>
           <LocalDocumentEvidenceWorkspace />
@@ -99,10 +103,14 @@ ReactDOM.createRoot(document.getElementById('root')).render(
           <CanonicalCaseWorkspacePanel />
         </Suspense>
       </WorkspaceErrorBoundary>
+      </>}
       </div>
       <StrictArabicSurfaceGuard />
       </PersonalCaseSessionProvider>
       </AppraisalReviewSessionProvider>
     </LocaleProvider>
-  </React.StrictMode>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(
+  <React.StrictMode><OwnerApplication /></React.StrictMode>
 );
