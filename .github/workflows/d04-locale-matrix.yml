@@ -10,7 +10,12 @@ jobs:
   locale-matrix:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     env:
+      STARTAK_BROWSER: ${{ matrix.browser }}
       STARTAK_SOURCE_COMMIT: ${{ github.event.pull_request.head.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -22,13 +27,13 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run build
       - run: node tests/e2e/run_d04_locale_matrix_ci.mjs
       - name: Preserve locale matrix
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: d04-locale-${{ github.event.pull_request.head.sha }}
+          name: d04-locale-${{ matrix.browser }}-${{ github.event.pull_request.head.sha }}
           path: runtime-evidence/remaining-audit/d04-locale-matrix.json
           if-no-files-found: warn

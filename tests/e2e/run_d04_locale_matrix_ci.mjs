@@ -1,5 +1,5 @@
 import {preview} from 'vite';
-import {chromium,expect} from '@playwright/test';
+import {chromium,firefox,webkit,expect} from '@playwright/test';
 import fs from 'node:fs/promises';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{collectLocaleSurface}=require('./locale-surface-check');
@@ -8,9 +8,12 @@ const gold=require('../reference/RE-GOLD-baseline.json'),{ALL_SECTORS}=require('
 const namespace=require('../../src/storage/browser-local-storage-provider').NAMESPACE;
 const DIR='runtime-evidence/remaining-audit';let server,browser;
 const rows=[],errors=[];
+const engineName=process.env.STARTAK_BROWSER||'chromium';
+const engines={chromium,firefox,webkit};
+if(!Object.hasOwn(engines,engineName))throw Error('Unsupported browser: '+engineName);
 try{
  await fs.mkdir(DIR,{recursive:true});server=await preview({preview:{host:'127.0.0.1',port:4177,strictPort:true}});
- browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+ browser=await engines[engineName].launch({headless:true,...(engineName==='chromium'?{args:['--no-sandbox']}: {})});
  const context=await browser.newContext({locale:'ar-SA',viewport:{width:1366,height:960}}),page=await context.newPage();
  page.on('pageerror',e=>errors.push(e.message));
  const seeds=['building','land'].map((mode,i)=>({id:'SYNTH-D04-'+mode,name:'SYNTH-D04 / العقار '+mode,mode,inputs:gold[i?'RE-GOLD-001_land_development':'RE-GOLD-002_existing_building'].inputs,savedAt:'2026-10-30T00:00:00.000Z'}));
@@ -60,6 +63,8 @@ try{
    await expect(coverage).toContainText('Forecast coverage:',{timeout:30000});coverageChecks++;
    await expect(coverage).toContainText(/not independently verified/i);coverageChecks++;
   }
+  await page.setViewportSize({width:768,height:900});
+  await expect(coverage).toBeVisible();coverageChecks++;
   await page.setViewportSize({width:390,height:844});
   await expect(coverage).toBeVisible();coverageChecks++;
   await setLocale('ar-SA');
@@ -73,7 +78,7 @@ try{
    await expect(coverage).toContainText('8 of 8 financing years supplied.',{timeout:30000});coverageChecks++;
   }
   await leverage().click();await expect(coverage).toHaveCount(0);coverageChecks++;
-  console.log('FINANCING_NOI_DISCLOSURE_BROWSER=PASS mode='+seed.mode+' checks='+coverageChecks+' widths=390,1366 locales=ar-SA,en synthetic=true');
+  console.log('FINANCING_NOI_DISCLOSURE_BROWSER=PASS mode='+seed.mode+' checks='+coverageChecks+' browser='+engineName+' widths=390,768,1366 locales=ar-SA,en synthetic=true');
   for(const tab of ['dashboard','cashflow','sensitivity']){
    await setLocale('en');await page.getByRole('button',{name:en.tabs[tab],exact:true}).click();
    await scan(seed.mode+'-'+tab+'-en');await setLocale('ar-SA');await scan(seed.mode+'-'+tab+'-ar');
@@ -89,8 +94,8 @@ try{
   await setLocale('en');await scan('sector-'+assetClass+'-hold-en');await setLocale('ar-SA');await scan('sector-'+assetClass+'-hold-ar');
  }
  if(rows.length!==40)errors.push('REGISTERED_STATE_COUNT_MISMATCH');
- const report={schemaVersion:1,status:rows.every(x=>x.issues.length===0)&&errors.length===0?'PASS':'FAIL',coverageScope:'REGISTERED_RENDERED_UI_MATRIX_NOT_ALL_POSSIBLE_STATES',rows,errors,transactionAuthorized:false,professionalApproval:false};
+ const report={schemaVersion:1,browser:engineName,status:rows.every(x=>x.issues.length===0)&&errors.length===0?'PASS':'FAIL',coverageScope:'REGISTERED_RENDERED_UI_MATRIX_NOT_ALL_POSSIBLE_STATES',rows,errors,transactionAuthorized:false,professionalApproval:false};
  await fs.writeFile(DIR+'/d04-locale-matrix.json',JSON.stringify(report,null,2));
  console.log('D04_REGISTERED_LOCALE_MATRIX='+report.status+' states='+rows.length+' issues='+rows.reduce((n,x)=>n+x.issues.length,0));
  if(report.status!=='PASS')throw Error('Rendered locale matrix contains untranslated system content or runtime errors');
-}catch(error){await fs.writeFile(DIR+'/d04-locale-matrix.json',JSON.stringify({schemaVersion:1,status:'FAIL',coverageScope:'REGISTERED_RENDERED_UI_MATRIX_NOT_ALL_POSSIBLE_STATES',rows,errors:[...errors,String(error.message)],transactionAuthorized:false,professionalApproval:false},null,2));throw error;}finally{await browser?.close();if(server)await new Promise(resolve=>server.httpServer.close(resolve));}
+}catch(error){await fs.writeFile(DIR+'/d04-locale-matrix.json',JSON.stringify({schemaVersion:1,browser:engineName,status:'FAIL',coverageScope:'REGISTERED_RENDERED_UI_MATRIX_NOT_ALL_POSSIBLE_STATES',rows,errors:[...errors,String(error.message)],transactionAuthorized:false,professionalApproval:false},null,2));throw error;}finally{await browser?.close();if(server)await new Promise(resolve=>server.httpServer.close(resolve));}
