@@ -127,7 +127,9 @@ function classifyError(error) {
   }
   // Do not disclose peer record existence in an IDOR denial.
   if (['WORKSPACE_RECORD_ACCESS_DENIED','AUTHENTICATED_TENANT_SCOPE_MISMATCH'].includes(code)) return { statusCode: 404, code: 'WORKSPACE_NOT_FOUND' };
-  if (code === 'WORKSPACE_NOT_FOUND') return { statusCode: 404, code };
+  if (['WORKSPACE_NOT_FOUND', 'CANONICAL_WORKSPACE_NOT_FOUND'].includes(code)) {
+    return { statusCode: 404, code: 'WORKSPACE_NOT_FOUND' };
+  }
   if (code === 'REQUEST_BODY_TOO_LARGE') return { statusCode: 413, code };
   if (code === 'UNSUPPORTED_MEDIA_TYPE') return { statusCode: 415, code };
   if (code === 'METHOD_NOT_ALLOWED') return { statusCode: 405, code };
