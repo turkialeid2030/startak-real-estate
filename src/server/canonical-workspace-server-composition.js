@@ -7,6 +7,11 @@ const { createPostgresCanonicalWorkspaceProvider } = require('../storage/postgre
 const { createCanonicalWorkspacePersistence } = require('../runtime/canonical-workspace-persistence');
 const { createCanonicalWorkspaceRuntime } = require('../runtime/canonical-workspace-runtime');
 const { createAuthenticatedCanonicalWorkspaceService } = require('../runtime/authenticated-canonical-workspace-service');
+const { createAuthenticatedDecisionIntelligenceService } = require('../runtime/authenticated-decision-intelligence-service');
+const { createAuthenticatedReportingService } = require('../runtime/authenticated-reporting-service');
+const { createAuthenticatedInvestmentCommitteeService } = require('../runtime/authenticated-investment-committee-service');
+const { createAuthenticatedOperationsService } = require('../runtime/authenticated-operations-service');
+const { createHash } = require('node:crypto');
 
 const TENANT_ROUTING_MODE = Object.freeze({
   TOKEN_CLAIM: 'TOKEN_CLAIM',
@@ -87,7 +92,11 @@ function normalizeConfig(config = {}) {
     min: Number.MIN_VALUE,
   });
 
+  if (config.enableOperationsInspection !== undefined && typeof config.enableOperationsInspection !== 'boolean') {
+    throw new TypeError('config.enableOperationsInspection must be boolean');
+  }
   const normalized = {
+    enableOperationsInspection: config.enableOperationsInspection === true,
     issuer: requiredString(config.issuer, 'config.issuer'),
     audience: requiredString(config.audience, 'config.audience'),
     jwksUri: requiredString(config.jwksUri, 'config.jwksUri'),
@@ -168,8 +177,18 @@ function createCanonicalWorkspaceServerRuntime({
     runtime,
     requiredTenantId: normalizedConfig.requiredTenantId || undefined,
   });
+  // Compose the server-internal service graph with the same verified identity
+  // and canonical workspace boundary. Caller-supplied report artifacts and
+  // committee votes are not exposed as HTTP operations by this composition.
+  const shared = {authenticator, workspaceService: service, requiredTenantId: normalizedConfig.requiredTenantId || undefined};
+  const decisionIntelligenceService = createAuthenticatedDecisionIntelligenceService({workspaceService: service});
+  const reportingService = createAuthenticatedReportingService({...shared, standardsHashFn: value => createHash('sha256').update(String(value)).digest('hex')});
+  const investmentCommitteeService = createAuthenticatedInvestmentCommitteeService({...shared, decisionIntelligenceService});
+  const operationsService = createAuthenticatedOperationsService({...shared, persistenceCapabilities: storageProvider.capabilities});
+  const services = Object.freeze({decisionIntelligenceService, reportingService, investmentCommitteeService, operationsService});
   const server = createNodeHttpServer({
     service,
+    operationsService: normalizedConfig.enableOperationsInspection ? operationsService : null,
     allowedOrigins: normalizedConfig.allowedOrigins,
     maxBodyBytes: normalizedConfig.maxBodyBytes,
     ...(requestIdFactory == null ? {} : { requestIdFactory }),
@@ -212,6 +231,7 @@ function createCanonicalWorkspaceServerRuntime({
     status: COMPOSITION_STATUS.COMPOSED_NOT_PRODUCTION_QUALIFIED,
     server,
     service,
+    services,
     probeDependencies,
     components: Object.freeze({
       jwksProvider,
@@ -228,6 +248,7 @@ function createCanonicalWorkspaceServerRuntime({
       requiredTenantId: normalizedConfig.requiredTenantId,
       allowedOrigins: normalizedConfig.allowedOrigins,
       maxBodyBytes: normalizedConfig.maxBodyBytes,
+      enableOperationsInspection: normalizedConfig.enableOperationsInspection,
       postgres: normalizedConfig.postgres,
     }),
     authority: AUTHORITY,
