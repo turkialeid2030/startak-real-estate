@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import {verifyDeployedAssets} from './verify-deployed-assets.mjs';
 import {validatedProtectedPreviewUrl} from './verify-protected-preview.mjs';
 const require=createRequire(import.meta.url),root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const {parseConcurrency,runPreviewBrowserLanes}=require('./batch-browser-lanes');
+const {parseConcurrency,runPreviewBrowserLanes,runSelfHostedBrowserLanes}=require('./batch-browser-lanes');
 const {npmInvocation}=require('./portable-npm');
 const {jobInvocation}=require('./windows-job-runner');
 export const REQUIRED=Object.freeze(['release','reference','reference-clean','market-browser','appraisal-browser','identity-browser','dated-browser','sectors-browser','owner-browser','export-browser','cross-browser','ocr-browser','document-tables-browser','locale-browser']);
@@ -118,7 +118,7 @@ async function execute(){
  checks.push(await command('release',npm.command,npm.args,outDir));
  checks.push(await command('reference','python3',['tests/reference/build_d05_monthly_reference.py'],outDir));
  checks.push(await command('reference-clean','git',['diff','--exit-code','--','tests/reference/D05-monthly-reference.json'],outDir));
- for(const [id,file] of [['market-browser','run_location_market_study_ci.mjs'],['appraisal-browser','run_appraisal_assurance_ci.mjs'],['identity-browser','run_audit_d06_d07_ci.mjs'],['dated-browser','run_d05_dated_research_ci.mjs']])checks.push(await command(id,'node',['tests/e2e/'+file],outDir));
+ checks.push(...await runSelfHostedBrowserLanes((id,file)=>command(id,'node',['tests/e2e/'+file],outDir),browserConcurrency));
  const {preview}=await import('vite');let server;
  try{
   server=await preview({preview:{host:'127.0.0.1',port:4173,strictPort:true}});

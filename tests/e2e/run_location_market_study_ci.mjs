@@ -23,7 +23,7 @@ const rentsCsv=[
 'مجمع سكني,موثق,2026-10-01,14000000,20000,الرياض,الملقا,R03',
 ].join('\n');
 try{
- server=await preview({preview:{host:'127.0.0.1',port:4173,strictPort:false}});
+ server=await preview({preview:{host:'127.0.0.1',port:4174,strictPort:true}});
  const addr=server.httpServer.address();const url='http://127.0.0.1:'+addr.port+'/';
  browser=await chromium.launch({headless:true,executablePath:findChromiumExecutable(),
  args:['--no-sandbox','--disable-gpu']});

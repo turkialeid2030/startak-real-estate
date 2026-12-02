@@ -9,7 +9,7 @@ function assert(condition,label){if(!condition)throw Error(label);}
 const checks=[];
 const pass=label=>{checks.push(label);console.log('PASS '+label);};
 try {
- server=await preview({preview:{host:'127.0.0.1',port:4173,strictPort:false}});
+ server=await preview({preview:{host:'127.0.0.1',port:4175,strictPort:true}});
  const url='http://127.0.0.1:'+server.httpServer.address().port+'/';
  browser=await chromium.launch({headless:true,executablePath:findChromiumExecutable(),args:['--no-sandbox','--disable-gpu']});
  const page=await browser.newPage({locale:'ar-SA',viewport:{width:1280,height:900}});

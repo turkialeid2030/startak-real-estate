@@ -8,7 +8,7 @@ const {findChromiumExecutable}=require('../config/paths');
 let server,browser;
 const ok=(v,msg)=>{if(!v)throw Error(msg);};
 try {
- server=await preview({preview:{host:'127.0.0.1',port:4173,strictPort:false}});
+ server=await preview({preview:{host:'127.0.0.1',port:4178,strictPort:true}});
  const url='http://127.0.0.1:'+server.httpServer.address().port+'/?ownerView=advanced';
  browser=await chromium.launch({headless:true,executablePath:findChromiumExecutable(),
   args:['--no-sandbox','--disable-gpu']});

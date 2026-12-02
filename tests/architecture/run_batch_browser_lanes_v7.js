@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {parseConcurrency,runPreviewBrowserLanes}=require('../../tools/batch-browser-lanes');
+const {parseConcurrency,runPreviewBrowserLanes,runSelfHostedBrowserLanes}=require('../../tools/batch-browser-lanes');
 const IDS=['cross-browser','ocr-browser','document-tables-browser'];
 (async()=>{
  let checks=0;
@@ -28,5 +28,19 @@ const IDS=['cross-browser','ocr-browser','document-tables-browser'];
  const invalid=await runPreviewBrowserLanes(async id=>({id:'wrong-'+id,status:'PASS'}),2);
  eq(invalid.map(r=>r.status),['FAIL','FAIL','FAIL']);
  await assert.rejects(()=>runPreviewBrowserLanes(()=>{},3),/LANES_INVALID/);checks++;
+ const selfIds=['market-browser','appraisal-browser','identity-browser','dated-browser'];
+ for(const concurrency of [1,2]){
+  let active=0,peak=0;const seen=[];
+  const rows=await runSelfHostedBrowserLanes(async(id,file)=>{
+   active++;peak=Math.max(peak,active);seen.push(id);assert.ok(file.endsWith('.mjs'));checks++;
+   await new Promise(resolve=>setImmediate(resolve));active--;
+   if(id==='appraisal-browser')throw Error('synthetic failure');
+   if(id==='identity-browser')return {id:'wrong',status:'PASS'};
+   return {id,status:'PASS'};
+  },concurrency);
+  eq(rows.map(r=>r.id),selfIds);eq(rows.map(r=>r.status),['PASS','FAIL','FAIL','PASS']);
+  eq(seen,selfIds);eq(peak,concurrency);eq(active,0);
+ }
+ await assert.rejects(()=>runSelfHostedBrowserLanes(()=>{},3),/SELF_HOSTED_LANES_INVALID/);checks++;
  console.log('V7_BATCH_BROWSER_LANES=PASS checks='+checks);
 })().catch(e=>{console.error(e);process.exitCode=1;});

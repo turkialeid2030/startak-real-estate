@@ -14,7 +14,7 @@ const STUDY='AUDIT-D06-IDENTITY-SYNTHETIC';
 let server,browser;
 const assert=(condition,message)=>{if(!condition)throw Error(message);};
 try{
- server=await preview({preview:{host:'127.0.0.1',port:4173,strictPort:false}});
+ server=await preview({preview:{host:'127.0.0.1',port:4176,strictPort:true}});
  const url='http://127.0.0.1:'+server.httpServer.address().port+'/?ownerView=advanced';
  browser=await chromium.launch({headless:true,executablePath:findChromiumExecutable(),args:['--no-sandbox']});
  const page=await browser.newPage({locale:'ar-SA',timezoneId:'UTC',viewport:{width:1280,height:900},acceptDownloads:true});
