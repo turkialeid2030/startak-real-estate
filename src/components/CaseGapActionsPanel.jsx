@@ -1,4 +1,4 @@
-import React,{useEffect,useRef,useState} from 'react';
+import React,{useEffect,useLayoutEffect,useRef,useState} from 'react';
 import DiagnosticText from './DiagnosticText.jsx';
 const {describeDiagnostic}=require('../i18n/diagnostic-presentation');
 const {useLocale}=require('../i18n/LocaleContext');
@@ -7,17 +7,24 @@ const {journalKey}=require('../storage/local-review-journal');
 const {ACTION_STATUS}=require('../decision-actions');
 const {gapRequirements,workspaceFingerprint,createLocalCaseAction,advanceLocalCaseAction,exportLocalCaseActions,restoreLocalCaseActions,localCaseActionRegister}=require('../decision-actions/local-case-actions');
 const input='mt-1 w-full rounded border border-slate-600 bg-slate-950 p-2';
-export default function CaseGapActionsPanel({workspace,onRegisterChange}){
+export default function CaseGapActionsPanel(props){
+ const {workspace}=props;
+ const key=journalKey({caseId:workspace.caseId,projectId:workspace.projectId,kind:'ACTIONS'})+':'+workspaceFingerprint(workspace);
+ return <ScopedCaseGapActions key={key} {...props}/>;
+}
+function ScopedCaseGapActions({workspace,onRegisterChange}){
  const {locale}=useLocale(),ar=locale==='ar-SA';const [entries,setEntries]=useState([]),[error,setError]=useState(null),[busy,setBusy]=useState(false);
  const [form,setForm]=useState({section:gapRequirements(workspace)[0]?.section||'',ownerId:'',dueDate:'',actorId:'',evidenceRef:'',reviewNote:''});const fileRef=useRef();
  const key=journalKey({caseId:workspace.caseId,projectId:workspace.projectId,kind:'ACTIONS'})+':'+workspaceFingerprint(workspace);
- const publish=next=>{setEntries(next);onRegisterChange(localCaseActionRegister(workspace,next));};
- useEffect(()=>{let active=true;(async()=>{try{const raw=await createStorageProvider().get(key);if(raw&&active)publish(restoreLocalCaseActions(workspace,raw));}catch(e){if(active)setError(e.code||'LOCAL_RECORD_INVALID');}})();return()=>{active=false;};},[key]);
- async function persist(next){setBusy(true);try{const journal=exportLocalCaseActions(workspace,next);await createStorageProvider().set(key,JSON.stringify(journal));publish(next);setError(null);}catch(e){setError(e.code||'LOCAL_RECORD_INVALID');}finally{setBusy(false);}}
+ const active=useRef(true),pending=useRef(false),writeStarted=useRef(false);
+ useLayoutEffect(()=>{active.current=true;return()=>{active.current=false;};},[]);
+ const publish=next=>{if(active.current){setEntries(next);onRegisterChange(localCaseActionRegister(workspace,next));}};
+ useEffect(()=>{let active=true;(async()=>{try{const raw=await createStorageProvider().get(key);if(raw&&active&&!writeStarted.current)publish(restoreLocalCaseActions(workspace,raw));}catch(e){if(active)setError(e.code||'LOCAL_RECORD_INVALID');}})();return()=>{active=false;};},[key]);
+ async function persist(next){if(pending.current||!active.current)return;pending.current=true;writeStarted.current=true;setBusy(true);try{const journal=exportLocalCaseActions(workspace,next);await createStorageProvider().set(key,JSON.stringify(journal));if(active.current){publish(next);setError(null);}}catch(e){if(active.current)setError(e.code||'LOCAL_RECORD_INVALID');}finally{pending.current=false;if(active.current)setBusy(false);}}
  function create(){try{const entry=createLocalCaseAction({workspace,...form,occurredAt:new Date().toISOString()});if(entries.some(e=>e.action.actionId===entry.action.actionId))throw Object.assign(new Error('LOCAL_RECORD_INVALID'),{code:'LOCAL_RECORD_INVALID'});void persist([...entries,entry]);}catch(e){setError(e.code||'LOCAL_RECORD_INVALID');}}
  function advance(entry,toStatus){try{const next=advanceLocalCaseAction({entry,toStatus,...form,occurredAt:new Date().toISOString()});void persist(entries.map(e=>e.action.actionId===next.action.actionId?next:e));}catch(e){setError(e.code||'LOCAL_RECORD_INVALID');}}
  function download(){const journal=exportLocalCaseActions(workspace,entries),url=URL.createObjectURL(new Blob([JSON.stringify(journal,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='startak-case-actions.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- async function restore(file){try{if(!file||file.size>2000000)throw Object.assign(new Error('LOCAL_RECORD_INVALID'),{code:'LOCAL_RECORD_INVALID'});await persist(restoreLocalCaseActions(workspace,await file.text()));}catch(e){setError(e.code||'LOCAL_RECORD_INVALID');}finally{fileRef.current.value='';}}
+ async function restore(file){try{if(!file||file.size>2000000)throw Object.assign(new Error('LOCAL_RECORD_INVALID'),{code:'LOCAL_RECORD_INVALID'});const text=await file.text();if(active.current)await persist(restoreLocalCaseActions(workspace,text));}catch(e){if(active.current)setError(e.code||'LOCAL_RECORD_INVALID');}finally{if(active.current&&fileRef.current)fileRef.current.value='';}}
  return <section data-testid="case-gap-actions" className="mt-4 rounded-xl border border-slate-600 bg-[#101a2d] p-4 text-xs text-slate-200">
   <h2 className="font-semibold">{ar?'إجراءات إغلاق فجوات الحالة':'Case gap actions'}</h2>
   <p className="my-2 leading-6">{ar?'حدد المسؤول والموعد صراحة. الإغلاق المحلي يسجل مراجعة بشرية بمرجع دليل ومراجع مختلف عن المسؤول. إجراءات المختص المرخص تبقى معلقة حتى التحقق المؤسسي. إغلاق الإجراء لا يغلق بوابات الحالة أو يمنح قرارًا مهنيًا.':'Explicitly assign an owner and deadline. Local closure records a referenced human review by someone other than the owner. Licensed review stays held for institutional verification. Action closure does not approve case gates or professional release.'}</p>
