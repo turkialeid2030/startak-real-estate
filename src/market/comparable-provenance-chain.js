@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {isPlainJson,assertPlainJson}=require('../validation/plain-json-boundary');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {
@@ -24,7 +24,7 @@ function filled(s) { return typeof s === 'string' && s.trim().length > 0; }
 function sha(v) {
   const stable = x => Array.isArray(x) ? x.map(stable) :
     x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, stable(x[k])])) : x;
-  return crypto.createHash('sha256').update(JSON.stringify(stable(v))).digest('hex');
+  return sha256Hex(JSON.stringify(stable(v)));
 }
 function validDate(v) {
   return Number.isFinite(strictCalendarDateMs(v));

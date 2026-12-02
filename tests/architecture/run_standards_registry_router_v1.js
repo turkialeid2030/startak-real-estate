@@ -232,4 +232,21 @@ check(() => assert.strictEqual(verifyStandardsSnapshot(mutated, sha256).valid, f
 check(() => assert.ok(Object.isFrozen(snapshotA)));
 check(() => assert.ok(Object.isFrozen(activeRoute)));
 
+const hashModules=['assumptions/assumption-registry.js','standards/standards-registry.js','cost/cost-approach-inputs.js','engines/valuation/cost-approach.js','market/comparable-provenance-chain.js','document-intelligence/professional-evidence-chain.js'];
+const fs=require('node:fs'),path=require('node:path');
+const sharedHash=require('../../src/crypto/sha256').sha256Hex;
+const registryHash=require('../../src/standards/standards-registry').sha256;
+let compatibilityChecks=0;
+for(const module of hashModules){
+ const source=fs.readFileSync(path.join(__dirname,'../../src',module),'utf8');
+ check(()=>assert.ok(!/require\(['"](?:node:)?crypto['"]\)/.test(source),module+' must not use externalized Node crypto'));compatibilityChecks++;
+ check(()=>assert.ok(source.includes('sha256Hex'),module+' must use existing browser-compatible hash'));compatibilityChecks++;
+}
+const texts=['','abc','\u0627\u0644\u0631\u064a\u0627\u0636','\ud83d\ude80','\ud800','\udc00','a\u0000b',...Array.from({length:10},(_,i)=>'a'.repeat([1,55,56,57,63,64,65,127,128,129][i]))];
+for(const value of texts){
+ const expected=crypto.createHash('sha256').update(value,'utf8').digest('hex');
+ check(()=>assert.equal(sharedHash(value),expected));compatibilityChecks++;
+ check(()=>assert.equal(registryHash(value),expected));compatibilityChecks++;
+}
+console.log('BROWSER_GOVERNANCE_HASH_COMPATIBILITY=PASS checks='+compatibilityChecks);
 console.log(`STANDARDS_REGISTRY_ROUTER_ARCHITECTURE: PASS (${checks} checks)`);
