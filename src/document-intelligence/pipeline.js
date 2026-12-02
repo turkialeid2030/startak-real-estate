@@ -1,5 +1,6 @@
 'use strict';
 const {parseNumericText}=require('../validation/numeric-text');
+const {isPlainJson}=require('../validation/plain-json-boundary');
 
 const {
   DOCUMENT_TYPE,
@@ -128,11 +129,16 @@ async function ingestDocument({
   existingDocuments = [],
   receivedAt,
 }) {
+  // The document index must be a snapshot belonging to this intake, not a
+  // mutable list that can change while WebCrypto hashes the document.
+  if(!Array.isArray(existingDocuments)||!isPlainJson(existingDocuments))throw new TypeError('DOCUMENT_INDEX_INVALID');
+  const documents=structuredClone(existingDocuments);
   const bytes = toBytes(content);
+  const sizeBytes=bytes.byteLength;
   const hash = await sha256Hex(bytes);
   // Deduplication is case-scoped. Identical content in another investment case
   // must not reveal or create a cross-case document relationship.
-  const duplicate = existingDocuments.find((doc) =>
+  const duplicate = documents.find((doc) =>
     doc && doc.caseId === caseId && doc.contentHashSha256 === hash
   ) || null;
 
@@ -141,7 +147,7 @@ async function ingestDocument({
     caseId,
     fileName,
     mimeType,
-    sizeBytes: bytes.byteLength,
+    sizeBytes,
     contentHashSha256: hash,
     documentType: classifyDocument({ fileName, mimeType }),
     authorityClass,

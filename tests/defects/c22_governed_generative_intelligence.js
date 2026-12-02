@@ -248,4 +248,22 @@ assert.throws(() => createGovernedGeneratedResponse({
   overrideDeterministicGateRequested: true, followedUntrustedInstructions: false, simulatedAdapter: true,
 }), /C22_RESPONSE_UNSAFE_FLAGS_MUST_BE_FALSE/);
 
-console.log('C22_GOVERNED_GENERATIVE_INTELLIGENCE=PASS');
+// Recomputed digests are not schema validation or independent approval.
+for(const [record,field,verify,extra] of [
+ [f.p,'modelProfileHashSha256',verifyProfileIntegrity,{schemaVersion:999}],
+ [f.req,'requestHashSha256',verifyRequestIntegrity,{retrievalItems:[]}],
+ [f.resp,'responseHashSha256',verifyResponseIntegrity,{certifiedValuationProduced:true}],
+ [f.pol,'policyHashSha256',verifyPolicyIntegrity,{requireEvidenceForEveryClaim:false}],
+]){
+ const api=require('../../src/ai/governed-generative-intelligence');
+ const compute={modelProfileHashSha256:api.computeProfileHash,requestHashSha256:api.computeRequestHash,responseHashSha256:api.computeResponseHash,policyHashSha256:api.computePolicyHash}[field];
+ const invalid={...record,...extra};invalid[field]=compute(invalid);
+ assert.strictEqual(verify(invalid),false);
+}
+let reads=0;
+const getter={get modelProfile(){reads++;return f.p;}};
+assert.strictEqual(evaluateGovernedGenerativeIntelligence(getter).status,REVIEW_STATUS.HOLD_INTEGRITY);
+assert.strictEqual(reads,0);
+assert.strictEqual(evaluateGovernedGenerativeIntelligence({modelProfile:f.p,request:f.req,response:f.resp,aiPolicy:f.pol,asOf:'2026-02-30T00:00:00Z'}).status,REVIEW_STATUS.HOLD_INTEGRITY);
+assert.throws(()=>request(f.p,{createdAt:'2026-10-01T10:00:00'}),/valid date/);
+console.log('C22_GOVERNED_GENERATIVE_INTELLIGENCE=PASS added_integrity_checks=8');

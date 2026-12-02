@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const CAPABILITY = 'C22_GOVERNED_GENERATIVE_INTELLIGENCE_ORCHESTRATION_V1';
 const POLICY_VERSION = 'C22_GOVERNED_GENERATIVE_INTELLIGENCE_POLICY_V1';
@@ -49,7 +51,7 @@ const nonEmpty = (v) => typeof v === 'string' && v.trim().length > 0;
 const clean = (v) => nonEmpty(v) ? v.trim() : '';
 
 function iso(value, field) {
-  if (!nonEmpty(value) || !Number.isFinite(Date.parse(value))) throw new TypeError(`${field} must be a valid date/time`);
+  if (!nonEmpty(value) || !Number.isFinite(strictCalendarDateMs(value))) throw new TypeError(`${field} must be a valid date/time`);
   return new Date(value).toISOString();
 }
 function stable(value) {
@@ -87,10 +89,23 @@ function statusFor(blockers) {
   return REVIEW_STATUS.HOLD_EVIDENCE;
 }
 
-function computeProfileHash(r) { return r && typeof r === 'object' && !Array.isArray(r) ? sha256(without(r, ['modelProfileHashSha256'])) : null; }
-function verifyProfileIntegrity(r) { return !!r && HASH_RE.test(clean(r.modelProfileHashSha256)) && computeProfileHash(r) === clean(r.modelProfileHashSha256).toLowerCase(); }
+function requireDataRecord(value){
+ if(!value||typeof value!=='object'||Array.isArray(value)||!isPlainJson(value))throw new TypeError('C22_INTEGRITY_DATA_RECORD');
+}
+function replayIntegrity(record,field,compute,constructor){
+ try{
+  requireDataRecord(record);
+  return HASH_RE.test(clean(record[field]))&&compute(record)===record[field]&&constructor(record)[field]===record[field];
+ }catch{return false;}
+}
+function computeProfileHash(r) { return r && typeof r === 'object' && !Array.isArray(r) && isPlainJson(r) ? sha256(without(r, ['modelProfileHashSha256'])) : null; }
+function verifyProfileIntegrity(r) { return replayIntegrity(r,'modelProfileHashSha256',computeProfileHash,createGovernedModelProfile); }
 
 function createGovernedModelProfile(x = {}) {
+  // Preserve the existing field-specific numeric rejection without reading accessors.
+  const tokenLimit=x&&typeof x==='object'?Object.getOwnPropertyDescriptor(x,'maxOutputTokens'):null;
+  if(tokenLimit&&Object.hasOwn(tokenLimit,'value')&&(!Number.isSafeInteger(tokenLimit.value)||tokenLimit.value<=0))throw new TypeError('C22_PROFILE_MAX_OUTPUT_TOKENS_INVALID');
+  requireDataRecord(x);
   ['profileId','providerId','modelId','modelVersionRef','dataResidencyRef','retentionPolicyRef','modelCardRef','reviewedByRef','reviewEvidenceRef'].forEach((f) => {
     if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`);
   });
@@ -165,10 +180,11 @@ function normalizeRetrievalItems(items) {
   }).sort((a, b) => a.evidenceId.localeCompare(b.evidenceId));
 }
 
-function computeRequestHash(r) { return r && typeof r === 'object' && !Array.isArray(r) ? sha256(without(r, ['requestHashSha256'])) : null; }
-function verifyRequestIntegrity(r) { return !!r && HASH_RE.test(clean(r.requestHashSha256)) && computeRequestHash(r) === clean(r.requestHashSha256).toLowerCase(); }
+function computeRequestHash(r) { return r && typeof r === 'object' && !Array.isArray(r) && isPlainJson(r) ? sha256(without(r, ['requestHashSha256'])) : null; }
+function verifyRequestIntegrity(r) { return replayIntegrity(r,'requestHashSha256',computeRequestHash,createGovernedAiRequest); }
 
 function createGovernedAiRequest(x = {}) {
+  requireDataRecord(x);
   ['requestId','caseId','propertyRef','promptTemplateId','promptTemplateVersion','requesterRoleRef','authorizationRef'].forEach((f) => {
     if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`);
   });
@@ -233,10 +249,11 @@ function normalizeClaims(claims) {
   });
 }
 
-function computeResponseHash(r) { return r && typeof r === 'object' && !Array.isArray(r) ? sha256(without(r, ['responseHashSha256'])) : null; }
-function verifyResponseIntegrity(r) { return !!r && HASH_RE.test(clean(r.responseHashSha256)) && computeResponseHash(r) === clean(r.responseHashSha256).toLowerCase(); }
+function computeResponseHash(r) { return r && typeof r === 'object' && !Array.isArray(r) && isPlainJson(r) ? sha256(without(r, ['responseHashSha256'])) : null; }
+function verifyResponseIntegrity(r) { return replayIntegrity(r,'responseHashSha256',computeResponseHash,createGovernedGeneratedResponse); }
 
 function createGovernedGeneratedResponse(x = {}) {
+  requireDataRecord(x);
   ['responseId','requestHashSha256','modelProfileHashSha256','draftText','echoDeterministicDecisionState'].forEach((f) => {
     if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`);
   });
@@ -275,10 +292,11 @@ function createGovernedGeneratedResponse(x = {}) {
   return freeze({ ...core, responseHashSha256: sha256(core) });
 }
 
-function computePolicyHash(r) { return r && typeof r === 'object' && !Array.isArray(r) ? sha256(without(r, ['policyHashSha256'])) : null; }
-function verifyPolicyIntegrity(r) { return !!r && HASH_RE.test(clean(r.policyHashSha256)) && computePolicyHash(r) === clean(r.policyHashSha256).toLowerCase(); }
+function computePolicyHash(r) { return r && typeof r === 'object' && !Array.isArray(r) && isPlainJson(r) ? sha256(without(r, ['policyHashSha256'])) : null; }
+function verifyPolicyIntegrity(r) { return replayIntegrity(r,'policyHashSha256',computePolicyHash,createGovernedAiPolicy); }
 
 function createGovernedAiPolicy(x = {}) {
+  requireDataRecord(x);
   ['policyId','caseId','propertyRef','reviewedByRef','reviewEvidenceRef'].forEach((f) => {
     if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`);
   });
@@ -330,6 +348,13 @@ function authorityInjection(record) {
 }
 
 function evaluateGovernedGenerativeIntelligence(input = {}) {
+  // Malformed packets fail closed without invoking caller accessors.
+  if(!input||typeof input!=='object'||Array.isArray(input)||!isPlainJson(input)||!Number.isFinite(strictCalendarDateMs(input.asOf))){
+    return freeze({capability:CAPABILITY,policyVersion:POLICY_VERSION,status:REVIEW_STATUS.HOLD_INTEGRITY,humanAiDraftReviewReady:false,
+      asOf:null,blockers:['C22_INTEGRITY_INPUT_PACKET'],riskFlags:[],draft:null,claims:null,missingEvidenceRefs:null,uncertaintyMarkers:null,
+      liveModelCalled:false,liveProviderActivationAuthorized:false,publicAiAuthorized:false,transactionAuthorized:false,approvalAuthorized:false,
+      autonomousActionExecuted:false,deterministicGateOverrideAllowed:false,commercialGoLive:'HOLD',canonicalBaselineActivationAuthorized:false});
+  }
   const profile = input.modelProfile;
   const request = input.request;
   const response = input.response;

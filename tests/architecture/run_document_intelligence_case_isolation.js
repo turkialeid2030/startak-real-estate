@@ -98,6 +98,15 @@ async function main() {
   assert.strictEqual(caseAReconciliation.caseId, 'CASE-A', 'Reconciliation must retain case identity');
   checks++;
 
+  const index=[{...caseADoc,caseId:'CASE-B'}];
+  const pending=ingestDocument({documentId:'RACE-A',caseId:'CASE-A',fileName:'fixture.pdf',content:'shared-byte-content',existingDocuments:index,receivedAt:'2026-08-31T06:32:00Z'});
+  index[0].caseId='CASE-A';
+  const raced=await pending;
+  assert.strictEqual(raced.duplicateOfDocumentId,null);checks++;
+  let reads=0;
+  const unsafe=[{get caseId(){reads++;return 'CASE-A';}}];
+  await assert.rejects(ingestDocument({documentId:'INVALID',caseId:'CASE-A',fileName:'fixture.pdf',content:'shared-byte-content',existingDocuments:unsafe,receivedAt:'2026-08-31T06:32:00Z'}),/DOCUMENT_INDEX_INVALID/);checks++;
+  assert.strictEqual(reads,0);checks++;
   console.log(`DOCUMENT_INTELLIGENCE_CASE_ISOLATION_CHECKS=${checks}`);
   console.log('DOCUMENT_INTELLIGENCE_CASE_ISOLATION_RESULT=PASS');
 }
