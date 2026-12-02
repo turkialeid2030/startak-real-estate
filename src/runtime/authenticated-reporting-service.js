@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotAuthenticatedRequest}=require('./authenticated-request-snapshot');
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const {checkCanonicalAppraisalReportEvidence}=require('./canonical-appraisal-report-gate');
@@ -160,7 +161,8 @@ function createAuthenticatedReportingService({
     return checkCanonicalAppraisalReportEvidence({sourceContext,propertyRef,record,resolverConfigured:true});
   }
 
-  async function prepareReport({
+  async function prepareReport(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -172,7 +174,7 @@ function createAuthenticatedReportingService({
     identityContext,
     propertyRef,
     preparer,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerAuthorityOverride({ caseId, projectId, tenantId, actorId, identityContext, propertyRef, preparer });
     const auth = await authenticate(authorizationHeader, nowEpochSeconds);
     requireAuthorizedAction({
@@ -244,7 +246,8 @@ function createAuthenticatedReportingService({
     });
   }
 
-  async function revalidateReport({
+  async function revalidateReport(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -254,7 +257,7 @@ function createAuthenticatedReportingService({
     tenantId,
     actorId,
     identityContext,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerAuthorityOverride({ caseId, projectId, tenantId, actorId, identityContext });
     const auth = await authenticate(authorizationHeader, nowEpochSeconds);
     requireAuthorizedAction({

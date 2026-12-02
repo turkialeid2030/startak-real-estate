@@ -362,6 +362,19 @@ async function main() {
   await check(async()=>assert.strictEqual(unavailableReport.status,'REPORT_BLOCKED'));
   await check(async()=>assert.ok(unavailableReport.appraisalGate.reasons.includes('CANONICAL_APPRAISAL_RESOLVER_FAILED')));
   
+  const detachedInput=structuredClone(reportInput());
+  const pending=guarded.prepareReport({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,reportInput:detachedInput});
+  detachedInput.assignment.valuedPropertyInterestId='OTHER-PROPERTY';
+  const detachedReport=await pending;
+  await check(async()=>assert.strictEqual(detachedReport.report.propertyRef,'PROPERTY-INTEREST-001'));
+  let reads=0;
+  const maliciousInput=reportInput();Object.defineProperty(maliciousInput,'assignment',{enumerable:true,get(){reads++;return reportInput().assignment;}});
+  await check(async()=>assert.rejects(guarded.prepareReport({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,reportInput:maliciousInput}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.strictEqual(reads,0));
+  const detachedPrepared=structuredClone(ready);
+  const pendingRevalidation=guarded.revalidateReport({authorizationHeader:'Bearer ic-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,preparedReport:detachedPrepared});
+  detachedPrepared.report.propertyRef='OTHER-PROPERTY';
+  await check(async()=>assert.strictEqual((await pendingRevalidation).report.propertyRef,'PROPERTY-INTEREST-001'));
   const tampered = {
     ...prepared,
     report: { ...prepared.report, reportVersion: 'forged-version' },

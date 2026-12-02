@@ -232,6 +232,13 @@ async function main() {
   await check(async () => assert.strictEqual(prepared.authority.aiVotePermitted, false));
   await check(async () => assert.strictEqual(prepared.authority.transactionAuthorized, false));
 
+  const detached=analyticalArtifacts();
+  const pending=icService.prepareCommitteeCase({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-IC-001',nowEpochSeconds:NOW,...detached,actionRegister,controlGate:controlGate(),committeePolicy,preparedAt:'2026-09-09T15:01:00Z'});
+  detached.studyOrchestration.caseId='OTHER-CASE';
+  await check(async()=>assert.strictEqual((await pending).status,'READY_FOR_HUMAN_COMMITTEE'));
+  let reads=0;
+  await check(async()=>assert.rejects(icService.prepareCommitteeCase({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-IC-001',nowEpochSeconds:NOW,...analyticalArtifacts(),get controlGate(){reads++;return controlGate();},actionRegister,committeePolicy,preparedAt:'2026-09-09T15:01:00Z'}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.strictEqual(reads,0));
   const held = await icService.prepareCommitteeCase({
     authorizationHeader: 'Bearer analyst-token',
     workspaceId: 'WS-IC-001',
@@ -303,6 +310,10 @@ async function main() {
     recordedAt: '2026-09-09T15:11:00Z',
   });
 
+  const mutableVotes=structuredClone(votes);
+  const pendingDecision=icService.recordHumanDecision({authorizationHeader:'Bearer ic-token',workspaceId:'WS-IC-001',nowEpochSeconds:NOW,preparedPackage:prepared,committeePolicy,attendance,votes:mutableVotes,decision:IC_DECISION.APPROVE,rationale:'Human committee approval after review.',decidedAt:'2026-09-09T15:10:00Z',dossierRef:'DOSSIER-IC-001',recordedAt:'2026-09-09T15:11:00Z'});
+  mutableVotes.length=0;
+  await check(async()=>assert.strictEqual((await pendingDecision).status,'HUMAN_DECISION_RECORDED'));
   await check(async () => assert.strictEqual(recorded.status, 'HUMAN_DECISION_RECORDED'));
   await check(async () => assert.strictEqual(recorded.recordedBy, 'member-1'));
   await check(async () => assert.strictEqual(recorded.committeeDecision.humanDecision, true));
