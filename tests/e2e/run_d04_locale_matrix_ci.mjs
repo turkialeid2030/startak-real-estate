@@ -8,11 +8,27 @@ const gold=require('../reference/RE-GOLD-baseline.json'),{ALL_SECTORS}=require('
 const namespace=require('../../src/storage/browser-local-storage-provider').NAMESPACE;
 const DIR='runtime-evidence/remaining-audit';let server,browser;
 const rows=[],errors=[];
+let chartFault=false,chartFaultHits=0,chartHealthyHits=0;
+const chartAssets=(await fs.readdir('dist/assets')).filter(n=>/^FinancialCharts-.*\.js$/.test(n));
+if(chartAssets.length!==1)throw Error('Expected one built shared chart asset');
+const chartPath='/assets/'+chartAssets[0];
+const isChartUrl=url=>new URL(url,'http://127.0.0.1:4177').pathname===chartPath;
+// Real HTTP fault injection, isolated to the local preview server and exact built asset.
+// Do not use browser route.fulfill for MIME faults: WebKit returned synthetic HTML after unroute.
+const mimeFaultPlugin={name:'d04-local-chart-mime-fault',configurePreviewServer(s){
+ s.middlewares.use((req,res,next)=>{
+  if(!isChartUrl(req.url||'/'))return next();
+  if(!chartFault){chartHealthyHits++;return next();}
+  chartFaultHits++;
+  res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, max-age=0'});
+  res.end('<!doctype html><title>Synthetic unavailable chart</title>');
+ });
+}};
 const engineName=process.env.STARTAK_BROWSER||'chromium';
 const engines={chromium,firefox,webkit};
 if(!Object.hasOwn(engines,engineName))throw Error('Unsupported browser: '+engineName);
 try{
- await fs.mkdir(DIR,{recursive:true});server=await preview({preview:{host:'127.0.0.1',port:4177,strictPort:true}});
+ await fs.mkdir(DIR,{recursive:true});server=await preview({plugins:[mimeFaultPlugin],preview:{host:'127.0.0.1',port:4177,strictPort:true}});
  browser=await engines[engineName].launch({headless:true,...(engineName==='chromium'?{args:['--no-sandbox']}: {})});
  const context=await browser.newContext({locale:'ar-SA',viewport:{width:1366,height:960}}),page=await context.newPage();
  page.on('pageerror',e=>errors.push(e.message));
@@ -94,13 +110,14 @@ try{
   await setLocale('en');await scan('sector-'+assetClass+'-hold-en');await setLocale('ar-SA');await scan('sector-'+assetClass+'-hold-ar');
  }
  // Isolated, synthetic chart delivery failures; never send test telemetry externally.
+ await context.close();
  let chartFailureChecks=0;
  for(const seed of seeds)for(const tab of ['cashflow','sensitivity']){
   const ctx=await browser.newContext({locale:'ar-SA',viewport:{width:seed.mode==='land'?390:1366,height:960}});
   try{
    await ctx.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4177'?route.continue():route.abort());
-   const pattern='**/assets/FinancialCharts-*.js';let intercepted=0;
-   await ctx.route(pattern,route=>{intercepted++;return route.fulfill({status:200,contentType:'text/html',headers:{'cache-control':'no-store, max-age=0'},body:'<!doctype html><title>Synthetic unavailable chart</title>'});});
+   const beforeFault=chartFaultHits;
+   chartFault=true;
    const p=await ctx.newPage();
    await p.addInitScript(({namespace,seed})=>{localStorage.setItem('startak.presentation.locale','ar-SA');localStorage.setItem(namespace+'deal:'+seed.id,JSON.stringify(seed));localStorage.setItem(namespace+'deals-index',JSON.stringify([{id:seed.id,name:seed.name,mode:seed.mode,savedAt:seed.savedAt}]));},{namespace,seed});
    const load=async(reload=false)=>{
@@ -110,11 +127,14 @@ try{
     await p.getByRole('dialog').getByRole('button',{name:seed.name,exact:true}).click();
     await p.getByRole('button',{name:ar.tabs[tab],exact:true}).click();
    };
-   await load();
+   const faultResponse=p.waitForResponse(r=>isChartUrl(r.url()),{timeout:30000});
+   const [badResponse]=await Promise.all([faultResponse,load()]);
+   if(badResponse.status()!==200||!/^text\/html\b/i.test(badResponse.headers()['content-type']||''))throw Error('Real HTTP MIME fault not observed');
+   chartFailureChecks++;
    const warning=p.getByTestId('workspace-unavailable-'+tab+'-chart');
    await expect(warning).toBeVisible({timeout:30000});chartFailureChecks++;
    await expect(warning).toContainText('الرسم المتقدم فقط غير متاح');chartFailureChecks++;
-   if(intercepted<1)throw Error('Actual chart resource was not intercepted');chartFailureChecks++;
+   if(chartFaultHits<=beforeFault)throw Error('Local server did not deliver actual chart MIME fault');chartFailureChecks++;
    const main=p.locator('main');
    const numerical=tab==='cashflow'?main.getByRole('table').filter({has:p.getByRole('columnheader',{name:ar.cashFlow.tableColCumulative,exact:true})}):main.getByTestId('sensitivity-numeric-results');
    await expect(numerical).toBeVisible();chartFailureChecks++;
@@ -133,18 +153,20 @@ try{
    await expect(numerical).toHaveText(original);chartFailureChecks++;
    await p.getByRole('button',{name:ar.tabs.dashboard,exact:true}).click();
    await expect(p.getByRole('status',{name:/مؤشرات الأداء/})).toBeVisible();chartFailureChecks++;
-   await ctx.unroute(pattern);
-   // A same-page reload must recover the real asset, not a cached synthetic HTML response.
-   const restoredResponse=p.waitForResponse(r=>/\/assets\/FinancialCharts-[^/]+\.js$/.test(new URL(r.url()).pathname),{timeout:30000});
+   chartFault=false;
+   const beforeHealthy=chartHealthyHits;
+   // Same-page reload must request the restored asset from the actual preview server.
+   const restoredResponse=p.waitForResponse(r=>isChartUrl(r.url()),{timeout:30000});
    const [response]=await Promise.all([restoredResponse,load(true)]);
    const mime=response.headers()['content-type']||'';
    if(!response.ok()||!/javascript|ecmascript/i.test(mime))throw Error('Restored chart delivery invalid: status='+response.status()+' mime='+mime);
+   if(chartHealthyHits<=beforeHealthy)throw Error('Restored chart did not reach healthy local preview server');chartFailureChecks++;
    console.log('CHART_RESTORED_ASSET_DELIVERY=PASS browser='+engineName+' mode='+seed.mode+' tab='+tab+' status='+response.status()+' mime='+mime);chartFailureChecks++;
    await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});chartFailureChecks++;
    await expect(warning).toHaveCount(0);chartFailureChecks++;
    await expect(numerical).toHaveText(original);chartFailureChecks++;
-   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=15 synthetic=true');
-  }finally{await ctx.close();}
+   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=17 synthetic=true');
+  }finally{chartFault=false;await ctx.close();}
  }
  console.log('CHART_MIME_MATRIX=PASS checks='+chartFailureChecks+' browser='+engineName);
  if(rows.length!==40)errors.push('REGISTERED_STATE_COUNT_MISMATCH');
