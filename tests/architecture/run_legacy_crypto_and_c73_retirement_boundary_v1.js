@@ -28,7 +28,7 @@ const oldCrypto=rows.filter(x=>x.includes('"SAFE_RETIREMENT_REVIEW"'));
 assert.equal(oldCrypto.length,1);
 assert.equal(sourceOf(oldCrypto[0]),'src/runtime/browser-crypto-shim.js');
 assert.equal(fs.existsSync(path.join(ROOT,sourceOf(oldCrypto[0]))),false);
-const vite=fs.readFileSync(path.join(ROOT,'vite.config.js'),'utf8');
+const vite=fs.readFileSync(path.join(ROOT,'vite.config.mjs'),'utf8');
 assert.doesNotMatch(vite,/browser-crypto-shim/i);
 let scanned=0;
 function scanProductionSource(dir){

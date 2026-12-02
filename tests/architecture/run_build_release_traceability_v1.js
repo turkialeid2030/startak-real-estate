@@ -68,7 +68,7 @@ check('observability reads internal build metadata rather than mutable window bu
 });
 
 check('Vite emits a release manifest and compile-time metadata define', () => {
-  const source = fs.readFileSync(path.join(__dirname, '../../vite.config.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../../vite.config.mjs'), 'utf8');
   assert.ok(source.includes('release-manifest.json'));
   assert.ok(source.includes('__STARTAK_BUILD_METADATA__'));
   assert.ok(source.includes('GITHUB_SHA'));

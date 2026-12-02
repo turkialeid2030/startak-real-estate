@@ -4,7 +4,7 @@ on:
     branches: [main]
     paths:
       - 'package.json'
-      - 'vite.config.js'
+      - 'vite.config.mjs'
       - 'tests/e2e/run_c63_current_native_dev_hmr_browser.js'
       - '.github/workflows/c63-native-bundled-dev-e2e.yml'
   workflow_dispatch:
