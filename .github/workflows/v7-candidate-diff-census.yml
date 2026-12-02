@@ -19,6 +19,14 @@ jobs:
           node-version: '22'
       - name: Verify parser and local Git contract
         run: node tests/architecture/run_v7_candidate_diff_census.js
+      - name: Verify source hygiene inventory and inspect exact candidate
+        env:
+          CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          node tests/architecture/run_v7_source_hygiene_census.js
+          node tools/v7-source-hygiene-census.js "$CANDIDATE_SHA"
       - name: Read main tree and compare exact candidate
         env:
           CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
