@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const CAPABILITY = 'C48_INTERNAL_AI_PROVIDER_PRODUCTION_READINESS_V1';
 const POLICY_VERSION = 'C48_PROVIDER_PRODUCTION_AUTHORIZATION_PREP_V1';
@@ -38,8 +40,8 @@ function freeze(value) {
   return Object.freeze(value);
 }
 function iso(value, field) {
-  if (!nonEmpty(value) || !Number.isFinite(Date.parse(value))) throw new TypeError(`${field} must be a valid date/time`);
-  return new Date(value).toISOString();
+  if (!nonEmpty(value) || !Number.isFinite(strictCalendarDateMs(value))) throw new TypeError(`${field} must be a valid date/time`);
+  return new Date(strictCalendarDateMs(value)).toISOString();
 }
 function requireHash(value, field) {
   const normalized = clean(value).toLowerCase();
@@ -60,10 +62,21 @@ function assertNoSecrets(input, path = 'record') {
     if (value && typeof value === 'object') assertNoSecrets(value, `${path}.${key}`);
   }
 }
-function integrity(record, hashField) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
-  const hash = clean(record[hashField]).toLowerCase();
-  return HASH_RE.test(hash) && sha256(without(record, [hashField])) === hash;
+function validateRecord(input){
+  if(!input||typeof input!=='object'||Array.isArray(input))throw TypeError('C48_RECORD_INVALID');
+  assertPlainJson(input);
+  // Materialize only validated ordinary data; prevent inherited properties
+  // from satisfying required fields during replay.
+  return Object.assign(Object.create(null),input);
+}
+function integrity(record, hashField, reconstruct) {
+  try {
+    record=validateRecord(record);
+    const hash=record[hashField];
+    if(typeof hash!=='string'||!HASH_RE.test(hash)||sha256(without(record,[hashField]))!==hash)return false;
+    const expected=reconstruct(without(record,[hashField]));
+    return JSON.stringify(stable(record))===JSON.stringify(stable(expected));
+  }catch{return false;}
 }
 function uniqueHashes(values, field) {
   if (!Array.isArray(values)) throw new TypeError(`${field} must be an array`);
@@ -73,6 +86,7 @@ function uniqueHashes(values, field) {
 }
 
 function createProductionProviderConfiguration(input = {}) {
+  input=validateRecord(input);
   assertNoSecrets(input);
   const required = [
     'configurationId','useCaseId','providerId','modelId','modelVersionRef','credentialIsolationEvidenceRef',
@@ -108,9 +122,10 @@ function createProductionProviderConfiguration(input = {}) {
   };
   return freeze({ ...core, configurationHashSha256: sha256(core) });
 }
-function verifyProductionProviderConfiguration(record) { return integrity(record, 'configurationHashSha256'); }
+function verifyProductionProviderConfiguration(record) { return integrity(record, 'configurationHashSha256',createProductionProviderConfiguration); }
 
 function createExternalProductionAuthorizationEvidence(input = {}) {
+  input=validateRecord(input);
   assertNoSecrets(input);
   if (!Object.values(EXTERNAL_AUTH_STATUS).includes(input.status)) throw new TypeError('C48_EXTERNAL_AUTH_STATUS_INVALID');
   ['evidenceId','candidateHeadSha','useCaseId','providerId','modelId','modelVersionRef'].forEach((field) => {
@@ -141,10 +156,12 @@ function createExternalProductionAuthorizationEvidence(input = {}) {
   }
   return freeze({ ...core, recordHashSha256: sha256(core) });
 }
-function verifyExternalProductionAuthorizationEvidence(record) { return integrity(record, 'recordHashSha256'); }
+function verifyExternalProductionAuthorizationEvidence(record) { return integrity(record, 'recordHashSha256',createExternalProductionAuthorizationEvidence); }
 
-function evaluateInternalProductionReadiness({ configuration, asOf } = {}) {
-  const at = iso(asOf, 'asOf');
+function evaluateInternalProductionReadiness(input = {}) {
+  let configuration,at;
+  try{const packet=validateRecord(input);configuration=packet.configuration;at=iso(packet.asOf,'asOf');}
+  catch{return freeze({capability:CAPABILITY,policyVersion:POLICY_VERSION,status:STATUS.HOLD_INTEGRITY,internalEngineeringReady:false,blockers:['C48_INTEGRITY_INPUT'],asOf:null,externalGateId:'547',externalAuthorizationSupplied:false,publicAiAuthorized:false,productionProviderUseAuthorized:false,productionInvocationAuthorized:false,deploymentAuthorized:false,commercialGoLiveAuthorized:false});}
   const blockers = [];
   if (!verifyProductionProviderConfiguration(configuration)) blockers.push('C48_INTEGRITY_CONFIGURATION');
   else {
@@ -167,9 +184,11 @@ function evaluateInternalProductionReadiness({ configuration, asOf } = {}) {
     productionInvocationAuthorized: false, deploymentAuthorized: false, commercialGoLiveAuthorized: false });
 }
 
-function evaluateExternalAuthorizationForGateIngestion({ configuration, externalAuthorization, asOf } = {}) {
-  const at = iso(asOf, 'asOf');
-  const internal = evaluateInternalProductionReadiness({ configuration, asOf: at });
+function evaluateExternalAuthorizationForGateIngestion(input = {}) {
+  let configuration,externalAuthorization,at;
+  try{const packet=validateRecord(input);({configuration,externalAuthorization}=packet);at=iso(packet.asOf,'asOf');}
+  catch{return freeze({capability:CAPABILITY,policyVersion:POLICY_VERSION,status:STATUS.HOLD_EXTERNAL_AUTHORIZATION,readyForC30GateIngestion:false,blockers:['C48_INTEGRITY_INPUT'],asOf:null,externalGateId:'547',externalAuthorizationRecordStructurallyComplete:false,independentAuthorityStillMustBeValidatedByC30:true,publicAiAuthorized:false,productionProviderUseAuthorized:false,productionInvocationAuthorized:false,deploymentAuthorized:false,commercialGoLiveAuthorized:false});}
+  const internal = evaluateInternalProductionReadiness({ configuration:configuration??null, asOf: at });
   const blockers = [...internal.blockers];
   if (!verifyExternalProductionAuthorizationEvidence(externalAuthorization)) blockers.push('C48_INTEGRITY_EXTERNAL_AUTHORIZATION_RECORD');
   else if (verifyProductionProviderConfiguration(configuration)) {

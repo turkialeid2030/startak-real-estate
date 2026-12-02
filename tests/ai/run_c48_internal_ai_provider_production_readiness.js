@@ -184,6 +184,31 @@ check(() => assert.strictEqual(runtime.providerCallAllowed, false));
 check(() => assert.strictEqual(runtime.publicAiAuthorized, false));
 check(() => assert.strictEqual(runtime.productionInvocationAuthorized, false));
 
+// A caller can recompute SHA-256; the digest is not proof of schema or authority.
+const crypto=require('node:crypto');
+function rehash(record,field,patch){
+ const obj={...record,...patch};delete obj[field];
+ function stable(v){return Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;}
+ return {...obj,[field]:crypto.createHash('sha256').update(JSON.stringify(stable(obj))).digest('hex')};
+}
+for(const patch of [{evidenceHashesSha256:[]},{transactionAuthorized:true},{approvalAuthorized:true},{reviewedAt:'2026-02-31T00:00:00Z'},{reviewedByRef:''},{unexpected:true}]){
+ const forged=rehash(config,'configurationHashSha256',patch);
+ check(()=>assert.strictEqual(verifyProductionProviderConfiguration(forged),false));
+ check(()=>assert.strictEqual(evaluateInternalProductionReadiness({configuration:forged,asOf:AS_OF}).internalEngineeringReady,false));
+}
+for(const patch of [{evidenceHashSha256:'not-a-hash'},{verifiedAt:'2026-02-31T00:00:00Z'},{independentAuthorizationClaimedByEngineering:true},{schemaVersion:2},{reasonCode:'UNEXPECTED'}]){
+ const forged=rehash(supplied,'recordHashSha256',patch);
+ check(()=>assert.strictEqual(verifyExternalProductionAuthorizationEvidence(forged),false));
+ check(()=>assert.strictEqual(evaluateExternalAuthorizationForGateIngestion({configuration:config,externalAuthorization:forged,asOf:AS_OF}).readyForC30GateIngestion,false));
+}
+let reads=0;
+const malicious={get configuration(){reads++;return config;},asOf:AS_OF};
+check(()=>assert.strictEqual(evaluateInternalProductionReadiness(malicious).internalEngineeringReady,false));
+check(()=>assert.strictEqual(evaluateProductionInvocationAuthorization(malicious).providerCallAllowed,false));
+check(()=>assert.strictEqual(verifyProductionProviderConfiguration({...config,get modelId(){reads++;return config.modelId;}}),false));
+check(()=>assert.strictEqual(reads,0));
+check(()=>assert.strictEqual(evaluateProductionInvocationAuthorization({configuration:config,externalAuthorization:supplied,asOf:'2026-10-04T09:00:00'}).providerCallAllowed,false));
+check(()=>assert.throws(()=>configuration({reviewedAt:'2026-10-04T07:00:00'}),/valid date/));
 const c23 = read('src/ai/governed-live-provider-gateway.js');
 check(() => assert(c23.includes("ISOLATED_NON_PRODUCTION: 'ISOLATED_NON_PRODUCTION'")));
 check(() => assert(c23.includes('productionDeploymentAuthorized: false')));
