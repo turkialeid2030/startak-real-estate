@@ -37,6 +37,43 @@ try{
    await expect(page.getByRole('status',{name:'Updated key performance indicators',exact:true})).toBeVisible();
    console.log('CURRENT_DIMENSION_GUARD=PASS mode='+seed.mode+' field='+field+' rejected='+invalidValue);
   }
+  // Verify the real rendered financing disclosure, not just the helper.
+  // Use explicit synthetic horizons; restore the original case before D04 scans.
+  await setLocale('en');
+  await page.getByRole('button',{name:en.tabs.dashboard,exact:true}).click();
+  await expand();
+  const coverage=page.getByTestId('debt-sizing-noi-coverage');
+  const leverage=()=>page.getByRole('switch',{name:en.financingInput.toggle||'Enable Financial Leverage',exact:true});
+  const field=label=>page.locator('label').filter({hasText:label}).locator('input').first();
+  let coverageChecks=0;
+  await expect(coverage).toHaveCount(0);coverageChecks++;
+  await leverage().click();
+  await expect(coverage).toBeVisible({timeout:30000});coverageChecks++;
+  if(seed.mode==='land'){
+   const operating=field(en.inputLand.operatingPeriod),term=field(en.financingInput.loanTenorLabelLand);
+   await operating.fill('3');await term.fill('10');
+   await expect(coverage).toContainText('3 of 10 years supplied; 7 years assume repeated last NOI.',{timeout:30000});coverageChecks++;
+   await expect(coverage).toContainText('Not independently verified or lender approved.');coverageChecks++;
+   await operating.fill('4');
+   await expect(coverage).toContainText('4 of 10 years supplied; 6 years assume repeated last NOI.',{timeout:30000});coverageChecks++;
+  }else{
+   await expect(coverage).toContainText('Forecast coverage:',{timeout:30000});coverageChecks++;
+   await expect(coverage).toContainText(/not independently verified/i);coverageChecks++;
+  }
+  await page.setViewportSize({width:390,height:844});
+  await expect(coverage).toBeVisible();coverageChecks++;
+  await setLocale('ar-SA');
+  await expect(coverage).toContainText('تغطية التوقعات:');coverageChecks++;
+  if(seed.mode==='land'){await expect(coverage).toContainText('6 سنة مفترضة');coverageChecks++;}
+  await page.setViewportSize({width:1366,height:960});
+  await setLocale('en');
+  if(seed.mode==='land'){
+   await field(en.inputLand.operatingPeriod).fill(String(seed.inputs.operatingPeriod));
+   await field(en.financingInput.loanTenorLabelLand).fill(String(seed.inputs.loanTenor));
+   await expect(coverage).toContainText('8 of 8 financing years supplied.',{timeout:30000});coverageChecks++;
+  }
+  await leverage().click();await expect(coverage).toHaveCount(0);coverageChecks++;
+  console.log('FINANCING_NOI_DISCLOSURE_BROWSER=PASS mode='+seed.mode+' checks='+coverageChecks+' widths=390,1366 locales=ar-SA,en synthetic=true');
   for(const tab of ['dashboard','cashflow','sensitivity']){
    await setLocale('en');await page.getByRole('button',{name:en.tabs[tab],exact:true}).click();
    await scan(seed.mode+'-'+tab+'-en');await setLocale('ar-SA');await scan(seed.mode+'-'+tab+'-ar');
