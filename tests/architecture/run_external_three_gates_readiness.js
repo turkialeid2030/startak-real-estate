@@ -59,6 +59,24 @@ yes(weird.gates.ai.reasonCodes.includes('EVIDENCE_REQUIRED_LIVEPROVIDERROUNDTRIP
  'AI fake secret rejected');
 yes(weird.gates.compliance.reasonCodes.includes('EVIDENCE_REQUIRED_LICENSEDREALESTATEVALUERAPPROVAL'),
  'fake valuer html rejected');
+let accessed=0;
+const accessor={get evidenceRefs(){accessed++;throw Error('must not execute');}};
+for(const fn of [assess,serverAssess]){
+ for(const bad of [null,[],Object.create({market:{}}),{ai:accessor},{get market(){accessed++;return {};}},
+   {compliance:{evidenceRefs:Object.create({licensedRealEstateValuerApproval:'INHERITED-REFERENCE'})}},
+   {market:{observations:[,{}]}},{ai:{aiModelUsed:NaN}}]){
+  const res=fn(bad);
+  eq(res.status,STATUS.HOLD,'invalid evidence remains HOLD');
+  for(const k of ['market','ai','compliance'])yes(res.gates[k].reasonCodes.includes('EXTERNAL_PACKET_INVALID'),'explicit invalid packet '+k);
+  eq(res.commercialGoLiveAuthorized,false,'no authority');
+ }
+}
+eq(accessed,0,'accessors never executed');
+const fakeEvaluator=assess({market:{protocol:{},observations:[{}]},evaluateHoldout:()=>({status:'UNRECOGNIZED',metrics:{invented:1}})});
+eq(fakeEvaluator.gates.market.metrics,null,'unrecognized evaluator result not published');
+yes(fakeEvaluator.gates.market.reasonCodes.includes('COHORT_EVALUATION_INVALID'),'invalid evaluator reason');
+const getterResult=assess({market:{protocol:{},observations:[{}]},evaluateHoldout:()=>({get status(){accessed++;return 'HOLD_PROTOCOL';}})});
+eq(getterResult.gates.market.cohortStatus,null,'getter result rejected');eq(accessed,0,'result getter not executed');
 const panel=fs.readFileSync('src/components/ExternalThreeGatesReadinessPanel.jsx','utf8');
 const integration=fs.readFileSync('src/components/PersonalAssetUniversePanel.jsx','utf8');
 for(const id of ['external-three-gates-readiness','external-gate-','external-three-gates-authority'])
