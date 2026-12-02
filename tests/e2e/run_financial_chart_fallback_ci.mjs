@@ -15,7 +15,12 @@ try{
  await fs.mkdir(DIR,{recursive:true});server=await preview({preview:{host:'127.0.0.1',port:4177,strictPort:true}});
  browser=await engines[engineName].launch({headless:true,...(engineName==='chromium'?{args:['--no-sandbox']}: {})});
  const seeds=['building','land'].map((mode,i)=>({id:'SYNTH-D04-'+mode,name:'SYNTH-D04 / '+mode,mode,inputs:gold[i?'RE-GOLD-001_land_development':'RE-GOLD-002_existing_building'].inputs,savedAt:'2026-10-30T00:00:00.000Z'}));
- const path='dist/assets/'+(await fs.readdir('dist/assets')).find(n=>/^FinancialCharts-.*\.js$/.test(n));
+ const assets=await fs.readdir('dist/assets');
+ for(const missing of ['shared','primary']){
+ const pattern=missing==='shared'?/^FinancialCharts-.*\.js$/:/^FinancialChartPrimary-.*\.js$/;
+ const matches=assets.filter(n=>pattern.test(n));
+ if(matches.length!==1)throw Error('Expected one chart asset for '+missing);
+ const path='dist/assets/'+matches[0];
  const originalBytes=await fs.readFile(path);
  const backup=path+'.local-diagnostic-hold';
  if(await fs.stat(backup).then(()=>true,()=>false))throw Error('Existing diagnostic backup');
@@ -64,10 +69,34 @@ try{
    await p.getByTestId('locale-switch').click();
    await expect(numerical).toHaveText(original);checks++;
    await expect(fallback).toHaveText(text);checks++;
+   const retry=p.getByTestId('retry-financial-chart-'+tab);
+   await expect(retry).toBeVisible();checks++;
+   await p.evaluate(()=>{document.documentElement.dataset.chartRecoveryDocument='unchanged';});
+   const originalUrl=p.url();
+   const length=p.getByRole('textbox',{name:new RegExp('^'+(seed.mode==='land'?ar.inputLand.landLength:ar.inputBuilding.landLength)+' ')});
+   const priorLength=await length.inputValue();
+   await retry.click();
+   if(missing==='primary'){
+    await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});checks++;
+    await expect(warning).toHaveCount(0);checks++;
+    await expect(fallback).toHaveCount(0);checks++;
+   }else{
+    // The shared implementation is still missing: fail safely without
+    // asserting that an alternate entry can recover missing common code.
+    await expect(warning).toBeVisible({timeout:30000});checks++;
+    await expect(fallback).toBeVisible();checks++;
+    await expect(retry).toHaveCount(0);checks++;
+   }
+   await expect(p.locator('html')).toHaveAttribute('data-chart-recovery-document','unchanged');checks++;
+   if(p.url()!==originalUrl)throw Error('Unexpected navigation');checks++;
+   await expect(length).toHaveValue(priorLength);checks++;
+   await expect(numerical).toHaveText(original);checks++;
+   console.log('CHART_EXPLICIT_RETRY=PASS missing='+missing+' mode='+seed.mode+' tab='+tab+' browser='+engineName);
    await fs.rename(backup,path);moved=false;
    if(!(await fs.readFile(path)).equals(originalBytes))throw Error('Built bytes changed');checks++;
-   console.log('ACTUAL_MISSING_ASSET_FALLBACK=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' rows='+rowCount);
+   console.log('ACTUAL_MISSING_ASSET_FALLBACK=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' missing='+missing+' rows='+rowCount);
   }finally{if(moved)await fs.rename(backup,path);await ctx.close();}
  }
- console.log('ACTUAL_MISSING_ASSET_FALLBACK_MATRIX=PASS checks='+checks);
+ console.log('ACTUAL_MISSING_ASSET_FALLBACK_MATRIX=PASS missing='+missing+' checks='+checks);
+ }
 }finally{await browser?.close();if(server)await new Promise(resolve=>server.httpServer.close(resolve));}

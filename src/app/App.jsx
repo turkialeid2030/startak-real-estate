@@ -3,10 +3,7 @@ import CapitalizationBasisPanel from "../components/CapitalizationBasisPanel.jsx
 import InputProvenancePanel from "../components/InputProvenancePanel.jsx";
 import OwnerDatedScenarioPanel from "../components/OwnerDatedScenarioPanel.jsx";
 import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
-import WorkspaceErrorBoundary from '../components/WorkspaceErrorBoundary.jsx';
-import FinancialChartFallback from './FinancialChartFallback.jsx';
-const CashFlowChart=React.lazy(()=>import('./FinancialCharts.jsx').then(m=>({default:m.CashFlowChart})));
-const SensitivityChart=React.lazy(()=>import('./FinancialCharts.jsx').then(m=>({default:m.SensitivityChart})));
+import FinancialChartLoader from './FinancialChartLoader.jsx';
 import {
   Building2, Landmark, TrendingUp, CheckCircle2, XCircle, RotateCcw,
   ChevronDown, Layers, Calendar, ArrowUpRight, Percent, Wallet,
@@ -967,7 +964,7 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
             <KPIChip label={t("cashFlow.kpiDscrMin")} value={results.dscrMin !== null ? fmtX(results.dscrMin) : "—"} icon={Percent} />
           ) : null}
         </div>
-        <WorkspaceErrorBoundary surface="cashflow-chart" fallback={<FinancialChartFallback kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} />}><React.Suspense fallback={<p role="status" className="text-xs">…</p>}><CashFlowChart cashflows={activeCashflows} COLORS={COLORS} isFiniteNumber={isFiniteNumber} /></React.Suspense></WorkspaceErrorBoundary>
+        <FinancialChartLoader kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} chartProps={{cashflows:activeCashflows,COLORS,isFiniteNumber}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("cashFlow.tableEyebrow")} title={t("cashFlow.tableTitle")}>
         <CashFlowTable cashflows={activeCashflows} />
@@ -1012,7 +1009,7 @@ function SensitivityTab({ mode, inputs, assumptionModelVersion, sensitivityReady
           {t("sensitivity.descLine1", { irrKind: irrKindLabel })}
           {inputs.leverageEnabled ? " " + t("sensitivity.descLine2Levered") : ""}
         </p>
-        <WorkspaceErrorBoundary surface="sensitivity-chart" fallback={<FinancialChartFallback kind="sensitivity" values={data} colors={COLORS} format={fmtPct} />}><React.Suspense fallback={<p role="status" className="text-xs">…</p>}><SensitivityChart data={data} COLORS={COLORS} fmtPct={fmtPct} /></React.Suspense></WorkspaceErrorBoundary>
+        <FinancialChartLoader kind="sensitivity" values={data} colors={COLORS} format={fmtPct} chartProps={{data,COLORS,fmtPct}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("sensitivity.sectionEyebrowDetail")} title={t("sensitivity.sectionTitleDetail", { irrKind: irrKindLabel })}>
         <div data-testid="sensitivity-numeric-results">
