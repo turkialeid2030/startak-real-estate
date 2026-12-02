@@ -100,7 +100,19 @@ async function run() {
     requestedBy: 'human:pilot-user',
   }), /driveFile\.modifiedTime must be a valid date\/time/);
 
-  console.log('run_google_drive_document_ingestion_adapter_v1: PASS');
+  const fixture={caseId:'CASE-GD-001',projectId:'PROJECT-GD-001',documentId:'DOC-GD-005',
+    driveFile:{id:'F-5',name:'fixture.pdf',modifiedTime:'2026-09-05T09:00:00Z',version:'20'},
+    content:'fixture',observedAt:'2026-09-05T10:00:00Z',requestedBy:'human:pilot-user'};
+  for(const modifiedTime of ['2026-02-30T09:00:00Z','2026-09-05T09:00:00'])
+    await assert.rejects(buildGoogleDriveDocumentIngestion({...fixture,driveFile:{...fixture.driveFile,modifiedTime}}),/valid date/);
+  await assert.rejects(buildGoogleDriveDocumentIngestion({...fixture,observedAt:'2026-09-05T10:00:00'}),/valid date/);
+  await assert.rejects(buildGoogleDriveDocumentIngestion({...fixture,driveFile:{...fixture.driveFile,modifiedTime:'2026-09-05T11:00:00Z'}}),/DRIVE_SOURCE_POSTDATES_OBSERVATION/);
+  await assert.rejects(buildGoogleDriveDocumentIngestion({...fixture,driveFile:{...fixture.driveFile,version:{revision:20}}}),/DRIVE_VERSION_INVALID/);
+  let reads=0;
+  const metadata={...fixture.driveFile,get name(){reads++;return 'fixture.pdf';}};
+  await assert.rejects(buildGoogleDriveDocumentIngestion({...fixture,driveFile:metadata}),/DRIVE_METADATA_INVALID/);
+  assert.strictEqual(reads,0);
+  console.log('run_google_drive_document_ingestion_adapter_v1: PASS additional_checks=7');
 }
 
 run().catch((error) => {

@@ -1,6 +1,7 @@
 'use strict';
 const {parseNumericText}=require('../validation/numeric-text');
 const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const {
   DOCUMENT_TYPE,
@@ -99,7 +100,7 @@ function normalizeBoolean(rawValue) {
 }
 
 function normalizeDate(rawValue) {
-  const date = rawValue instanceof Date ? rawValue : new Date(rawValue);
+  const date = rawValue instanceof Date ? rawValue : new Date(strictCalendarDateMs(rawValue));
   if (Number.isNaN(date.getTime())) throw new TypeError(`Unable to normalize DATE from value: ${rawValue}`);
   return date.toISOString();
 }
@@ -133,6 +134,8 @@ async function ingestDocument({
   // mutable list that can change while WebCrypto hashes the document.
   if(!Array.isArray(existingDocuments)||!isPlainJson(existingDocuments))throw new TypeError('DOCUMENT_INDEX_INVALID');
   const documents=structuredClone(existingDocuments);
+  if(documents.some(doc=>doc&&doc.caseId===caseId&&doc.documentId===documentId))throw new TypeError('DOCUMENT_ID_ALREADY_EXISTS_IN_CASE');
+  if(receivedAt!==undefined&&!Number.isFinite(strictCalendarDateMs(receivedAt)))throw new TypeError('receivedAt must be a valid date/time');
   const bytes = toBytes(content);
   const sizeBytes=bytes.byteLength;
   const hash = await sha256Hex(bytes);

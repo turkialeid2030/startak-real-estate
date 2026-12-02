@@ -107,6 +107,10 @@ async function main() {
   const unsafe=[{get caseId(){reads++;return 'CASE-A';}}];
   await assert.rejects(ingestDocument({documentId:'INVALID',caseId:'CASE-A',fileName:'fixture.pdf',content:'shared-byte-content',existingDocuments:unsafe,receivedAt:'2026-08-31T06:32:00Z'}),/DOCUMENT_INDEX_INVALID/);checks++;
   assert.strictEqual(reads,0);checks++;
+  await assert.rejects(ingestDocument({documentId:caseADoc.documentId,caseId:caseADoc.caseId,fileName:'fixture.pdf',content:'different',existingDocuments:[caseADoc],receivedAt:'2026-08-31T06:32:00Z'}),/DOCUMENT_ID_ALREADY_EXISTS_IN_CASE/);checks++;
+  const reusedId=await ingestDocument({documentId:caseADoc.documentId,caseId:'CASE-B',fileName:'fixture.pdf',content:'shared-byte-content',existingDocuments:[caseADoc],receivedAt:'2026-08-31T06:32:00Z'});
+  assert.strictEqual(reusedId.duplicateOfDocumentId,null);checks++;
+  await assert.rejects(ingestDocument({documentId:'BAD-DATE',caseId:'CASE-A',fileName:'fixture.pdf',content:'fixture',receivedAt:'2026-02-30T00:00:00Z'}),/valid date/);checks++;
   console.log(`DOCUMENT_INTELLIGENCE_CASE_ISOLATION_CHECKS=${checks}`);
   console.log('DOCUMENT_INTELLIGENCE_CASE_ISOLATION_RESULT=PASS');
 }
