@@ -112,15 +112,22 @@ try{
    await load();
    const warning=p.getByTestId('workspace-unavailable-'+tab+'-chart');
    await expect(warning).toBeVisible({timeout:30000});chartFailureChecks++;
-   await expect(warning).toContainText('الرسم فقط غير متاح');chartFailureChecks++;
+   await expect(warning).toContainText('الرسم المتقدم فقط غير متاح');chartFailureChecks++;
    if(intercepted<1)throw Error('Actual chart resource was not intercepted');chartFailureChecks++;
    const main=p.locator('main');
-   const numerical=tab==='cashflow'?main.getByRole('table').filter({has:p.getByRole('columnheader',{name:ar.cashFlow.tableColCumulative,exact:true})}):main.getByText(ar.sensitivity.varRentPerSqm,{exact:true});
+   const numerical=tab==='cashflow'?main.getByRole('table').filter({has:p.getByRole('columnheader',{name:ar.cashFlow.tableColCumulative,exact:true})}):main.getByTestId('sensitivity-numeric-results');
    await expect(numerical).toBeVisible();chartFailureChecks++;
+   const basic=main.getByTestId('financial-chart-fallback-'+tab);
+   await expect(basic).toBeVisible();chartFailureChecks++;
+   if(tab==='sensitivity')await expect(basic.getByTestId('fallback-chart-row')).toHaveCount(4);
+   else if(await basic.getByTestId('fallback-chart-row').count()<2)throw Error('Missing fallback cashflow rows');
+   chartFailureChecks++;
+   const basicText=await basic.textContent();
+   if(!basicText.trim())throw Error('Missing fallback results');chartFailureChecks++;
    const original=await numerical.textContent();
    if(!original.trim())throw Error('Numerical result absent');chartFailureChecks++;
    await p.getByTestId('locale-switch').click();
-   await expect(warning).toContainText('Only the chart is unavailable');chartFailureChecks++;
+   await expect(warning).toContainText('Only the advanced chart is unavailable');chartFailureChecks++;
    await p.getByTestId('locale-switch').click();
    await expect(numerical).toHaveText(original);chartFailureChecks++;
    await p.getByRole('button',{name:ar.tabs.dashboard,exact:true}).click();
@@ -130,7 +137,7 @@ try{
    await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});chartFailureChecks++;
    await expect(warning).toHaveCount(0);chartFailureChecks++;
    await expect(numerical).toHaveText(original);chartFailureChecks++;
-   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=11 synthetic=true');
+   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=14 synthetic=true');
   }finally{await ctx.close();}
  }
  console.log('CHART_MIME_MATRIX=PASS checks='+chartFailureChecks+' browser='+engineName);

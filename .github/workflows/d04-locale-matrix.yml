@@ -29,6 +29,7 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - run: npm run build
+      - run: node tests/e2e/run_financial_chart_fallback_ci.mjs
       - run: node tests/e2e/run_d04_locale_matrix_ci.mjs
       - name: Preserve locale matrix
         if: always()
