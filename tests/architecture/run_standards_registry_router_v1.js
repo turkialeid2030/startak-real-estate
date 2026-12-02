@@ -232,7 +232,7 @@ check(() => assert.strictEqual(verifyStandardsSnapshot(mutated, sha256).valid, f
 check(() => assert.ok(Object.isFrozen(snapshotA)));
 check(() => assert.ok(Object.isFrozen(activeRoute)));
 
-const hashModules=['assumptions/assumption-registry.js','standards/standards-registry.js','cost/cost-approach-inputs.js','engines/valuation/cost-approach.js','market/comparable-provenance-chain.js','document-intelligence/professional-evidence-chain.js'];
+const hashModules=['specialized-assets/specialist-operational-gate.js','pilot/asset-sector-e2e-evidence-matrix.js','market/comparable-evidence.js','specialized-assets/specialized-interest-separation.js','specialized-assets/hospitality-operating-metrics.js','property/property-evidence-bridge.js','specialized-assets/specialized-asset-evidence.js','inspection/measurement-governance.js','inspection/inspection-lifecycle.js','engines/valuation/dated-development-residual.js','engines/valuation/residual-land-value.js','specialized-assets/specialized-operating-forecast.js','development/development-property.js','specialized-assets/specialized-forecast-assumptions.js','hbu/hbu-workflow.js','planning/planning-evidence.js','assumptions/assumption-registry.js','standards/standards-registry.js','cost/cost-approach-inputs.js','engines/valuation/cost-approach.js','market/comparable-provenance-chain.js','document-intelligence/professional-evidence-chain.js'];
 const fs=require('node:fs'),path=require('node:path');
 const sharedHash=require('../../src/crypto/sha256').sha256Hex;
 const registryHash=require('../../src/standards/standards-registry').sha256;

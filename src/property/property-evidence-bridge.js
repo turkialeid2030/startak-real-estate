@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {
   ASSIGNMENT_STATUS,
@@ -58,7 +58,7 @@ function stableClone(value) {
 }
 
 function hash(value) {
-  return crypto.createHash('sha256').update(JSON.stringify(stableClone(value))).digest('hex');
+  return sha256Hex(JSON.stringify(stableClone(value)));
 }
 
 function deepFreeze(value) {

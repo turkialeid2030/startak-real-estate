@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../../crypto/sha256');
 const {
   calculateDevelopmentResidualLandValue,
   DEVELOPMENT_RESIDUAL_RESULT_STATUS,
@@ -36,7 +36,7 @@ function stable(obj) {
   return Object.fromEntries(Object.keys(obj).sort().map(key => [key, stable(obj[key])]));
 }
 function hash(obj) {
-  return crypto.createHash('sha256').update(JSON.stringify(stable(obj))).digest('hex');
+  return sha256Hex(JSON.stringify(stable(obj)));
 }
 function parseUtcDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return null;

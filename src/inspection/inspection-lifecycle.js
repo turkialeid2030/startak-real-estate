@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {verifyMeasurementGate,reconcileMeasurementRecords}=require('./measurement-governance');
 
@@ -68,7 +68,7 @@ function validateGps(gps, field = 'gps') {
 }
 
 function hash(value) {
-  return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
+  return sha256Hex(JSON.stringify(value));
 }
 
 function canonical(v){

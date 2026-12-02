@@ -1,5 +1,5 @@
 'use strict';
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {
   HOSPITALITY_OPERATING_METRICS_STATUS,
   verifyHospitalityOperatingMetricsPacketIntegrity,
@@ -33,7 +33,7 @@ function isDate(s){return filled(s)&&/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(s)
   && Number.isFinite(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s.slice(0,10);}
 function stable(x){return Array.isArray(x)?x.map(stable):x&&typeof x==='object'?
   Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;}
-function hash(x){return crypto.createHash('sha256').update(JSON.stringify(stable(x))).digest('hex');}
+function hash(x){return sha256Hex(JSON.stringify(stable(x)));}
 function freeze(x){if(x&&typeof x==='object'&&!Object.isFrozen(x)){Object.values(x).forEach(freeze);Object.freeze(x);}return x;}
 function hold(reasons){return freeze({version:VERSION,status:STATUS.HOLD,blockers:[...new Set(reasons)],
     actualSpecialistEvidenceIndependentlyAuthenticated:false,professionalValuationApproved:false,

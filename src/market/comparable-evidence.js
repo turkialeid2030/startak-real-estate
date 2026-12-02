@@ -1,4 +1,4 @@
 'use strict';
-const crypto=require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {createComparableEvidenceCore}=require('./comparable-evidence-core');
-module.exports=createComparableEvidenceCore(value=>crypto.createHash('sha256').update(value).digest('hex'));
+module.exports=createComparableEvidenceCore(value=>sha256Hex(value));
