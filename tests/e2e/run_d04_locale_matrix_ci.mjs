@@ -100,11 +100,12 @@ try{
   try{
    await ctx.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4177'?route.continue():route.abort());
    const pattern='**/assets/FinancialCharts-*.js';let intercepted=0;
-   await ctx.route(pattern,route=>{intercepted++;return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic unavailable chart</title>'});});
+   await ctx.route(pattern,route=>{intercepted++;return route.fulfill({status:200,contentType:'text/html',headers:{'cache-control':'no-store, max-age=0'},body:'<!doctype html><title>Synthetic unavailable chart</title>'});});
    const p=await ctx.newPage();
    await p.addInitScript(({namespace,seed})=>{localStorage.setItem('startak.presentation.locale','ar-SA');localStorage.setItem(namespace+'deal:'+seed.id,JSON.stringify(seed));localStorage.setItem(namespace+'deals-index',JSON.stringify([{id:seed.id,name:seed.name,mode:seed.mode,savedAt:seed.savedAt}]));},{namespace,seed});
-   const load=async()=>{
-    await p.goto('http://127.0.0.1:4177/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+   const load=async(reload=false)=>{
+    if(reload)await p.reload({waitUntil:'domcontentloaded'});
+    else await p.goto('http://127.0.0.1:4177/?ownerView=advanced',{waitUntil:'domcontentloaded'});
     await p.getByTitle(ar.actions.savedDeals,{exact:true}).click();
     await p.getByRole('dialog').getByRole('button',{name:seed.name,exact:true}).click();
     await p.getByRole('button',{name:ar.tabs[tab],exact:true}).click();
@@ -133,11 +134,16 @@ try{
    await p.getByRole('button',{name:ar.tabs.dashboard,exact:true}).click();
    await expect(p.getByRole('status',{name:/مؤشرات الأداء/})).toBeVisible();chartFailureChecks++;
    await ctx.unroute(pattern);
-   await load();
+   // A same-page reload must recover the real asset, not a cached synthetic HTML response.
+   const restoredResponse=p.waitForResponse(r=>/\/assets\/FinancialCharts-[^/]+\.js$/.test(new URL(r.url()).pathname),{timeout:30000});
+   const [response]=await Promise.all([restoredResponse,load(true)]);
+   const mime=response.headers()['content-type']||'';
+   if(!response.ok()||!/javascript|ecmascript/i.test(mime))throw Error('Restored chart delivery invalid: status='+response.status()+' mime='+mime);
+   console.log('CHART_RESTORED_ASSET_DELIVERY=PASS browser='+engineName+' mode='+seed.mode+' tab='+tab+' status='+response.status()+' mime='+mime);chartFailureChecks++;
    await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});chartFailureChecks++;
    await expect(warning).toHaveCount(0);chartFailureChecks++;
    await expect(numerical).toHaveText(original);chartFailureChecks++;
-   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=14 synthetic=true');
+   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=15 synthetic=true');
   }finally{await ctx.close();}
  }
  console.log('CHART_MIME_MATRIX=PASS checks='+chartFailureChecks+' browser='+engineName);
