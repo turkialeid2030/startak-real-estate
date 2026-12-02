@@ -9,6 +9,7 @@ const { createCanonicalWorkspacePersistence } = require('../../src/runtime/canon
 const { createCanonicalWorkspaceRuntime } = require('../../src/runtime/canonical-workspace-runtime');
 const { createAuthenticatedCanonicalWorkspaceService } = require('../../src/runtime/authenticated-canonical-workspace-service');
 const { createNodeHttpServer } = require('../../src/server/canonical-workspace-http-api');
+const {createAuthenticatedOperationsService}=require('../../src/runtime/authenticated-operations-service');
 
 const ISSUER = 'https://startak-integration.invalid/';
 const AUDIENCE = 'startak-integration-ci';
@@ -74,8 +75,9 @@ async function main() {
   const persistence = createCanonicalWorkspacePersistence({ storageProvider: provider });
   const runtime = createCanonicalWorkspaceRuntime({ persistence });
   const service = createAuthenticatedCanonicalWorkspaceService({ authenticator, runtime });
+  const operationsService=createAuthenticatedOperationsService({authenticator,workspaceService:service});
   const server = createNodeHttpServer({
-    service, allowedOrigins: ['https://app.startak.example'],
+    service, operationsService, allowedOrigins: ['https://app.startak.example'],
     requestIdFactory: () => 'CI-LOOPBACK-REQ',
   });
   await new Promise((resolve, reject) => {
@@ -235,6 +237,41 @@ async function main() {
       assert.strictEqual(aRecord.body.data.history.length, 1);
       assert.strictEqual(bRecord.body.data.history.length, 1);
       assert.strictEqual(aRecord.body.authority.productionAuthenticationValidated, false);
+    });
+    const adminPath='/v1/workspaces/WS-ADMIN';
+    const operationsPath=adminPath+'/operations';
+    await check('HTTP-JWT-E2E-21-operations-no-token',async()=>{
+      const r=await req({route:operationsPath});assert.strictEqual(r.code,401);assert.strictEqual(r.body.error.code,'AUTHENTICATION_REQUIRED');
+    });
+    await check('HTTP-JWT-E2E-22-operations-role-denied',async()=>{
+      const r=await req({route:path+'/operations',token:a});assert.strictEqual(r.code,403);
+    });
+    await check('HTTP-JWT-E2E-23-admin-peer-operations-masked',async()=>{
+      const r=await req({route:path+'/operations',token:admin});assert.strictEqual(r.code,404);assert.ok(!JSON.stringify(r.body).includes('owner-a'));
+    });
+    await check('HTTP-JWT-E2E-24-admin-owned-operations',async()=>{
+      const w=workspace('admin-a','WS-ADMIN');w.attribution.actorRole='ADMIN';
+      const saved=await req({route:adminPath,token:admin,method:'PUT',body:{workspace:w,expectedVersion:0,operationId:'ADMIN-OWN-CREATE'}});
+      assert.strictEqual(saved.code,200);
+      const r=await req({route:operationsPath,token:admin});assert.strictEqual(r.code,200);assert.strictEqual(r.headers.get('cache-control'),'no-store');
+      assert.strictEqual(r.body.data.status,'HOLD_EXTERNAL_PRODUCTION_EVIDENCE');assert.strictEqual(r.body.data.readOnly,true);
+      assert.strictEqual(r.body.data.scope.workspaceId,'WS-ADMIN');assert.strictEqual(r.body.data.operator.actorId,'admin-a');
+      assert.strictEqual(r.body.data.audit.persisted,false);assert.strictEqual(r.body.authority.transactionAuthorized,false);
+      assert.notStrictEqual(r.body.data.audit.event.eventId,'CI-LOOPBACK-REQ');
+    });
+    await check('HTTP-JWT-E2E-25-operations-other-tenant',async()=>{
+      const otherAdmin=signToken({sub:'admin-b',tenantId:'tenant-b',roles:['ADMIN']});
+      assert.strictEqual((await req({route:operationsPath,token:otherAdmin})).code,404);
+    });
+    await check('HTTP-JWT-E2E-26-operations-write-denied',async()=>{
+      const r=await req({route:operationsPath,token:admin,method:'PUT',body:{}});assert.strictEqual(r.code,405);assert.strictEqual(r.headers.get('allow'),'GET, OPTIONS');
+    });
+    await check('HTTP-JWT-E2E-27-operations-query-denied',async()=>{
+      const r=await req({route:operationsPath+'?actorId=other',token:admin});assert.strictEqual(r.code,400);
+    });
+    await check('HTTP-JWT-E2E-28-unexposed-committee-report-and-decision-routes',async()=>{
+      for(const suffix of ['committee','reporting','decision-intelligence'])assert.strictEqual((await req({route:adminPath+'/'+suffix,token:admin})).code,404);
+      const r=await req({route:adminPath,token:admin});assert.strictEqual(r.body.data.version,1);assert.strictEqual(r.body.data.history.length,1);
     });
     console.log('AUTHENTICATED_WORKSPACE_HTTP_E2E_V1: PASS (' + checks + ' synthetic loopback checks; NO LIVE IdP/DB)');
   } finally {
