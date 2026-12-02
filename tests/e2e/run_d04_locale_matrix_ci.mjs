@@ -151,9 +151,20 @@ try{
    await expect(warning).toContainText('Only the advanced chart is unavailable');chartFailureChecks++;
    await p.getByTestId('locale-switch').click();
    await expect(numerical).toHaveText(original);chartFailureChecks++;
+   const deliveryButton=p.getByTestId('check-chart-delivery-'+tab);
+   const deliveryStatus=p.getByTestId('chart-delivery-status-'+tab);
+   await deliveryButton.click();
+   await expect(deliveryStatus).toHaveAttribute('data-delivery','failed',{timeout:20000});chartFailureChecks++;
+   await expect(numerical).toHaveText(original);chartFailureChecks++;
+   chartFault=false;
+   const beforeVerifiedDelivery=chartHealthyHits;
+   await deliveryButton.click();
+   await expect(deliveryStatus).toHaveAttribute('data-delivery','verified',{timeout:20000});chartFailureChecks++;
+   if(chartHealthyHits<=beforeVerifiedDelivery)throw Error('Explicit chart delivery check did not reach healthy local preview');chartFailureChecks++;
+   await expect(warning).toBeVisible();chartFailureChecks++;
+   await expect(numerical).toHaveText(original);chartFailureChecks++;
    await p.getByRole('button',{name:ar.tabs.dashboard,exact:true}).click();
    await expect(p.getByRole('status',{name:/مؤشرات الأداء/})).toBeVisible();chartFailureChecks++;
-   chartFault=false;
    const beforeHealthy=chartHealthyHits;
    // Same-page reload must request the restored asset from the actual preview server.
    const restoredResponse=p.waitForResponse(r=>isChartUrl(r.url()),{timeout:30000});
@@ -165,7 +176,7 @@ try{
    await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});chartFailureChecks++;
    await expect(warning).toHaveCount(0);chartFailureChecks++;
    await expect(numerical).toHaveText(original);chartFailureChecks++;
-   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=17 synthetic=true');
+   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=23 synthetic=true');
   }finally{chartFault=false;await ctx.close();}
  }
  console.log('CHART_MIME_MATRIX=PASS checks='+chartFailureChecks+' browser='+engineName);
