@@ -15,7 +15,7 @@ const CATEGORIES = Object.freeze({
   'workspace-unavailable':'Supplementary workspace unavailable',
   unknown:'STARTAK runtime error',
 });
-const SURFACES = new Set(['global','documents','canonical','local-urban-growth','local-asset-efficiency','local-policy-shock']);
+const SURFACES = new Set(['global','documents','canonical','local-urban-growth','local-asset-efficiency','local-policy-shock','cashflow-chart','sensitivity-chart']);
 function sanitizeEnvelope(raw) {
   // Drop arbitrary values, not just unknown field names. Exception messages
   // may contain document text, financial inputs, URLs or identity data.

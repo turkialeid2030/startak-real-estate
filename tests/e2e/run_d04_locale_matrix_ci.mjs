@@ -93,6 +93,47 @@ try{
   if(await universe.getByTestId('phased-development-calculate').count())await universe.getByTestId('phased-development-calculate').click();
   await setLocale('en');await scan('sector-'+assetClass+'-hold-en');await setLocale('ar-SA');await scan('sector-'+assetClass+'-hold-ar');
  }
+ // Isolated, synthetic chart delivery failures; never send test telemetry externally.
+ let chartFailureChecks=0;
+ for(const seed of seeds)for(const tab of ['cashflow','sensitivity']){
+  const ctx=await browser.newContext({locale:'ar-SA',viewport:{width:seed.mode==='land'?390:1366,height:960}});
+  try{
+   await ctx.route('**/*',route=>new URL(route.request().url()).origin==='http://127.0.0.1:4177'?route.continue():route.abort());
+   const pattern='**/assets/FinancialCharts-*.js';let intercepted=0;
+   await ctx.route(pattern,route=>{intercepted++;return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Synthetic unavailable chart</title>'});});
+   const p=await ctx.newPage();
+   await p.addInitScript(({namespace,seed})=>{localStorage.setItem('startak.presentation.locale','ar-SA');localStorage.setItem(namespace+'deal:'+seed.id,JSON.stringify(seed));localStorage.setItem(namespace+'deals-index',JSON.stringify([{id:seed.id,name:seed.name,mode:seed.mode,savedAt:seed.savedAt}]));},{namespace,seed});
+   const load=async()=>{
+    await p.goto('http://127.0.0.1:4177/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+    await p.getByTitle(ar.actions.savedDeals,{exact:true}).click();
+    await p.getByRole('dialog').getByRole('button',{name:seed.name,exact:true}).click();
+    await p.getByRole('button',{name:ar.tabs[tab],exact:true}).click();
+   };
+   await load();
+   const warning=p.getByTestId('workspace-unavailable-'+tab+'-chart');
+   await expect(warning).toBeVisible({timeout:30000});chartFailureChecks++;
+   await expect(warning).toContainText('الرسم فقط غير متاح');chartFailureChecks++;
+   if(intercepted<1)throw Error('Actual chart resource was not intercepted');chartFailureChecks++;
+   const main=p.locator('main');
+   const numerical=tab==='cashflow'?main.getByRole('table').filter({has:p.getByRole('columnheader',{name:ar.cashFlow.tableColCumulative,exact:true})}):main.getByText(ar.sensitivity.varRentPerSqm,{exact:true});
+   await expect(numerical).toBeVisible();chartFailureChecks++;
+   const original=await numerical.textContent();
+   if(!original.trim())throw Error('Numerical result absent');chartFailureChecks++;
+   await p.getByTestId('locale-switch').click();
+   await expect(warning).toContainText('Only the chart is unavailable');chartFailureChecks++;
+   await p.getByTestId('locale-switch').click();
+   await expect(numerical).toHaveText(original);chartFailureChecks++;
+   await p.getByRole('button',{name:ar.tabs.dashboard,exact:true}).click();
+   await expect(p.getByRole('status',{name:/مؤشرات الأداء/})).toBeVisible();chartFailureChecks++;
+   await ctx.unroute(pattern);
+   await load();
+   await expect(main.locator('.recharts-wrapper').first()).toBeVisible({timeout:30000});chartFailureChecks++;
+   await expect(warning).toHaveCount(0);chartFailureChecks++;
+   await expect(numerical).toHaveText(original);chartFailureChecks++;
+   console.log('CHART_MIME_ISOLATION=PASS mode='+seed.mode+' tab='+tab+' browser='+engineName+' checks=11 synthetic=true');
+  }finally{await ctx.close();}
+ }
+ console.log('CHART_MIME_MATRIX=PASS checks='+chartFailureChecks+' browser='+engineName);
  if(rows.length!==40)errors.push('REGISTERED_STATE_COUNT_MISMATCH');
  const report={schemaVersion:1,browser:engineName,status:rows.every(x=>x.issues.length===0)&&errors.length===0?'PASS':'FAIL',coverageScope:'REGISTERED_RENDERED_UI_MATRIX_NOT_ALL_POSSIBLE_STATES',rows,errors,transactionAuthorized:false,professionalApproval:false};
  await fs.writeFile(DIR+'/d04-locale-matrix.json',JSON.stringify(report,null,2));

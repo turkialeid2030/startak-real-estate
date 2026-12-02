@@ -15,4 +15,12 @@ for(const [category,message] of [['window_error','Runtime error'],['unhandled_re
 for(const input of [null,undefined,{}, {category:'__proto__',surface:{value:privateText},locale:[privateText]}, {category:'constructor'}]){
  const e=sanitizeEnvelope(input);assert.equal(e.category,'unknown');assert.ok(!JSON.stringify(e).includes(privateText));
 }
+let chartChecks=0;
+for(const surface of ['cashflow-chart','sensitivity-chart']){
+ const e=sanitizeEnvelope({...data,category:'workspace-unavailable',surface,locale:'en'});
+ assert.equal(e.surface,surface);chartChecks++;
+ assert.equal(e.message,'Supplementary workspace unavailable');chartChecks++;
+ assert.ok(!JSON.stringify(e).includes(privateText));chartChecks++;
+}
+console.log('CHART_TELEMETRY_SURFACE=PASS checks='+chartChecks);
 console.log('RUNTIME_TELEMETRY_VALUE_MINIMIZATION=PASS synthetic_only=true');
