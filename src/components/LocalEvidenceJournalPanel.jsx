@@ -20,7 +20,7 @@ function ScopedEvidenceJournal({intakeRecord,candidate,verificationRecord}) {
   if(read.payload?.source?.digest!==intakeRecord.digest||read.payload.source.caseId!==scope.caseId||read.payload.candidate?.caseId!==scope.caseId) throw Object.assign(new Error('LOCAL_RECORD_SCOPE_MISMATCH'),{code:'LOCAL_RECORD_SCOPE_MISMATCH'});
   return read;
  };
- useEffect(()=>{let active=true;setJournal(null);setMessage(null);if(key){(async()=>{try{const raw=await createStorageProvider().get(key);if(raw&&active&&!writeStarted.current)setJournal(validate(raw));}catch(e){if(active)setMessage(e.code||'LOCAL_RECORD_INVALID');}})();}return()=>{active=false;};},[key]);
+ useEffect(()=>{let active=true;setJournal(null);setMessage(null);if(key){(async()=>{try{const raw=await createStorageProvider().get(key);if(raw&&active&&!writeStarted.current)setJournal(validate(raw));}catch(e){if(active&&!writeStarted.current)setMessage(e.code||'LOCAL_RECORD_INVALID');}})();}return()=>{active=false;};},[key]);
  if(!scope)return null;
  async function save(){if(pending.current||!active.current)return;pending.current=true;writeStarted.current=true;setBusy(true);try{
   if(candidate?.status!=='CANDIDATE_REQUIRES_VERIFICATION')throw Object.assign(new Error('LOCAL_RECORD_INVALID'),{code:'LOCAL_RECORD_INVALID'});

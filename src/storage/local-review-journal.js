@@ -23,7 +23,9 @@ function createLocalReviewJournal(input){
  bounded(payload);const data={version:VERSION,caseId,projectId,kind,payload:JSON.parse(JSON.stringify(payload)),recordedAt,
    provenance:'SELF_ASSERTED_LOCAL_RECORD_NOT_AUTHENTICATED',financialEngineEligible:false,transactionAuthorized:false};
  const encoded=JSON.stringify(data);if(encoded.length>2000000)invalid();
- return {...data,recordHashSha256:sha256Hex(encoded)};
+ const record={...data,recordHashSha256:sha256Hex(encoded)};
+ if(JSON.stringify(record).length>2000000)invalid();
+ return record;
 }
 function readLocalReviewJournal(text,{caseId,projectId=null,kind}={}){
  if(typeof text!=='string'||text.length>2000000)invalid();let record;try{record=JSON.parse(text);}catch{invalid();}

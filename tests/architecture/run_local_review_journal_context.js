@@ -33,6 +33,33 @@ async function main(){
  await React.act(async()=>gets[1].resolve(JSON.stringify(older)));eq(saved().textContent.includes(currentHash),true);
  eq(writes[0].key,journalKey({caseId:'A',kind:'EVIDENCE'})+':'+a.intakeRecord.digest);
  eq(writes[1].key,journalKey({caseId:'B',kind:'EVIDENCE'})+':'+b.intakeRecord.digest);
+ // Exercise the actual case-action component with deferred storage and a
+ // source-bound imported journal. No UI field or financial engine is mocked.
+ const actions=require('../../src/decision-actions/local-case-actions');
+ const actionFile=path.resolve(__dirname,'../../src/components/CaseGapActionsPanel.jsx');
+ const actionSource=fs.readFileSync(actionFile,'utf8').replace(/import React,\{([^}]+)\} from 'react';/,'const React=require("react");const {$1}=React;').replace("import DiagnosticText from './DiagnosticText.jsx';",'const DiagnosticText=()=>null;').replace('export default function','function');
+ const actionCode=(await transformWithOxc(actionSource,actionFile,{jsx:{runtime:'classic'}})).code;
+ const actionReq=createRequire(actionFile);
+ const ActionPanel=new Function('require',actionCode+'\nreturn CaseGapActionsPanel;')(name=>name==='../i18n/LocaleContext'?{useLocale:()=>({locale:'en'})}:name==='../storage/create-storage-provider'?{createStorageProvider:()=>provider}:actionReq(name));
+ const workspace=(id,value)=>({workspaceId:'SAME-WORKSPACE',projectId:'P',caseId:id,executableCase:{value},orchestration:{unresolvedLifecycleSections:['documents']}});
+ const wa=workspace('A',100),wb=workspace('B',200);
+ const makeEntry=w=>actions.createLocalCaseAction({workspace:w,section:'documents',ownerId:'owner',actorId:'recorder',dueDate:'2026-12-31',occurredAt:'2026-12-02T00:00:00Z'});
+ const registers=[],renderAction=w=>React.act(async()=>root.render(React.createElement(ActionPanel,{workspace:w,onRegisterChange:r=>registers.push(r)})));
+ const createButton=()=>document.querySelector('[data-testid="create-case-action"]');
+ const count=()=>document.querySelector('[data-testid="case-actions-count"]').textContent;
+ const fileInput=()=>document.querySelector('input[type=file]');
+ const restoreFile=async file=>React.act(async()=>{const input=fileInput();Object.defineProperty(input,'files',{configurable:true,value:[file]});input.dispatchEvent(new dom.window.Event('change',{bubbles:true}));});
+ await renderAction(wa);eq(createButton().disabled,true);
+ await React.act(async()=>gets[2].resolve(JSON.stringify(actions.exportLocalCaseActions(wa,[makeEntry(wa)]))));eq(createButton().disabled,false);eq(count().endsWith('1'),true);
+ let releaseFile;
+ await restoreFile({size:100,text:()=>new Promise(r=>{releaseFile=r;})});eq(createButton().disabled,true);
+ await renderAction(wb);eq(createButton().disabled,true);eq(count().endsWith('0'),true);
+ const before=registers.length;
+ await React.act(async()=>releaseFile(JSON.stringify(actions.exportLocalCaseActions(wa,[makeEntry(wa)]))));eq(writes.length,2);eq(registers.length,before);
+ await React.act(async()=>gets[3].resolve(null));eq(createButton().disabled,false);eq(registers.at(-1).caseId,'B');
+ const journalB=JSON.stringify(actions.exportLocalCaseActions(wb,[makeEntry(wb)]));
+ await restoreFile({size:journalB.length,text:async()=>journalB});eq(writes.length,3);eq(createButton().disabled,true);
+ await React.act(async()=>writes[2].resolve());eq(count().endsWith('1'),true);eq(registers.at(-1).caseId,'B');eq(createButton().disabled,false);
  await React.act(async()=>root.unmount());dom.window.close();
  console.log('LOCAL_REVIEW_JOURNAL_CONTEXT=PASS checks='+checks);
 }
