@@ -2,6 +2,7 @@
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const { createSecurityAuditEvent } = require('../security/authorization-audit');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 
 const PERSISTENCE_STATUS = Object.freeze({
   STORED: 'STORED',
@@ -68,6 +69,7 @@ function parseEnvelope(raw, { tenantId, workspaceId }) {
   let parsed;
   try {
     parsed = JSON.parse(raw);
+    assertPlainJson(parsed,{maxNodes:350000});
   } catch (_) {
     fail('WORKSPACE_PERSISTENCE_CORRUPT_RECORD');
   }
@@ -125,6 +127,10 @@ async function requireWorkspaceRecordAccess(envelope, identity, action, trustedR
     let grant;
     try {
       grant = await trustedRecordGrantResolver(grantScope);
+      // The resolver is trusted wiring, but its result still has to be a
+      // detached data record, not executable getters or a custom prototype.
+      assertPlainJson(grant);
+      grant = structuredClone(grant);
     } catch (_) {
       fail('WORKSPACE_RECORD_ACCESS_DENIED');
     }
@@ -244,7 +250,8 @@ function createCanonicalWorkspacePersistence({
     // otherwise mutate the original object while providerGet is awaited,
     // changing tenant, project, attribution or authority after validation.
     try {
-      workspace = JSON.parse(JSON.stringify(workspace));
+      assertPlainJson(workspace,{maxNodes:350000});
+      workspace = structuredClone(workspace);
     } catch (_) {
       fail('INVALID_CANONICAL_WORKSPACE');
     }

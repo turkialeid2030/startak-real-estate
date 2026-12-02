@@ -2,6 +2,7 @@
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const { requireAuthorizedAction, normalizePolicy } = require('../security/authorization-audit');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 
 const WORKSPACE_ACTION = Object.freeze({
   VIEW: 'VIEW_WORKSPACE',
@@ -78,6 +79,8 @@ function createCanonicalWorkspaceRuntime({ persistence, policy = DEFAULT_WORKSPA
       action: WORKSPACE_ACTION.SAVE,
       policy: normalizedPolicy,
     });
+    try{assertPlainJson(workspace,{maxNodes:350000});workspace=structuredClone(workspace);}
+    catch{fail('INVALID_CANONICAL_WORKSPACE');}
     assertCanonicalWorkspace(workspace, identity);
     return persistence.save({
       identityContext,

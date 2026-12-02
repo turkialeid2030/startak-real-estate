@@ -217,6 +217,23 @@ async function main() {
 
   await check(async () => assert.ok([...provider.values.keys()].every((key) => key.includes('tenant-a'))));
 
+  const detached=structuredClone(workspace());
+  const pending=service.saveWorkspace({authorizationHeader:'Bearer '+analystToken,workspace:detached,expectedVersion:1,operationId:'AUTH-SNAPSHOT-002',occurredAt:'2026-09-09T12:38:00Z',nowEpochSeconds:NOW});
+  detached.caseId='OTHER-CASE';detached.authority.transactionAuthorized=true;
+  const savedSnapshot=await pending;
+  await check(async()=>assert.strictEqual(savedSnapshot.data.workspace.caseId,'CASE-AUTH-001'));
+  await check(async()=>assert.strictEqual(savedSnapshot.data.workspace.authority.transactionAuthorized,false));
+  let reads=0;
+  const getterWorkspace=structuredClone(workspace());
+  Object.defineProperty(getterWorkspace,'caseId',{enumerable:true,get(){reads++;return 'CASE-AUTH-001';}});
+  await check(async()=>assert.rejects(service.saveWorkspace({authorizationHeader:'Bearer '+analystToken,workspace:getterWorkspace,expectedVersion:2,operationId:'AUTH-GETTER',nowEpochSeconds:NOW}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.rejects(service.loadWorkspace({get authorizationHeader(){reads++;return 'Bearer '+analystToken;},workspaceId:'WS-AUTH-001',nowEpochSeconds:NOW}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.strictEqual(reads,0));
+  for(const bad of [NaN,undefined,()=>true]){
+    const invalid=structuredClone(workspace());invalid.executableCase.invalid=bad;
+    await check(async()=>assert.rejects(service.saveWorkspace({authorizationHeader:'Bearer '+analystToken,workspace:invalid,expectedVersion:2,operationId:'AUTH-INVALID',nowEpochSeconds:NOW}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  }
+  await check(async()=>assert.strictEqual((await service.loadWorkspace({authorizationHeader:'Bearer '+analystToken,workspaceId:'WS-AUTH-001',nowEpochSeconds:NOW})).data.version,2));
   console.log(`AUTHENTICATED_CANONICAL_WORKSPACE_SERVICE_V1: PASS (${checks} checks)`);
 }
 

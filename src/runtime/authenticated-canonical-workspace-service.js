@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotAuthenticatedRequest}=require('./authenticated-request-snapshot');
 
 const SERVICE_STATUS = Object.freeze({
   OK: 'OK',
@@ -57,11 +58,12 @@ function createAuthenticatedCanonicalWorkspaceService({
     return result.identityContext;
   }
 
-  async function loadWorkspace({
+  async function loadWorkspace(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     const identityContext = await authenticate(authorizationHeader, nowEpochSeconds);
     const data = await runtime.loadWorkspace({
       identityContext,
@@ -81,14 +83,15 @@ function createAuthenticatedCanonicalWorkspaceService({
     });
   }
 
-  async function saveWorkspace({
+  async function saveWorkspace(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspace,
     expectedVersion,
     operationId,
     occurredAt,
     nowEpochSeconds,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     const identityContext = await authenticate(authorizationHeader, nowEpochSeconds);
     const data = await runtime.saveWorkspace({
       identityContext,

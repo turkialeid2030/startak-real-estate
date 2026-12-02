@@ -308,6 +308,11 @@ async function expectRejectCode(promiseFactory, code) {
     assert.strictEqual(Object.isFrozen(service), true);
   });
 
+  await test('PRODUCTIZATION-P8-DESCRIPTOR-BOUNDARY',async()=>{
+    const {service,calls}=createHarness();let reads=0;
+    await expectRejectCode(()=>service.inspectWorkspace({get authorizationHeader(){reads++;return 'Bearer test-token';},workspaceId:'workspace-1',operationId:'descriptor-test',occurredAt:'2026-09-09T12:00:00Z'}),'AUTHENTICATED_REQUEST_INVALID');
+    assert.strictEqual(reads,0);assert.strictEqual(calls.authenticate.length,0);assert.strictEqual(calls.loadWorkspace.length,0);
+  });
   const failed = results.filter((row) => row[1] !== 'PASS');
   console.log('');
   console.log('AUTHENTICATED_OPERATIONS_TEST_CASES=' + results.length);
