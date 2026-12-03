@@ -1,5 +1,7 @@
 'use strict';
 
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+
 const DOCUMENT_TYPE = Object.freeze({
   TITLE_DEED: 'TITLE_DEED',
   SURVEY: 'SURVEY',
@@ -84,9 +86,9 @@ function assertNonEmptyString(value, field) {
 }
 
 function normalizeIsoTimestamp(value, field) {
-  const date = value ? new Date(value) : new Date();
-  if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
-  return date.toISOString();
+  const ms = value === undefined ? Date.now() : strictCalendarDateMs(value);
+  if (!Number.isFinite(ms)) throw new TypeError(`${field} must be a valid date/time`);
+  return new Date(ms).toISOString();
 }
 
 function validateSourceLocator(locator) {
@@ -126,7 +128,7 @@ function createDocumentRecord({
   assertNonEmptyString(caseId, 'caseId');
   assertNonEmptyString(fileName, 'fileName');
   assertNonEmptyString(mimeType, 'mimeType');
-  if (!Number.isInteger(sizeBytes) || sizeBytes < 0) throw new TypeError('sizeBytes must be a non-negative integer');
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) throw new TypeError('sizeBytes must be a non-negative safe integer');
   if (typeof contentHashSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(contentHashSha256)) {
     throw new TypeError('contentHashSha256 must be a 64-character SHA-256 hex digest');
   }
@@ -179,7 +181,7 @@ function createEvidenceFact({
   assertNonEmptyString(key, 'key');
   assertNonEmptyString(valueType, 'valueType');
   assertNonEmptyString(extractionMethod, 'extractionMethod');
-  if (typeof extractionConfidence !== 'number' || extractionConfidence < 0 || extractionConfidence > 1) {
+  if (!Number.isFinite(extractionConfidence) || extractionConfidence < 0 || extractionConfidence > 1) {
     throw new TypeError('extractionConfidence must be a number between 0 and 1');
   }
   assertEnum(materiality, MATERIALITY, 'materiality');
