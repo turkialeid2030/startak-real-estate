@@ -154,7 +154,12 @@ try {
   record('FORM_CONTROLS_HAVE_ACCESSIBLE_LABELS', unlabeled.length === 0, unlabeled);
 
   const emptyButtons = await page.evaluate(() => [...document.querySelectorAll('button,[role="button"]')].filter((el) => {
-    const r = el.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0) return false;
+    // Closed details content is not exposed to the user; a nonzero DOM
+    // rectangle alone can incorrectly include skipped descendants.
+    for (let node=el;node;node=node.parentElement) {
+      if (node.tagName==='DETAILS' && !node.open && !node.querySelector(':scope > summary')?.contains(el)) return false;
+    }
+    const r = el.getBoundingClientRect(); if (r.width <= 0 || r.height <= 0 || getComputedStyle(el).visibility !== 'visible') return false;
     const name = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').trim();
     return !name;
   }).map((el) => el.outerHTML.slice(0, 180)).slice(0, 20));
