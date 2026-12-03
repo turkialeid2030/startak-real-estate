@@ -10,8 +10,12 @@ const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
  page.on('pageerror',e=>pageErrors.push(e.message));
  try{
   await page.goto(BASE,{waitUntil:'domcontentloaded',timeout:30000});
-  await page.getByTestId('owner-advanced-mode').click();
-  await expect(page.locator('body')).toHaveAttribute('data-startak-owner-view','advanced');
+  const ownerView=page.locator('body');
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view',/^(simple|advanced)$/);
+  if(await ownerView.getAttribute('data-startak-owner-view')==='simple'){
+   await page.getByTestId('owner-advanced-mode').click();
+  }
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view','advanced');
   await page.getByTestId('personal-asset-universe-select').selectOption('LAND');
   const panel=page.getByTestId('personal-phased-development-dcf');
   await expect(panel).toBeVisible({timeout:30000});
