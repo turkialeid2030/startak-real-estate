@@ -39,3 +39,12 @@ jobs:
           PGUSER: postgres
           STARTAK_CUSTODY_SERVICE_ID: ${{ job.services.postgres.id }}
         run: NODE_PATH="$RUNNER_TEMP/custody-pg-ci/node_modules" node tools/postgres-custody-live-ci.js
+      - name: Authenticated workspace HTTP with actual PostgreSQL and tenant RLS
+        env:
+          STARTAK_CUSTODY_DISPOSABLE_CI: 'true'
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGDATABASE: startak_custody_ci
+          PGUSER: postgres
+          STARTAK_CUSTODY_SERVICE_ID: ${{ job.services.postgres.id }}
+        run: NODE_PATH="$RUNNER_TEMP/custody-pg-ci/node_modules" node tools/canonical-workspace-postgres-live-ci.js
