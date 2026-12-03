@@ -1,7 +1,7 @@
 'use strict';
 
-// Synthetic loopback integration only: real RS256 verification -> HTTP -> RBAC ->
-// tenant/owner-scoped canonical persistence. NO live IdP, database or user data.
+// Loopback integration with synthetic identities only. Default memory mode is
+// unchanged; the disposable PostgreSQL CI wrapper can exercise the composed runtime.
 const assert = require('assert');
 const crypto = require('crypto');
 const { createOidcBearerAuthenticator } = require('../../src/security/oidc-bearer-authenticator');
@@ -61,7 +61,28 @@ function createAtomicMemoryProvider() {
     },
   };
 }
-async function main() {
+async function main({ postgresPool } = {}) {
+  let server;
+  if (postgresPool) {
+    const { createCanonicalWorkspaceServerRuntime } = require('../../src/server/canonical-workspace-server-composition');
+    const jwksUri = ISSUER + '.well-known/jwks.json';
+    const composed = createCanonicalWorkspaceServerRuntime({
+      config: { issuer: ISSUER, audience: AUDIENCE, jwksUri, tenantRoutingMode: 'TOKEN_CLAIM',
+        allowedOrigins: ['https://app.startak.example'], enableOperationsInspection: true,
+        jwt: { clockToleranceSeconds: 0, maxTokenAgeSeconds: 600 } },
+      pool: postgresPool,
+      fetchImpl: async (url) => {
+        assert.strictEqual(url, jwksUri);
+        return new Response(JSON.stringify({ keys: [{ ...keys.publicKey.export({ format: 'jwk' }), alg: 'RS256', use: 'sig', kid: KID }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+      requestIdFactory: () => 'CI-LOOPBACK-REQ',
+    });
+    const readiness = await composed.probeDependencies();
+    assert.strictEqual(readiness.ready, true);
+    assert.strictEqual(readiness.productionQualified, false);
+    server = composed.server;
+  } else {
   const provider = createAtomicMemoryProvider();
   const jwksProvider = {
     async getJwks() {
@@ -76,10 +97,11 @@ async function main() {
   const runtime = createCanonicalWorkspaceRuntime({ persistence });
   const service = createAuthenticatedCanonicalWorkspaceService({ authenticator, runtime });
   const operationsService=createAuthenticatedOperationsService({authenticator,workspaceService:service});
-  const server = createNodeHttpServer({
+  server = createNodeHttpServer({
     service, operationsService, allowedOrigins: ['https://app.startak.example'],
     requestIdFactory: () => 'CI-LOOPBACK-REQ',
   });
+  }
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
@@ -273,9 +295,15 @@ async function main() {
       for(const suffix of ['committee','reporting','decision-intelligence'])assert.strictEqual((await req({route:adminPath+'/'+suffix,token:admin})).code,404);
       const r=await req({route:adminPath,token:admin});assert.strictEqual(r.body.data.version,1);assert.strictEqual(r.body.data.history.length,1);
     });
-    console.log('AUTHENTICATED_WORKSPACE_HTTP_E2E_V1: PASS (' + checks + ' synthetic loopback checks; NO LIVE IdP/DB)');
+    if (postgresPool) {
+      console.log('AUTHENTICATED_WORKSPACE_HTTP_POSTGRES_E2E: PASS checks=' + checks + ' real_database=true synthetic_identity=true production=false');
+    } else {
+      console.log('AUTHENTICATED_WORKSPACE_HTTP_E2E_V1: PASS (' + checks + ' synthetic loopback checks; NO LIVE IdP/DB)');
+    }
+    return checks;
   } finally {
     await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+module.exports = { main };
+if (require.main === module) main().catch(error => { console.error(error); process.exitCode = 1; });
