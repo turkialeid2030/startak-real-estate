@@ -1,4 +1,6 @@
 'use strict';
+const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const INTEGRATION_OPERATION = Object.freeze({
   READ: 'READ',
@@ -28,31 +30,6 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
-function clonePlainData(value, path = 'payload', seen = new Set()) {
-  if (value === null || ['string', 'number', 'boolean'].includes(typeof value)) return value;
-  if (value === undefined) return undefined;
-  if (typeof value !== 'object') throw new TypeError(`${path} must contain JSON-like data only`);
-  if (seen.has(value)) throw new TypeError(`${path} must not contain circular references`);
-  seen.add(value);
-
-  let clone;
-  if (Array.isArray(value)) {
-    clone = value.map((item, index) => clonePlainData(item, `${path}[${index}]`, seen));
-  } else {
-    const prototype = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
-      throw new TypeError(`${path} must contain plain objects only`);
-    }
-    clone = {};
-    for (const [key, child] of Object.entries(value)) {
-      clone[key] = clonePlainData(child, `${path}.${key}`, seen);
-    }
-  }
-
-  seen.delete(value);
-  return clone;
-}
-
 function requireString(value, field) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new TypeError(`${field} must be a non-empty string`);
@@ -76,7 +53,7 @@ function requireEnum(value, enumObject, field) {
 
 function normalizeIsoTimestamp(value, field) {
   requireString(value, field);
-  const date = new Date(value);
+  const date = new Date(strictCalendarDateMs(value));
   if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
   return date.toISOString();
 }
@@ -136,7 +113,10 @@ function normalizeWriteTarget(operation, writeTarget) {
   return requireEnum(writeTarget, INTEGRATION_WRITE_TARGET, 'writeTarget');
 }
 
-function createIntegrationEnvelope({
+function createIntegrationEnvelope(input = {}) {
+  if(!isPlainJson(input))throw new TypeError("Integration data must contain plain objects only and valid JSON values");
+  requireObject(input,"integration envelope");
+  const {
   adapterId,
   operation,
   caseId,
@@ -149,14 +129,14 @@ function createIntegrationEnvelope({
   contentHashSha256,
   requestedBy,
   writeTarget = null,
-} = {}) {
+} = input;
   const normalizedOperation = requireEnum(operation, INTEGRATION_OPERATION, 'operation');
   const normalizedCaseId = requireString(caseId, 'caseId');
   const normalizedProjectId = requireString(projectId, 'projectId');
   const rawPayload = requireObject(payload, 'payload');
 
-  assertScopedPayload(rawPayload, normalizedCaseId, normalizedProjectId);
-  const normalizedPayload = clonePlainData(rawPayload);
+  const normalizedPayload = structuredClone(rawPayload);
+  assertScopedPayload(normalizedPayload, normalizedCaseId, normalizedProjectId);
 
   const normalizedWriteTarget = normalizeWriteTarget(normalizedOperation, writeTarget);
   const humanApprovalRequired = normalizedOperation === INTEGRATION_OPERATION.PROPOSE_WRITE;

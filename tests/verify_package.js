@@ -2,29 +2,46 @@
 // Proves the package is fully self-contained: builds, runs every regression
 // test, confirms zero external /mnt/user-data dependency, and verifies the
 // source-bound release manifest emitted into the built artifact.
-const { execSync } = require('child_process');
+const {runNpmSync}=require('../tools/portable-npm');
+const {runRegressionScript}=require('../tools/regression-process-boundary');
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
 const pkg = require('../package.json');
-const glob = (dir, ext) => fs.readdirSync(dir).filter((f) => f.endsWith(ext)).map((f) => path.join(dir, f));
+const ROOT = path.resolve(__dirname, '..');
+const { discoverRegressionTests } = require('../tools/regression-test-discovery');
 
+// Accept only exact discovered test identifiers, never arbitrary child output.
+function safePackageFailureEvidence(output, discovered) {
+  const known=new Set(discovered.map(file=>file.split(path.sep).join('/')));
+  const results=new Set();
+  for(const line of String(output||'').split(/\r?\n/)){
+    const match=/^(REGRESSION_FAILED_FILE|REGRESSION_TIMEOUT)=(tests\/[A-Za-z0-9._/-]+\.js)$/.exec(line);
+    if(match&&known.has(match[2]))results.add(line);
+  }
+  return [...results];
+}
+
+function verifyPackage({reuseExistingBuild=false}={}) {
+if(typeof reuseExistingBuild!=='boolean')throw Error('PACKAGE_BUILD_MODE_INVALID');
+// Standalone invocation always builds. Only the canonical release orchestrator
+// calls this internal function after its own successful fresh production build.
 console.log('=== STEP 1: build ===');
-execSync('npm run build', { stdio: 'inherit' });
+if(!reuseExistingBuild)runNpmSync(['run','build'], { cwd: ROOT, stdio: 'inherit' });
+else {
+ if(!fs.existsSync(path.join(ROOT,'dist','assets'))||!fs.existsSync(path.join(ROOT,'dist','release-manifest.json'))||!fs.existsSync(path.join(ROOT,'dist','asset-manifest.json')))throw Error('PACKAGE_EXISTING_BUILD_MISSING');
+ console.log('PACKAGE_BUILD_REUSED_IN_CANONICAL_PROCESS=true');
+}
 
 console.log('');
 console.log('=== STEP 2: full regression ===');
-const testDirs = ['tests/characterization', 'tests/architecture', 'tests/defects', 'tests/runtime'];
-let total = 0, passed = 0;
+const tests = discoverRegressionTests(ROOT);
+const total = tests.length;
+let passed = 0;
 const failures = [];
-for (const dir of testDirs) {
-  if (!fs.existsSync(dir)) continue;
-  for (const f of glob(dir, '.js')) {
-    if (!f.includes('run_') && !dir.includes('defects') && !dir.includes('runtime')) continue;
-    total++;
-    try { execSync(`node ${f}`, { stdio: 'pipe' }); passed++; }
-    catch (e) { failures.push(f); }
-  }
+for (const file of tests) {
+  try { runRegressionScript(ROOT,file); passed++; }
+  catch (error) { failures.push(file); console.log('REGRESSION_FAILED_FILE='+file.split(path.sep).join('/')); if(error?.code==='ETIMEDOUT')console.log('REGRESSION_TIMEOUT='+file.split(path.sep).join('/')); }
 }
 console.log(`REGRESSION_TOTAL=${total} PASSED=${passed} FAILED=${total - passed}`);
 if (failures.length) console.log('FAILED_FILES:', failures.join(', '));
@@ -96,4 +113,7 @@ try {
 } catch (error) { console.log('FINAL_ASSET_MANIFEST=FAIL ' + error.message); }
 const ok = (total - passed === 0) && externalFiles === 0 && manifestOk && assetManifestOk;
 console.log(ok ? 'VERIFY_PACKAGE=PASS' : 'VERIFY_PACKAGE=FAIL');
-process.exit(ok ? 0 : 1);
+return ok;
+}
+if(require.main===module)process.exit(verifyPackage()?0:1);
+module.exports={verifyPackage,safePackageFailureEvidence};

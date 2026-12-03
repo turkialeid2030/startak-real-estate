@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const {
   STAGING_QUALIFICATION_STATUS,
+  verifyCompletedStagingPostgresQualification,
 } = require('./controlled-staging-postgres-qualification');
 
 const API_SECURITY_STATUS = Object.freeze({
@@ -84,7 +85,7 @@ function sha256(value) {
 
 function normalizeResponse(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('requestExecutor must return an object');
-  const statusCode = Number(value.statusCode);
+  const statusCode = value.statusCode;
   if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
     throw new TypeError('requestExecutor response statusCode must be an HTTP status');
   }
@@ -97,6 +98,7 @@ function normalizeResponse(value) {
 function extractWorkspaceId(body) {
   const direct = body?.data?.workspaceId;
   const nested = body?.data?.workspace?.workspaceId;
+  if(direct!==undefined&&nested!==undefined&&direct!==nested)return null;
   if (typeof nested === 'string' && nested.trim()) return nested.trim();
   if (typeof direct === 'string' && direct.trim()) return direct.trim();
   return null;
@@ -168,9 +170,15 @@ function buildResult({
 function createControlledStagingApiSecurityQualification({
   requestExecutor = defaultRequestExecutor,
   adminInspector,
+  approvedApiTargets = [],
 } = {}) {
   if (typeof requestExecutor !== 'function') throw new TypeError('requestExecutor must be a function');
   if (typeof adminInspector !== 'function') throw new TypeError('adminInspector must be a function');
+  if(!Array.isArray(approvedApiTargets))throw new TypeError('approvedApiTargets must be an array');
+  // Host-owned configuration, never read from the per-request input.
+  const targets=approvedApiTargets.map(v=>Object.freeze({environment:normalizeEnvironment(v.environment),targetApiRef:requiredString(v.targetApiRef,'targetApiRef'),targetDatabaseRef:requiredString(v.targetDatabaseRef,'targetDatabaseRef'),apiBaseUrl:normalizeApiBaseUrl(v.apiBaseUrl)}));
+  const targetKeys=targets.map(v=>JSON.stringify([v.environment,v.targetApiRef,v.targetDatabaseRef]));
+  if(new Set(targetKeys).size!==targetKeys.length)throw new TypeError('duplicate approved API target scope');
 
   return async function qualify({
     postgresQualification,
@@ -190,22 +198,33 @@ function createControlledStagingApiSecurityQualification({
     const apiRef = requiredString(targetApiRef, 'targetApiRef');
     const databaseRef = requiredString(targetDatabaseRef, 'targetDatabaseRef');
     const baseUrl = normalizeApiBaseUrl(apiBaseUrl);
+    if(!targets.some(v=>v.environment===env&&v.targetApiRef===apiRef&&v.targetDatabaseRef===databaseRef&&v.apiBaseUrl===baseUrl))throw new Error('API_TARGET_NOT_APPROVED');
     const wsId = normalizeWorkspaceId(workspaceId);
     const tenantAHeader = requiredBearerHeader(tenantAAuthorizationHeader, 'tenantAAuthorizationHeader');
     const tenantBHeader = requiredBearerHeader(tenantBAuthorizationHeader, 'tenantBAuthorizationHeader');
     const adminHeader = requiredBearerHeader(adminAuthorizationHeader, 'adminAuthorizationHeader');
     const nonAdminHeader = requiredBearerHeader(nonAdminAuthorizationHeader, 'nonAdminAuthorizationHeader');
     const timestamp = requiredString(testedAt, 'testedAt');
+    if (!Number.isFinite(Date.parse(timestamp))) throw new TypeError('testedAt must be a valid timestamp');
+    if(Date.parse(timestamp)>Date.now())throw new TypeError('testedAt must not be in the future');
+    const credentialValues = [tenantAHeader, tenantBHeader, adminHeader, nonAdminHeader].map(header => header.replace(/^Bearer\s+/i, ''));
+    if (new Set(credentialValues).size !== credentialValues.length) {
+      throw new TypeError('qualification requires distinct role credentials');
+    }
     const opId = requiredString(operationId, 'operationId');
 
     const postgresComplete = Boolean(
       postgresQualification
       && postgresQualification.status === STAGING_QUALIFICATION_STATUS.STAGING_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED
       && postgresQualification.environment === env
-      && postgresQualification.targetDatabaseRef === databaseRef,
+      && postgresQualification.targetDatabaseRef === databaseRef
+      && typeof postgresQualification.evidenceBundle?.bundleHashSha256 === 'string'
+      && /^[a-f0-9]{64}$/i.test(postgresQualification.evidenceBundle.bundleHashSha256)
+      && postgresQualification.productionQualified === false
+      && verifyCompletedStagingPostgresQualification(postgresQualification,timestamp),
     );
-    const postgresQualificationRef = postgresQualification?.evidenceBundle?.bundleHashSha256
-      ? `sha256:${postgresQualification.evidenceBundle.bundleHashSha256}`
+    const postgresQualificationRef = postgresComplete
+      ? `sha256:${postgresQualification.evidenceBundle.bundleHashSha256.toLowerCase()}`
       : null;
 
     if (!postgresComplete) {
@@ -292,9 +311,14 @@ function createControlledStagingApiSecurityQualification({
         workspaceId: wsId,
         operationId: `${opId}:admin`,
         occurredAt: timestamp,
+        environment:env,targetApiRef:apiRef,targetDatabaseRef:databaseRef,apiBaseUrl:baseUrl,
       });
       adminAllowed = Boolean(adminResult && adminResult.readOnly === true && adminResult.secretsExposed === false);
-      adminScopeMatched = Boolean(adminResult?.scope?.workspaceId === wsId && adminResult?.scope?.tenantId);
+      const directTenant=tenantAResponse.body?.data?.tenantId,nestedTenant=tenantAResponse.body?.data?.workspace?.tenantId;
+      const tenantId=directTenant!==undefined&&nestedTenant!==undefined&&directTenant!==nestedTenant?null:directTenant??nestedTenant;
+      adminScopeMatched = Boolean(adminResult?.scope?.workspaceId === wsId
+        && typeof tenantId === 'string' && tenantId.trim()
+        && adminResult?.scope?.tenantId === tenantId);
     } catch (error) {
       adminFailureCode = sanitizeErrorCode(error);
     }
@@ -305,6 +329,7 @@ function createControlledStagingApiSecurityQualification({
         workspaceId: wsId,
         operationId: `${opId}:non-admin`,
         occurredAt: timestamp,
+        environment:env,targetApiRef:apiRef,targetDatabaseRef:databaseRef,apiBaseUrl:baseUrl,
       });
     } catch (error) {
       nonAdminFailureCode = sanitizeErrorCode(error);
@@ -353,10 +378,39 @@ function createControlledStagingApiSecurityQualification({
   };
 }
 
+// Structural revalidation of the P15 evidence envelope, not authentication
+// of the external API, role identities or the separately retained P14 source.
+function verifyCompletedStagingApiSecurityQualification(value,asOf){
+ try{
+  const exact=(v,keys)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+  const allTrue=(v,keys)=>exact(v,keys)&&keys.every(k=>v[k]===true);
+  if(value?.schemaVersion!==1||value.status!==API_SECURITY_STATUS.STAGING_API_SECURITY_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED||
+    value.productionQualified!==false||!exact(value.authority,Object.keys(AUTHORITY))||Object.keys(AUTHORITY).some(k=>value.authority[k]!==false))return false;
+  const {environment,targetApiRef,targetDatabaseRef,workspaceId,postgresQualificationRef,apiEvidence:a,adminApplicationPathEvidence:b}=value;
+  if(normalizeEnvironment(environment)!==environment||requiredString(targetApiRef,'targetApiRef')!==targetApiRef||requiredString(targetDatabaseRef,'targetDatabaseRef')!==targetDatabaseRef||normalizeWorkspaceId(workspaceId)!==workspaceId||typeof postgresQualificationRef!=='string'||!/^sha256:[a-f0-9]{64}$/.test(postgresQualificationRef))return false;
+  const apiKeys=['schemaVersion','environment','targetApiRef','workspaceId','testedAt','checks','observedStatusCodes'];
+  const adminKeys=['schemaVersion','environment','targetApiRef','targetDatabaseRef','workspaceId','testedAt','checks','adminFailureCode','nonAdminFailureCode','ownerOrAdminApplicationPathTested','databaseOwnerOrBypassRlsPathTestedHere'];
+  for(const [stage,keys,prefix] of [[a,apiKeys,'api-idor-bola'],[b,adminKeys,'admin-application-path']]){
+   if(!exact(stage,[...keys,'evidenceRef','productionSecurityVerifiedByThisModule'])||stage.schemaVersion!==1||stage.environment!==environment||stage.targetApiRef!==targetApiRef||stage.workspaceId!==workspaceId||stage.productionSecurityVerifiedByThisModule!==false)return false;
+   const core=Object.fromEntries(keys.map(k=>[k,stage[k]]));
+   if(stage.evidenceRef!==buildEvidenceRef(prefix,core))return false;
+  }
+  const at=Date.parse(asOf),tested=Date.parse(a.testedAt);
+  if(typeof asOf!=='string'||typeof a.testedAt!=='string'||!Number.isFinite(at)||!Number.isFinite(tested)||at>Date.now()||tested>at||b.testedAt!==a.testedAt||b.targetDatabaseRef!==targetDatabaseRef)return false;
+  if(!allTrue(a.checks,['tenantAReadAllowed','crossTenantReadDenied','unauthenticatedReadDenied','objectReferenceNotDisclosedCrossTenant'])||
+    !exact(a.observedStatusCodes,['tenantA','crossTenant','unauthenticated'])||a.observedStatusCodes.tenantA!==200||![403,404].includes(a.observedStatusCodes.crossTenant)||a.observedStatusCodes.unauthenticated!==401)return false;
+  if(!allTrue(b.checks,['adminReadOnlyInspectionAllowed','adminScopeMatchesWorkspace','nonAdminInspectionDenied','privilegedApplicationPathDoesNotClaimProduction'])||
+    b.adminFailureCode!==null||!['ROLE_NOT_AUTHORIZED','ACTION_NOT_IN_POLICY','FORBIDDEN'].includes(b.nonAdminFailureCode)||b.ownerOrAdminApplicationPathTested!==true||b.databaseOwnerOrBypassRlsPathTestedHere!==false)return false;
+  const expected=buildResult({status:value.status,environment,targetApiRef,targetDatabaseRef,workspaceId,postgresQualificationRef,apiEvidence:structuredClone(a),adminApplicationPathEvidence:structuredClone(b)});
+  return exact(value,Object.keys(expected))&&value.bundleHashSha256===expected.bundleHashSha256&&value.apiEvidenceRef===expected.apiEvidenceRef&&value.adminApplicationPathEvidenceRef===expected.adminApplicationPathEvidenceRef&&value.semantics===expected.semantics;
+ }catch{return false;}
+}
+
 module.exports = {
   API_SECURITY_STATUS,
   AUTHORITY,
   ALLOWED_ENVIRONMENTS,
   defaultRequestExecutor,
   createControlledStagingApiSecurityQualification,
+  verifyCompletedStagingApiSecurityQualification,
 };

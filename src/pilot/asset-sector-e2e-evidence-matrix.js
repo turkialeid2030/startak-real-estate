@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('node:crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {ASSET_CLASS} = require('../project-model/project-profile');
 
 const VERSION = 'C57_ASSET_CLASS_E2E_EVIDENCE_MATRIX_V2_ALL_CLASSES';
@@ -39,7 +39,7 @@ const HASH = /^[a-f0-9]{64}$/i;
 function present(v) { return typeof v === 'string' && v.trim().length > 0; }
 function validTimestamp(v) { return present(v) && Number.isFinite(Date.parse(v)); }
 function freeze(v) { if (v && typeof v === 'object' && !Object.isFrozen(v)) { Object.values(v).forEach(freeze); Object.freeze(v); } return v; }
-function digest(v) {return crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');}
+function digest(v) {return sha256Hex(JSON.stringify(v));}
 /**
  * Intake evidence matrix, not a simulator or UI assertion. The engineering
  * result cannot become real-human-UAT approval, accredited valuation or launch.

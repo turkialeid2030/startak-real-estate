@@ -16,8 +16,8 @@ function board(program,registry,{asOf=program?.preparedAt,evidence={}}={}){
    registry.mapping.length!==program.workstreams.length)return {status:'INVALID_ISSUE_REGISTRY',errors:['ISSUE_REGISTRY_INVALID'],commercialGoLiveAuthorized:false};
  const pairs=new Map();
  for(const r of registry.mapping){
-  if(!r||!ID.test(r.id||'')||pairs.has(r.id)||!Number.isInteger(r.issue)||
-    r.issue<1||r.url!==`https://github.com/turkialeid2030/startak-real-estate/issues/${r.issue}`||
+  if(!r||typeof r.id!=='string'||!ID.test(r.id)||pairs.has(r.id)||!Number.isInteger(r.issue)||
+    r.issue!==749+Number(r.id.slice(1))||r.url!==`https://github.com/turkialeid2030/startak-real-estate/issues/${r.issue}`||
     [...pairs.values()].some(x=>x.issue===r.issue))
     return {status:'INVALID_ISSUE_REGISTRY',errors:['ISSUE_REGISTRY_INVALID'],commercialGoLiveAuthorized:false};
   pairs.set(r.id,r);
@@ -26,7 +26,7 @@ function board(program,registry,{asOf=program?.preparedAt,evidence={}}={}){
   return {status:'INVALID_ISSUE_REGISTRY',errors:['ISSUE_REGISTRY_MISSING_STREAM'],commercialGoLiveAuthorized:false};
  const now=parseDay(asOf),start=parseDay(program.preparedAt);
  if(now===null||start===null)return {status:'INVALID_REPORT_DATE',errors:['AS_OF_DATE_INVALID'],commercialGoLiveAuthorized:false};
- const state=assessQualificationProgram(program,evidence);
+ const state=assessQualificationProgram(program,evidence,{asOf});
  if(!state.technicalPlanningRegistryValid)
   return {status:'INVALID_EVIDENCE_INDEX',errors:state.errors,commercialGoLiveAuthorized:false};
  const evidenceById=new Map(state.workstreams.map(w=>[w.id,w]));

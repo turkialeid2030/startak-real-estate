@@ -1,0 +1,15 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {npmInvocation,runNpmSync}=require('../../tools/portable-npm');
+const execPath='C:\\Program Files\\nodejs\\node.exe';
+const expected='C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js';
+const args=['run','build','--','literal & value'];
+assert.deepEqual(npmInvocation(args,{platform:'linux'}),{command:'npm',args});
+assert.deepEqual(npmInvocation(args,{platform:'win32',execPath,isFile:p=>p===expected}),{command:execPath,args:[expected,...args]});
+assert.throws(()=>npmInvocation(args,{platform:'win32',execPath,isFile:()=>false}),/NPM_CLI_UNAVAILABLE/);
+assert.throws(()=>npmInvocation(args,{platform:'win32',execPath:'node.exe',isFile:()=>true}),/NPM_NODE_PATH_INVALID/);
+assert.throws(()=>npmInvocation('run build'),/NPM_ARGUMENTS_INVALID/);
+assert.throws(()=>npmInvocation(['run',1]),/NPM_ARGUMENTS_INVALID/);
+const version=String(runNpmSync(['--version'],{encoding:'utf8',timeout:15000})).trim();
+assert.match(version,/^\d+\.\d+\.\d+/);
+console.log('PORTABLE_NPM_INVOCATION=PASS checks=7');

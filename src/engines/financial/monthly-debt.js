@@ -10,7 +10,7 @@ const {
   toRate,
   rateDivInt,
   roundDiv,
-  moneyMulRate,
+  floorNonnegativeProduct,
   fixedPointAnnuityPayment,
 } = require('./precision');
 
@@ -197,16 +197,24 @@ function annualizeMonthlySchedule(monthlySchedule) {
 }
 
 function minimumDscr(annualNoi, annualDebtService) {
+  if (!Array.isArray(annualNoi) || !Array.isArray(annualDebtService)) return null;
   let min = Infinity;
   let evaluated = 0;
+  // The caller may deliberately supply a shorter investment holding horizon.
+  // Validate every paired period; never treat missing debt as zero service.
   const count = Math.min(annualNoi.length, annualDebtService.length);
   for (let i = 0; i < count; i += 1) {
-    const ds = fromMoney(toMoney(annualDebtService[i] || 0));
-    if (ds <= 0) continue;
+    const rawDebt = annualDebtService[i];
+    if (!Number.isFinite(rawDebt) || rawDebt < 0) return null;
+    if (rawDebt === 0) continue;
+    const ds = fromMoney(toMoney(rawDebt));
+    if (!Number.isFinite(ds) || ds <= 0) return null;
     const noi = annualNoi[i];
     if (!Number.isFinite(noi)) return null;
     const normalizedNoi = fromMoney(toMoney(noi));
-    min = Math.min(min, normalizedNoi / ds);
+    const ratio = normalizedNoi / ds;
+    if (!Number.isFinite(ratio)) return null;
+    min = Math.min(min, ratio);
     evaluated += 1;
   }
   return evaluated === 0 ? null : min;
@@ -222,6 +230,20 @@ function buildMonthlyDebtPlan(principal, annualRate, tenorYears, options = {}) {
   };
 }
 
+// Distinguish supplied forecast years from an explicitly selected extension.
+function prepareDebtSizingNoi(annualNoi,tenorYears,allowNoiExtension=false){
+  const requiredYears=Math.ceil(normalizeTenorMonths(tenorYears)/12);
+  const supplied=Array.isArray(annualNoi)?Array.from(annualNoi.slice(0,requiredYears)):[];
+  const valid=supplied.length>0&&supplied.every(Number.isFinite);
+  const fullTenorSupplied=valid&&supplied.length===requiredYears;
+  const extend=valid&&!fullTenorSupplied&&allowNoiExtension===true;
+  const values=valid&&(fullTenorSupplied||extend)?supplied.slice():[];
+  while(extend&&values.length<requiredYears)values.push(values.at(-1));
+  return {values,coverage:{requiredYears,suppliedYears:supplied.length,
+    assumedYears:extend?requiredYears-supplied.length:0,fullTenorSupplied,
+    method:fullTenorSupplied?'SUPPLIED_FORECAST':extend?'REPEAT_LAST_NOI_ASSUMPTION':'INSUFFICIENT_OR_INVALID_NOI'}};
+}
+
 function sizeDebtByLtvAndDscr({
   costBase,
   ltv,
@@ -230,6 +252,7 @@ function sizeDebtByLtvAndDscr({
   annualRate,
   tenorYears,
   options = {},
+  allowNoiExtension = false,
 }) {
   [
     ['costBase', costBase], ['ltv', ltv], ['minDscrThreshold', minDscrThreshold],
@@ -240,9 +263,11 @@ function sizeDebtByLtvAndDscr({
   if (minDscrThreshold <= 0) throw new RangeError('minDscrThreshold must be > 0');
   if (!Array.isArray(annualNoi) || annualNoi.length === 0) throw new RangeError('annualNoi must be a non-empty array');
 
-  const ltvLimit = moneyMulRate(costBase, ltv);
-  if (ltvLimit <= 0 || annualNoi.some((noi) => !Number.isFinite(noi) || noi <= 0)) {
+  const {values:sizingNoi,coverage:noiCoverage}=prepareDebtSizingNoi(annualNoi,tenorYears,allowNoiExtension);
+  const ltvLimit = floorNonnegativeProduct(costBase, ltv, 2);
+  if (ltvLimit <= 0 || sizingNoi.length===0 || sizingNoi.some((noi) => noi <= 0)) {
     return {
+      noiCoverage,
       ltvLimit,
       dscrLimit: 0,
       loanAmount: 0,
@@ -255,13 +280,14 @@ function sizeDebtByLtvAndDscr({
   const evaluate = (principal) => {
     const normalizedPrincipal = fromMoney(toMoney(principal));
     const plan = buildMonthlyDebtPlan(normalizedPrincipal, annualRate, tenorYears, options);
-    const dscr = minimumDscr(annualNoi, plan.annualDebtService);
+    const dscr = minimumDscr(sizingNoi, plan.annualDebtService);
     return { principal: normalizedPrincipal, plan, dscr };
   };
 
   const atLtv = evaluate(ltvLimit);
   if (atLtv.dscr !== null && atLtv.dscr >= minDscrThreshold) {
     return {
+      noiCoverage,
       ltvLimit,
       dscrLimit: ltvLimit,
       loanAmount: ltvLimit,
@@ -289,6 +315,7 @@ function sizeDebtByLtvAndDscr({
 
   const dscrLimit = fromMoney(best);
   return {
+    noiCoverage,
     ltvLimit,
     dscrLimit,
     loanAmount: dscrLimit,
@@ -305,5 +332,6 @@ module.exports = {
   annualizeMonthlySchedule,
   minimumDscr,
   buildMonthlyDebtPlan,
+  prepareDebtSizingNoi,
   sizeDebtByLtvAndDscr,
 };

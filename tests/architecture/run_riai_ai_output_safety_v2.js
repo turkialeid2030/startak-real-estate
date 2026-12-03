@@ -65,12 +65,16 @@ const sameOriginIndex = gateway.indexOf('const sameOrigin = validateSameOriginRe
 const accessIndex = gateway.indexOf('const access = await resolveAccess(request, env, body);');
 const budgetIndex = gateway.indexOf('const outputBudget = providerOutputBudget(env);');
 const tokenBudgetIndex = gateway.indexOf('const tokenBudget = await reserveGatewayQuota(');
-const providerFetchIndex = gateway.indexOf('providerResponse = await fetch(provider.url.toString()');
+const providerFetchIndex = gateway.indexOf('providerResponse = await transport.fetch(provider.url.toString()');
 assert(sameOriginIndex >= 0);
 assert(accessIndex > sameOriginIndex);
 assert(budgetIndex > accessIndex);
 assert(tokenBudgetIndex > budgetIndex);
 assert(providerFetchIndex > tokenBudgetIndex);
+const providerTransport = gateway.slice(providerFetchIndex,gateway.indexOf('} catch (error)',providerFetchIndex));
+assert(providerTransport.includes("redirect:'error'"));
+assert(gateway.includes('const transport = transportDeadline(PROVIDER_TIMEOUT_MS);'));
+assert(gateway.includes('transport.read(providerResponse,MAX_PROVIDER_BYTES)'));
 
 assert(docs.includes('Prompt-injection boundary'));
 assert(docs.includes('RIAI_AI_MAX_OUTPUT_TOKENS'));

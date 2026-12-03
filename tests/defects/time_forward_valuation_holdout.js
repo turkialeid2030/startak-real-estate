@@ -150,5 +150,15 @@ isHold(go({slices:Array.from({length:129},(_,i)=>({
   ...policy().slices[0],value:'Region-'+i
 }))}),
   STATUS.HOLD_PROTOCOL,'REGISTERED_SLICES_LIMIT_EXCEEDED');
+let reads=0;
+const malicious=policy();Object.defineProperty(malicious,'modelVersion',{enumerable:true,get(){reads++;return 'synthetic-v1';}});
+isHold(evaluateTimeForwardHoldout({protocol:malicious,observations:original}),STATUS.HOLD_PROTOCOL,'PROTOCOL_INPUT_INVALID');
+const maliciousRow=obs(1);Object.defineProperty(maliciousRow,'startakValue',{enumerable:true,get(){reads++;return 1100000;}});
+isHold(go({},[maliciousRow,obs(2)]),STATUS.HOLD_COHORT,'COHORT_INPUT_INVALID');
+isHold(go({},[,obs(2)]),STATUS.HOLD_COHORT,'COHORT_INPUT_INVALID');
+assert.equal(reads,0);checks++;
+const appraisal=go({},[obs(1),obs(2,{comparatorType:'INDEPENDENT_APPRAISAL'})]);
+isHold(appraisal,STATUS.HOLD_COHORT,'COHORT_INTEGRITY_FAILED');
+assert.ok(appraisal.details.some(x=>x.code==='EXECUTED_TRANSACTION_REQUIRED'));checks++;
 console.log('N06_TIME_FORWARD_HOLDOUT=PASS checks='+checks+
   ' UNVERIFIED_EXTERNAL_AUTHORITIES_REMAIN_FALSE=PASS');

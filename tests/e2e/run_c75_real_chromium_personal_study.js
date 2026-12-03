@@ -21,7 +21,8 @@ async function download(page,selector){
  const errors=[];
  page.on('pageerror',e=>errors.push(e.message));
  try{
-  await page.goto(BASE,{waitUntil:'domcontentloaded',timeout:30000});
+  const advancedUrl=new URL(BASE);advancedUrl.searchParams.set('ownerView','advanced');
+  await page.goto(advancedUrl.href,{waitUntil:'domcontentloaded',timeout:30000});
   const panel=page.getByTestId('c75-personal-research-workspace');
   await expect(panel).toBeVisible({timeout:25000});
   await expect(panel).toHaveAttribute('dir','rtl');
@@ -32,13 +33,15 @@ async function download(page,selector){
   const first=JSON.parse(initial.content);
   ok(first.purpose==='PERSONAL_INVESTMENT_RESEARCH','real browser exported personal-purpose draft');
   const labels={
-   PRELIMINARY_VALUE_CALCULATED:'مؤشر قيمة أولي محسوب',
-   METHOD_INDICATIONS_ONLY:'مؤشرات مناهج متاحة للمراجعة',
-   SPECIALIST_INPUTS_ONLY:'مسودة بيانات عقار متخصص',
-   INPUTS_REQUIRED:'المدخلات غير مكتملة',
+   PRELIMINARY_VALUE_CALCULATED:'مؤشر تقييم إضافي أولي غير معتمد',
+   METHOD_INDICATIONS_ONLY:'مؤشرات مناهج تقييم إضافية فقط',
+   SPECIALIST_INPUTS_ONLY:'مدخلات تقييم متخصص أولية',
+   INPUTS_REQUIRED:'التقييم الإضافي يحتاج مدخلات وأدلة',
   };
   ok(displayedInitialStatus===labels[first.reportStatus],
-   'download matches the visible localized research status');
+   'download matches the separate localized additional-valuation status');
+  ok((await panel.getByTestId('c75-financial-status').innerText()).includes('الحساب المالي'),
+   'financial computation status is independently visible instead of conflated with appraisal inputs');
   if(first.reportStatus!=='PRELIMINARY_VALUE_CALCULATED'){
    ok(first.preliminaryValue===null,'no calculator output is invented for incomplete stage');
   }else{

@@ -120,4 +120,25 @@ assert.ok(notBracketed.blockers.includes('XIRR_ROOT_NOT_BRACKETED'));
 assert.ok(Number.isNaN(xnpv(-1, annual)));
 assert.ok(Number.isNaN(xnpv(Number.NaN, annual)));
 
+// Independent same-day netting identities; input ordering cannot change an
+// economically identical dated return or create an artificial sign change.
+let nettingChecks=0;
+const permutations=([a,b,c])=>[[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]];
+for(const [amounts,net] of [[[0.1,0.2,-0.3],0],[[1e16,0.01,-1e16],0.01],[[1e308,1e308,-1e308],1e308],[[1e-100,2e-100,-3e-100],0]]){
+ for(const permutation of permutations(amounts)){
+  const rows=permutation.map(amount=>({date:'2025-12-31',amount}));
+  assert.strictEqual(normalizeCashflows(rows)[0].amount,net);nettingChecks++;
+  assert.strictEqual(xnpv(0,rows),net);nettingChecks++;
+  if(net===0){
+   const result=solveDatedXirr({cashflows:[...rows,...annual],...preciseSolver});
+   assert.strictEqual(result.status,DATED_RETURNS_STATUS.QUALIFIED);nettingChecks++;
+   approx(result.xirr,annualResult.xirr,1e-12,'netted cashflow XIRR');nettingChecks+=2;
+  }
+ }
+}
+const overflow=[{date:'2026-01-01',amount:1e308},{date:'2026-01-01',amount:1e308},{date:'2027-01-01',amount:-1e308}];
+assert.strictEqual(normalizeCashflows(overflow),null);nettingChecks++;
+assert.ok(Number.isNaN(xnpv(0,overflow)));nettingChecks++;
+assert.ok(solveDatedXirr({cashflows:overflow}).blockers.includes('INVALID_DATED_CASHFLOW'));nettingChecks++;
+console.log('DATED_CASHFLOW_NETTING=PASS checks='+nettingChecks);
 console.log('financial_integrity_p10_dated_returns: PASS');

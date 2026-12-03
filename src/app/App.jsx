@@ -1,17 +1,18 @@
 import RentalCalendarPanel from "../components/RentalCalendarPanel.jsx";
 import CapitalizationBasisPanel from "../components/CapitalizationBasisPanel.jsx";
 import InputProvenancePanel from "../components/InputProvenancePanel.jsx";
-import React, { useState, useMemo, useEffect, useRef } from "react";
-import {
-  ComposedChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  ReferenceLine,
-} from "recharts";
+import OwnerDatedScenarioPanel from "../components/OwnerDatedScenarioPanel.jsx";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import FinancialChartLoader from './FinancialChartLoader.jsx';
 import {
   Building2, Landmark, TrendingUp, CheckCircle2, XCircle, RotateCcw,
   ChevronDown, Layers, Calendar, ArrowUpRight, Percent, Wallet,
   MapPin, AlertTriangle, Bookmark, Save, Trash2,
 } from "lucide-react";
 import ResidentialIncomeAcquisitionPanel from "../components/ResidentialIncomeAcquisitionPanel.jsx";
+import PropertyMarketLocationPanel from "../components/PropertyMarketLocationPanel.jsx";
+const {createInitialMarketSubject}=require('../market/initial-market-subject');
+const {debtSizingNoiDisclosure}=require('./debt-sizing-noi-disclosure');
 import ValuationIntelligencePanel from "../components/ValuationIntelligencePanel.jsx";
 import PersonalInvestmentResearchPanel from "../components/PersonalInvestmentResearchPanel.jsx";
 import PaybackDisclosurePanel from "../components/PaybackDisclosurePanel.jsx";
@@ -19,6 +20,9 @@ import PersonalResearchReadinessPanel from "../components/PersonalResearchReadin
 import PurchasePriceAlternative from "../components/PurchasePriceAlternative.jsx";
 import PurchaseCeilingCertificate from "../components/PurchaseCeilingCertificate.jsx";
 import NumericTextInput from '../components/NumericTextInput.jsx';
+import OwnerFiveStepWizard from '../components/OwnerFiveStepWizard.jsx';
+import {usePersonalCaseSession} from '../components/PersonalCaseSessionContext.jsx';
+import CurrentCalculationBoundary from '../components/CurrentCalculationBoundary.js';
 import { ZakatInputSection, ZakatCashFlowPanel } from "../components/ZakatLayerPanel.jsx";
 
 // ============================================================
@@ -536,58 +540,6 @@ function CriteriaRow({ ok, label, actual, target }) {
 // ============================================================
 // CASH FLOW CHART + TABLE
 // ============================================================
-function CashFlowTooltip({ active, payload, label }) {
-  const { t } = useLocale();
-  if (!active || !payload || !payload.length) return null;
-  const v = payload[0].value;
-  const formatSigned = (n) => {
-    if (!isFiniteNumber(n)) return "—";
-    const sign = n < 0 ? "-" : "";
-    return `${sign}${Math.round(Math.abs(n)).toLocaleString("en-US")} ${t("units.sar")}`;
-  };
-  return (
-    <div className="rounded-lg px-3 py-2 text-xs" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.parchment }}>
-      <div style={{ color: COLORS.slate }}>{t("cashFlow.tooltipYear", { value: label })}</div>
-      <div className="rf-num font-bold" style={{ color: v < 0 ? COLORS.negative : COLORS.brass }}>{formatSigned(v)}</div>
-    </div>
-  );
-}
-
-function CashFlowChart({ cashflows }) {
-  const { t } = useLocale();
-  const data = cashflows.map((v, i) => ({ year: i, value: v }));
-  return (
-    <div style={{ width: "100%", height: 260 }}>
-      <ResponsiveContainer>
-        <ComposedChart data={data} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke={COLORS.hairlineSoft} strokeDasharray="3 3" vertical={false} />
-          <XAxis
-            dataKey="year"
-            tick={{ fill: COLORS.slate, fontSize: 11 }}
-            tickFormatter={(y) => t("cashFlow.chartYearTick", { value: y })}
-            axisLine={{ stroke: COLORS.hairline }}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: COLORS.slate, fontSize: 10 }}
-            tickFormatter={(v) => t("cashFlow.chartMillionTick", { value: (v / 1e6).toFixed(0) })}
-            axisLine={false}
-            tickLine={false}
-            width={38}
-          />
-          <ReferenceLine y={0} stroke={COLORS.hairline} />
-          <Tooltip content={<CashFlowTooltip />} cursor={{ fill: COLORS.hairlineSoft, opacity: 0.3 }} />
-          <Bar dataKey="value" radius={[3, 3, 3, 3]}>
-            {data.map((d, i) => (
-              <Cell key={i} fill={d.value < 0 ? COLORS.negative : COLORS.brass} />
-            ))}
-          </Bar>
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 function CashFlowTable({ cashflows }) {
   const { t } = useLocale();
   const formatSigned = (n) => {
@@ -684,42 +636,6 @@ function buildSensitivityData(mode, inputs, t, assumptionModelVersion) {
   });
   rows.sort((a, b) => b.range - a.range);
   return rows;
-}
-
-function SensitivityTooltip({ active, payload }) {
-  const { t } = useLocale();
-  if (!active || !payload || !payload.length) return null;
-  const d = payload[0] && payload[0].payload;
-  if (!d) return null;
-  return (
-    <div className="rounded-lg px-3 py-2 text-xs" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.parchment }}>
-      <div style={{ color: COLORS.slate }}>{d.label}</div>
-      <div className="rf-num">{t("sensitivity.tooltipRange", { lo: fmtPct(d.lo), hi: fmtPct(d.hi) })}</div>
-    </div>
-  );
-}
-
-function SensitivityChart({ data }) {
-  return (
-    <div style={{ width: "100%", height: 220 }}>
-      <ResponsiveContainer>
-        <ComposedChart data={data} layout="vertical" margin={{ top: 5, right: 24, left: 0, bottom: 5 }}>
-          <CartesianGrid stroke={COLORS.hairlineSoft} strokeDasharray="3 3" horizontal={false} />
-          <XAxis
-            type="number"
-            tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-            tick={{ fill: COLORS.slate, fontSize: 10 }}
-            axisLine={{ stroke: COLORS.hairline }}
-            tickLine={false}
-          />
-          <YAxis type="category" dataKey="label" width={112} tick={{ fill: COLORS.parchment, fontSize: 11 }} axisLine={false} tickLine={false} />
-          <Tooltip content={<SensitivityTooltip />} cursor={{ fill: COLORS.hairlineSoft, opacity: 0.3 }} />
-          <Bar dataKey="base" stackId="s" fill="transparent" />
-          <Bar dataKey="range" stackId="s" radius={[3, 3, 3, 3]} fill={COLORS.brass} />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
 }
 
 // ============================================================
@@ -866,6 +782,7 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
             <MetricRow label={t("metricRowR2B3.equityRequired")} value={formatRecommendationCurrency(r.equityRequired)} strong />
             <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
             <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
             <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
             <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteBuilding", { rate: fmtPct(r.equityDiscountRate) })} />
             <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
@@ -960,6 +877,7 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
           <MetricRow label={t("metricRowR2B3.constructionLoanBalance")} value={formatRecommendationCurrency(r.constructionLoanBalance)} />
           <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
           <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
           <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
           <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteLand", { rate: fmtPct(r.equityDiscountRate) })} />
           <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
@@ -1046,7 +964,7 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
             <KPIChip label={t("cashFlow.kpiDscrMin")} value={results.dscrMin !== null ? fmtX(results.dscrMin) : "—"} icon={Percent} />
           ) : null}
         </div>
-        <CashFlowChart cashflows={activeCashflows} />
+        <FinancialChartLoader kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} chartProps={{cashflows:activeCashflows,COLORS,isFiniteNumber}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("cashFlow.tableEyebrow")} title={t("cashFlow.tableTitle")}>
         <CashFlowTable cashflows={activeCashflows} />
@@ -1091,12 +1009,14 @@ function SensitivityTab({ mode, inputs, assumptionModelVersion, sensitivityReady
           {t("sensitivity.descLine1", { irrKind: irrKindLabel })}
           {inputs.leverageEnabled ? " " + t("sensitivity.descLine2Levered") : ""}
         </p>
-        <SensitivityChart data={data} />
+        <FinancialChartLoader kind="sensitivity" values={data} colors={COLORS} format={fmtPct} chartProps={{data,COLORS,fmtPct}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("sensitivity.sectionEyebrowDetail")} title={t("sensitivity.sectionTitleDetail", { irrKind: irrKindLabel })}>
-        {data.map((d, i) => (
-          <MetricRow key={i} label={d.label} value={`${fmtPct(d.lo)} — ${fmtPct(d.hi)}`} note={t("sensitivity.rangeNote", { range: fmtPct(d.range) })} />
-        ))}
+        <div data-testid="sensitivity-numeric-results">
+          {data.map((d, i) => (
+            <div key={i} data-testid="sensitivity-numeric-row"><MetricRow label={d.label} value={`${fmtPct(d.lo)} — ${fmtPct(d.hi)}`} note={t("sensitivity.rangeNote", { range: fmtPct(d.range) })} /></div>
+          ))}
+        </div>
       </MetricGroup>
     </div>
   );
@@ -1248,7 +1168,7 @@ function BuildingInputPanel({ inputs, setInputs, assumptionModelVersion, onExitC
 // INPUT PANEL — LAND + DEVELOPMENT
 // ============================================================
 function LandInputPanel({ inputs, setInputs, assumptionModelVersion }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const patch = (key, value) => setInputs((prev) => ({ ...prev, [key]: value }));
   const v2Governed = assumptionModelVersion === ASSUMPTION_MODEL_VERSION.V2;
   const governedNote = v2Governed ? t("globalApp.governedAssumptionV2Note") : null;
@@ -1307,6 +1227,13 @@ function LandInputPanel({ inputs, setInputs, assumptionModelVersion }) {
           warnAbove={5}
           note={t("inputLand.constructionPeriodNote")}
         />
+        {Number.isFinite(inputs.constructionPeriod) && !Number.isInteger(inputs.constructionPeriod) && (
+          <p role="status" data-testid="fractional-construction-timing-notice" className="mt-2 text-xs text-amber-200">
+            {locale === 'en'
+              ? `The annual project cash-flow model rounds construction to ${Math.max(1, Math.round(inputs.constructionPeriod))} years. The construction debt schedule uses ${Math.round(inputs.constructionPeriod * 12)} months. These are different timing bases; project returns are not a dated model of the entered fractional duration.`
+              : `نموذج تدفقات المشروع السنوي يقرّب مدة الإنشاء إلى ${Math.max(1, Math.round(inputs.constructionPeriod))} سنة، بينما يستخدم جدول تمويل الإنشاء ${Math.round(inputs.constructionPeriod * 12)} شهرًا. الأساسان الزمنيان مختلفان؛ عوائد المشروع لا تمثل تدفقات مؤرخة للمدة الجزئية المدخلة.`}
+          </p>
+        )}
         <PercentField label={t("inputLand.rentGrowthRate")} value={inputs.rentGrowthRate} onChange={(v) => patch("rentGrowthRate", v)} warnAbove={0.15} />
         <NumField label={t("inputLand.operatingPeriod")} unit={t("inputLand.unitYear")} value={inputs.operatingPeriod} onChange={(v) => patch("operatingPeriod", v)} min={1} warnAbove={25} />
         <PercentField label={t("inputLand.marketCapRate")} value={inputs.marketCapRate} onChange={(v) => patch("marketCapRate", v)} warnBelow={0.04} warnAbove={0.12} />
@@ -1360,6 +1287,8 @@ function ModeSwitch({ mode, setMode }) {
           <button
             key={o.key}
             type="button"
+            data-testid={`study-mode-${o.key}`}
+            aria-pressed={active}
             onClick={() => setMode(o.key)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors"
             style={{
@@ -1391,6 +1320,8 @@ function Tabs({ value, onChange }) {
           <button
             key={t.key}
             type="button"
+            data-testid={`financial-tab-${t.key}`}
+            aria-pressed={active}
             onClick={() => onChange(t.key)}
             className="flex-1 rf-display text-xs md:text-sm font-semibold py-2 rounded-lg transition-colors"
             style={{
@@ -1608,8 +1539,30 @@ function DealsPanel({
 // ============================================================
 // APP SHELL
 // ============================================================
-export default function App() {
+export default function App({onAdvancedOpened=()=>{}}={}) {
   const { t, dir, locale, setLocale } = useLocale();
+  const {setLinkedCase}=usePersonalCaseSession();
+  // Presentation state only. The valuation and saved-deal state remains canonical.
+  const [ownerView,setOwnerView]=useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced'?'advanced':'simple');
+  const [ownerStep,setOwnerStep]=useState(0);
+  // One market-study subject, shared across simple and advanced owner views.
+  // Its financial inputs remain separate until an explicit reviewed bridge.
+  const [ownerMarketSubject,setOwnerMarketSubject]=useState(createInitialMarketSubject);
+  const [ownerMarketSummary,setOwnerMarketSummary]=useState(null);
+  // The market study's rolling as-of timestamp can refresh per render.
+  // Only propagate changed, user-visible summary fields; otherwise an
+  // App -> market panel -> App feedback cycle can starve lazy workspaces.
+  const updateOwnerMarketSummary=useCallback(next=>{
+    setOwnerMarketSummary(previous=>{
+      if(previous!==null&&next!==null&&JSON.stringify(previous)===JSON.stringify(next))return previous;
+      return next;
+    });
+  },[]);
+  useEffect(()=>{
+    document.body.dataset.startakOwnerView=ownerView;
+    document.body.dataset.startakOwnerStep=String(ownerStep);
+    return ()=>{delete document.body.dataset.startakOwnerView;delete document.body.dataset.startakOwnerStep;};
+  },[ownerView,ownerStep]);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
@@ -1635,6 +1588,9 @@ export default function App() {
   const inputProvenance=provenanceByMode[mode];
   const [rentalByMode,setRentalByMode]=useState({building:null,land:null});
   const rentalContext=rentalByMode[mode];
+  // Preserve historical assumption provenance alongside deal inputs.
+  const [assumptionRegistryByMode,setAssumptionRegistryByMode]=useState({building:null,land:null});
+  const activeAssumptionRegistry=assumptionRegistryByMode[mode];
   const residentialIncomeAcquisitionView = useMemo(
     () => createResidentialIncomeAcquisitionViewModel(residentialIncomeOperatingCase),
     [residentialIncomeOperatingCase],
@@ -1676,6 +1632,7 @@ export default function App() {
         mode: UI_MODE.BUILDING,
         inputs: buildingInputs,
         assumptionModelVersion: buildingAssumptionModelVersion,
+        assumptionRegistry: assumptionRegistryByMode.building,
       });
       lastValidBuildingUiState.current = state;
       if (buildingValidationError) setBuildingValidationError(null);
@@ -1689,7 +1646,7 @@ export default function App() {
       }
       throw e;
     }
-  }, [buildingInputs, buildingAssumptionModelVersion]);
+  }, [buildingInputs, buildingAssumptionModelVersion, assumptionRegistryByMode.building]);
 
   const landUiState = useMemo(() => {
     try {
@@ -1697,6 +1654,7 @@ export default function App() {
         mode: UI_MODE.LAND,
         inputs: landInputs,
         assumptionModelVersion: landAssumptionModelVersion,
+        assumptionRegistry: assumptionRegistryByMode.land,
       });
       lastValidLandUiState.current = state;
       if (landValidationError) setLandValidationError(null);
@@ -1710,7 +1668,7 @@ export default function App() {
       }
       throw e;
     }
-  }, [landInputs, landAssumptionModelVersion]);
+  }, [landInputs, landAssumptionModelVersion, assumptionRegistryByMode.land]);
 
   const buildingResults = buildingUiState.results;
   const landResults = landUiState.results;
@@ -1734,6 +1692,11 @@ export default function App() {
   const [restoreRecoveryRequired,setRestoreRecoveryRequired]=useState(false);
   const [dealsError, setDealsError] = useState(null);
   const activeDealName = activeDealId ? (savedDeals.find((d) => d.id === activeDealId) || {}).name : null;
+  useEffect(()=>{
+    // A saved deal is the only automatic case identity. Blank/draft studies
+    // remain unlinked until they are saved or manually scoped in Documents.
+    setLinkedCase(activeDealId?{caseId:activeDealId,name:activeDealName||'',mode}:null);
+  },[activeDealId,activeDealName,mode,setLinkedCase]);
   const switchStudyMode = (nextMode) => {
     if(savedOperationRef.current)return;
     if (nextMode === mode) return;
@@ -1814,6 +1777,7 @@ export default function App() {
     setMode(builtInMode);
     setProvenanceByMode(current=>({...current,[builtInMode]:null}));
     setRentalByMode(current=>({...current,[builtInMode]:null}));
+    setAssumptionRegistryByMode(current=>({...current,[builtInMode]:null}));
     if (builtInMode === UI_MODE.BUILDING) {
       const workspace = createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
       setBuildingInputs(workspace.inputs);
@@ -1852,6 +1816,7 @@ export default function App() {
       setMode(hydrated.mode);
       setProvenanceByMode(current=>({...current,[hydrated.mode]:record.inputProvenance||null}));
       setRentalByMode(current=>({...current,[hydrated.mode]:record.rentalContext||null}));
+      setAssumptionRegistryByMode(current=>({...current,[hydrated.mode]:hydrated.assumptionRegistry}));
       if (hydrated.mode === UI_MODE.BUILDING) {
         setBuildingInputs(hydrated.inputs);
         setBuildingAssumptionModelVersion(hydrated.assumptionModelVersion);
@@ -1880,6 +1845,7 @@ export default function App() {
   const recordWithExtensions = (record) => {
     let extended = inputProvenance ? {...record,inputProvenance} : record;
     if(rentalContext) extended={...extended,rentalContext};
+    if (activeAssumptionRegistry != null) extended={...extended,assumptionRegistry:activeAssumptionRegistry};
     if (record.mode === "building" && residentialIncomeOperatingCase) {
       extended = { ...extended, operatingCase: residentialIncomeOperatingCase };
     }
@@ -2015,6 +1981,7 @@ export default function App() {
           modeContexts.current[draftMode] = { activeDealId: null, zakatCase: null };
           setProvenanceByMode(current=>({...current,[draftMode]:null}));
           setRentalByMode(current=>({...current,[draftMode]:null}));
+          setAssumptionRegistryByMode(current=>({...current,[draftMode]:null}));
           if (draftMode === 'building' && mode !== 'building') {
             setValuationCase(null);
             setValuationEditorDraft(null);
@@ -2026,6 +1993,7 @@ export default function App() {
       if (activeDealId === id) {
         setProvenanceByMode(current=>({...current,[mode]:null}));
         setRentalByMode(current=>({...current,[mode]:null}));
+        setAssumptionRegistryByMode(current=>({...current,[mode]:null}));
         setActiveDealId(null);
         if (mode === 'building') {
           setResidentialIncomeOperatingCase(null);
@@ -2109,9 +2077,41 @@ export default function App() {
   return (
     <div dir={dir} className="rf-root min-h-screen" style={{ background: COLORS.ink }}>
       <style>{GLOBAL_STYLE}</style>
+      <style>{`
+        body[data-startak-owner-view="simple"] .owner-advanced-only {display:none !important;}
+        body[data-startak-owner-view="simple"] .owner-market-evidence {display:none !important;}
+        body[data-startak-owner-view="simple"][data-startak-owner-step="2"] .owner-market-evidence {display:block !important;}
+        body[data-startak-owner-view="advanced"] .owner-wizard {display:none !important;}
+      `}</style>
+      <OwnerFiveStepWizard locale={locale} step={ownerStep} onStepChange={setOwnerStep}
+        mode={mode} onModeChange={switchStudyMode} inputs={inputs}
+        marketSubject={ownerMarketSubject} marketSummary={ownerMarketSummary}
+        onMarketSubjectChange={(key,value)=>setOwnerMarketSubject(prior=>({...prior,[key]:value}))}
+        onChangeInput={(key,value)=>(mode==='building'?setBuildingInputs:setLandInputs)(prior=>({...prior,[key]:value}))}
+        results={results} validationError={activeValidationError}
+        onAdvanced={()=>{onAdvancedOpened();setOwnerView('advanced');}}
+        onLocaleSwitch={()=>setLocale(locale==='ar-SA'?'en':'ar-SA')}
+        onExitCapTextCommit={rawText=>{
+          try{
+            const next=applyExitCapInputText({inputs:buildingInputs,rawText,min:0.04,max:0.14});
+            setBuildingInputs(next.inputs);
+            return {ok:next.inputValid!==false,displayValue:next.displayValue,code:next.errorCode};
+          }catch(error){return {ok:false,code:error?.code||'OPTIONAL_PERCENT_INVALID'};}
+        }}
+        onExitTransactionCostTextCommit={rawText=>{
+          try{
+            const next=applyExitTransactionCostInputText({inputs:buildingInputs,rawText,min:0,max:1});
+            setBuildingInputs(next.inputs);
+            return {ok:next.inputValid!==false,displayValue:next.displayValue,code:next.errorCode};
+          }catch(error){return {ok:false,code:error?.code||'OPTIONAL_PERCENT_INVALID'};}
+        }} />
+      {ownerView==='advanced'&&<button type="button" data-testid="owner-simple-mode" onClick={()=>setOwnerView('simple')}
+        className="mb-3 min-h-[44px] rounded-lg border border-amber-400 px-4 text-sm text-amber-100">
+        {locale==='ar-SA'?'الوضع المبسط':'Simple mode'}
+      </button>}
       <div className="max-w-7xl mx-auto px-4 py-6 md:px-8 md:py-8">
         {/* HEADER */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+        <header className="owner-advanced-only flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
           <div>
             <div className="text-[11px] tracking-[0.2em]" style={{ color: COLORS.brass }}>
               {t("app.title")} · {t("app.subtitle")}
@@ -2130,6 +2130,7 @@ export default function App() {
               data-testid="locale-switch"
               onClick={() => setLocale(locale === "ar-SA" ? "en" : "ar-SA")}
               title={locale === "ar-SA" ? "Switch to English" : "التبديل إلى العربية"}
+              aria-label={locale === "ar-SA" ? "Switch to English" : "التبديل إلى العربية"}
               className="relative p-2.5 rounded-xl text-xs font-semibold"
               style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.slate }}
             >
@@ -2167,6 +2168,7 @@ export default function App() {
           </div>
         </header>
 
+        <div className="owner-advanced-only">
         <DealsPanel
           open={dealsPanelOpen}
           onClose={() => setDealsPanelOpen(false)}
@@ -2189,6 +2191,8 @@ export default function App() {
           restoreRecoveryRequired={restoreRecoveryRequired}
         />
 
+        </div>
+        <div className="owner-advanced-only">
         <PersonalResearchReadinessPanel
           mode={mode}
           results={results}
@@ -2196,7 +2200,23 @@ export default function App() {
           validationError={activeValidationError}
           locale={locale}
         />
-        <KPIRibbon mode={mode} results={results} leverageEnabled={inputs.leverageEnabled} />
+        {activeUiState.assumptionOverrideHold ? (
+          <div role="alert" data-testid="historical-assumption-override-hold"
+            className="rounded-2xl mb-3 px-4 py-3"
+            style={{ background: "rgba(220,80,80,0.12)", border: "1px solid rgba(220,80,80,0.4)" }}>
+            <div className="text-sm font-semibold" style={{ color: "#e08080" }}>
+              {locale === "en" ? "Financial approval HOLD — historical assumption override" : "تعليق الاعتماد المالي — تجاوز افتراض محفوظ"}
+            </div>
+            <div className="text-xs mt-1" style={{ color: COLORS.slate }}>
+              {locale === "en"
+                ? "The saved override is not supported by the qualified canonical decision engine. Baseline cash flows are analytical only; purchase ceilings, professional valuation issuance and transaction decisions are not authorized."
+                : "تجاوز الافتراض المحفوظ غير مؤهل في محرك القرار المعتمد. التدفقات الأساسية للتحليل فقط، ولا يجوز إصدار حد شراء أو تقرير تقييم مهني أو قرار استثماري بالاعتماد عليها."}
+            </div>
+          </div>
+        ) : null}
+        <CurrentCalculationBoundary invalid={Boolean(activeValidationError)} locale={locale}>
+          <KPIRibbon mode={mode} results={results} leverageEnabled={inputs.leverageEnabled} />
+        </CurrentCalculationBoundary>
         {mode === UI_MODE.BUILDING ? <AssumptionDisclosureBanner disclosure={assumptionDisclosure} /> : null}
 
         {/* MAIN GRID */}
@@ -2248,6 +2268,7 @@ export default function App() {
               </div>
             ) : null}
             <Tabs value={activeTab} onChange={setActiveTab} />
+            <CurrentCalculationBoundary invalid={Boolean(activeValidationError)} locale={locale}>
             {activeTab === "dashboard" && <><DashboardTab mode={mode} inputs={inputs} results={results} inputValid={!activeValidationError} /><PaybackDisclosurePanel mode={mode} results={results} locale={locale} /></>}
             {activeTab === "cashflow" && <CashFlowTab mode={mode} inputs={inputs} results={results} zakatCase={zakatCase} />}
             {activeTab === "sensitivity" && <SensitivityTab
@@ -2258,8 +2279,22 @@ export default function App() {
               sensitivityRenderPolicy={mode === UI_MODE.BUILDING ? activeUiState.sensitivityRenderPolicy : 'RENDER_SENSITIVITY_OUTPUTS'}
               unavailableMessage={assumptionDisclosure ? [assumptionDisclosure.exitCapNotice, assumptionDisclosure.exitTransactionCostNotice].filter(Boolean).join(' ') : null}
             />}
+            </CurrentCalculationBoundary>
           </main>
         </div>
+
+        </div>
+        <div className="owner-market-evidence">
+        <PropertyMarketLocationPanel
+          ownerSubject={ownerMarketSubject}
+          onOwnerSubjectChange={setOwnerMarketSubject}
+          onOwnerMarketSummaryChange={updateOwnerMarketSummary}
+          financialStudy={{
+          mode,inputs,results,validationError:activeValidationError,
+          dealName:activeDealName||inputs.projectTitle||''
+        }} />
+        </div>
+        <div className="owner-advanced-only">
 
         <div hidden={mode !== "building"} data-testid="building-valuation-draft-container">
           <ValuationIntelligencePanel
@@ -2278,6 +2313,16 @@ export default function App() {
           valuationCase={mode === 'building' ? valuationCase : null}
           runtime={mode === 'building' ? valuationRuntimeState.runtime : null}
           financialContext={financialContext} />
+        {mode === "land" && (
+          <OwnerDatedScenarioPanel
+            key={JSON.stringify(['dated-owner',activeDealId||'unsaved',inputs,assumptionModelVersion,activeValidationError])}
+            locale={locale}
+            projectCashflows={activeValidationError?null:results?.cashflows}
+            equityCashflows={activeValidationError?null:results?.leveredCashflows}
+            financialInputs={activeValidationError?null:inputs}
+            assumptionModelVersion={assumptionModelVersion}
+          />
+        )}
 
         {mode === "building" ? (
           <ResidentialIncomeAcquisitionPanel
@@ -2304,6 +2349,7 @@ export default function App() {
             {' '}<span data-testid="methodology-criteria-count">{t("globalApp.currentCriteriaCount", { count: Number.isInteger(results.totalCriteria) && !activeValidationError ? results.totalCriteria : '—' })}</span>
           </div>
         </footer>
+        </div>
       </div>
     </div>
   );

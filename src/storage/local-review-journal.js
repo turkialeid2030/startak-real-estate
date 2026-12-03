@@ -1,5 +1,7 @@
 'use strict';
 const {sha256Hex}=require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const VERSION='LOCAL_REVIEW_JOURNAL_V1';
 function invalid(code='LOCAL_RECORD_INVALID'){throw Object.assign(new Error(code),{code});}
 function bounded(value,depth=0) {
@@ -12,12 +14,18 @@ function bounded(value,depth=0) {
  for(const [key,v] of Object.entries(value)){if(['__proto__','constructor','prototype'].includes(key))invalid();bounded(v,depth+1);}
 }
 function scopeString(value){return typeof value==='string'&&value.trim().length>0&&value.length<=160&&!/[\u0000-\u001f]/.test(value);}
-function createLocalReviewJournal({caseId,projectId=null,kind,payload,recordedAt=new Date().toISOString()}){
- if(!scopeString(caseId)||(projectId!==null&&!scopeString(projectId))||!['EVIDENCE','ACTIONS'].includes(kind)||!Number.isFinite(Date.parse(recordedAt)))invalid();
- bounded(payload);const data={version:VERSION,caseId,projectId,kind,payload,recordedAt,
+function createLocalReviewJournal(input){
+ // Validate before reading any field or invoking serialization.
+ try{assertPlainJson(input,{maxDepth:24,maxNodes:100000});}catch{invalid();}
+ if(!input||typeof input!=='object'||Array.isArray(input))invalid();
+ const {caseId,projectId=null,kind,payload,recordedAt=new Date().toISOString()}=input;
+ if(!scopeString(caseId)||(projectId!==null&&!scopeString(projectId))||!['EVIDENCE','ACTIONS'].includes(kind)||!Number.isFinite(strictCalendarDateMs(recordedAt)))invalid();
+ bounded(payload);const data={version:VERSION,caseId,projectId,kind,payload:JSON.parse(JSON.stringify(payload)),recordedAt,
    provenance:'SELF_ASSERTED_LOCAL_RECORD_NOT_AUTHENTICATED',financialEngineEligible:false,transactionAuthorized:false};
  const encoded=JSON.stringify(data);if(encoded.length>2000000)invalid();
- return {...data,recordHashSha256:sha256Hex(encoded)};
+ const record={...data,recordHashSha256:sha256Hex(encoded)};
+ if(JSON.stringify(record).length>2000000)invalid();
+ return record;
 }
 function readLocalReviewJournal(text,{caseId,projectId=null,kind}={}){
  if(typeof text!=='string'||text.length>2000000)invalid();let record;try{record=JSON.parse(text);}catch{invalid();}

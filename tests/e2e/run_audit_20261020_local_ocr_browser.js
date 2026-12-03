@@ -7,18 +7,20 @@ let closePreview,localTlsPreview=false;
 const DIR='runtime-evidence/remaining-audit';let checks=0;
 const ok=(v,label)=>{assert.ok(v,label);checks++;};
 async function download(page,locator){const pending=page.waitForEvent('download');await locator.click();const file=await pending;return JSON.parse(await fs.readFile(await file.path(),'utf8'));}
-async function secureLoopbackPreview(){
+async function secureLoopbackPreview(header){
  // WebKit upgrades loopback subresources under the unchanged production CSP.
  // Supply real local TLS instead of removing upgrade-insecure-requests.
- const preview=await require('./local-tls-preview').localTlsPreview(BASE);
+ const preview=await require('./local-tls-preview').localTlsPreview(BASE,{contentSecurityPolicy:header});
  BASE=preview.url;localTlsPreview=preview.local;closePreview=preview.close;
 }
 (async()=>{
- await fs.mkdir(DIR,{recursive:true});await secureLoopbackPreview();const evidence=[];
+ await fs.mkdir(DIR,{recursive:true});const evidence=[];
  const header=(await fs.readFile('public/_headers','utf8')).split('\n').find(l=>l.includes('Content-Security-Policy:')).trim().slice('Content-Security-Policy:'.length).trim();
+ await secureLoopbackPreview(header);
  for(const[name,engine]of Object.entries({chromium,firefox,webkit})){
   const browser=await engine.launch({headless:true,...(name==='chromium'?{args:['--no-sandbox']}: {})});
   try{for(const width of [1366,390]){
+   const checksBeforeContext=checks;
    const context=await browser.newContext({viewport:{width,height:960},locale:'ar-SA',acceptDownloads:true,reducedMotion:'reduce',ignoreHTTPSErrors:localTlsPreview});
    await context.addInitScript(()=>{
     localStorage.setItem('startak.locale','ar-SA');
@@ -37,14 +39,16 @@ async function secureLoopbackPreview(){
    const applyPolicy=async route=>{const response=await route.fetch({ignoreHTTPSErrors:localTlsPreview}),headers=response.headers();
     if(!headers['content-security-policy'])headers['content-security-policy']=header;
     await route.fulfill({response,headers});};
-   await context.route(BASE+'/',applyPolicy);
-   await context.route(BASE+'/assets/ocr/**',async route=>{
-    if(stallWorker&&route.request().url().endsWith('/worker.min.js')){
-     await new Promise(resolve=>{resumeWorker=resolve;workerBlocked();});await route.abort();return;
-    }
-    await applyPolicy(route);
-   });
-   await page.goto(BASE+'/',{waitUntil:'domcontentloaded'});
+   // Local TLS serves the unmodified production policy directly. Do not
+   // re-fetch ordinary worker resources through Playwright: a terminated
+   // worker can reset that secondary connection during cancellation.
+   if(!localTlsPreview){
+    await context.route(BASE+'/?ownerView=advanced',applyPolicy);
+    await context.route(BASE+'/assets/ocr/**',applyPolicy);
+   }
+   const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+   ok(Boolean(navigation?.headers()['content-security-policy']),'navigation has enforced CSP');
+   if(localTlsPreview)ok(navigation.headers()['content-security-policy']===header,'local TLS serves exact production CSP');
    const panel=page.getByTestId('local-document-evidence-intake');
    try{await expect(panel).toBeVisible({timeout:30000});}catch(error){
     await fs.writeFile(`${DIR}/${name}-${width}-startup-failure.json`,JSON.stringify({engine:name,width,errors,external,violations,failedRequests,consoleErrors,body:await page.locator('body').innerText()},null,2));
@@ -57,6 +61,7 @@ async function secureLoopbackPreview(){
    await upload('synthetic.png','image/png',pngTextFixture());
    await expect(page.getByTestId('local-ocr-layout').getByRole('radio',{name:'تلقائي',exact:true})).toBeChecked();checks++;
    await expect(page.getByTestId('local-document-parser-reason')).toHaveAttribute('data-parser-reason','IMAGE_OCR_NOT_RUN');checks++;
+   await expect(page.getByTestId('local-document-parser-reason')).toHaveAttribute('data-reason-code','IMAGE_OCR_NOT_RUN');checks++;
    await page.getByTestId('local-ocr-start').click();await expect(page.getByTestId('local-document-parser-status')).toHaveAttribute('data-parser-status','PARSED',{timeout:65000});checks++;
    const extracted=await download(page,page.getByTestId('local-ocr-export'));
    ok(extracted.intakeRecord.result.atoms.some(a=>a.rawValue.includes('1234.50')),'actual OCR retains clean synthetic decimal');
@@ -101,24 +106,38 @@ async function secureLoopbackPreview(){
    await expect(page.getByTestId('local-ocr-layout').getByRole('radio',{name:'تلقائي',exact:true})).toBeChecked();checks++;
    await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);await expect(page.getByTestId('local-ocr-source-preview')).toHaveCount(0);await expect(page.getByTestId('local-document-parser-status')).toHaveCount(0);checks+=3;
    await page.getByTestId('local-ocr-page').fill('3');await page.getByTestId('local-ocr-start').click();
-   await expect(panel.getByRole('alert')).toContainText('OCR_PAGE_INVALID',{timeout:15000});await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);await expect(page.getByTestId('local-ocr-source-preview')).toHaveCount(0);checks+=3;
+   await expect(panel.getByRole('alert')).toHaveAttribute('data-reason-code','OCR_PAGE_INVALID');checks++;
+   const ocrInvalid=panel.getByRole('alert').locator('[data-diagnostic-code="OCR_PAGE_INVALID"]');
+   await expect(ocrInvalid).toContainText('أدخل رقم صفحة صحيحًا',{timeout:15000});checks++;
+   await expect(ocrInvalid).not.toContainText('OCR_PAGE_INVALID');checks++;
+   await expect(ocrInvalid).toHaveAttribute('data-diagnostic-code','OCR_PAGE_INVALID');checks++;
+   await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);
+   await expect(page.getByTestId('local-ocr-source-preview')).toHaveCount(0);checks+=2;
    await page.getByTestId('local-ocr-page').fill('1');await page.getByTestId('local-ocr-start').click();
    await expect(page.getByTestId('local-ocr-busy')).toBeVisible();await panel.getByRole('button',{name:'إلغاء المعالجة',exact:true}).click();
    await expect(page.getByTestId('local-ocr-controls')).toHaveCount(0);await expect(page.getByTestId('local-document-parser-status')).toHaveCount(0);checks+=2;
    // Replacing the case during real model initialization must stop its worker
    // and withhold late results, source previews and semantic candidates.
    let blockedResolve;const blocked=new Promise(resolve=>{blockedResolve=resolve;});workerBlocked=blockedResolve;stallWorker=true;
+   let settleRoute;const stalledRouteDone=new Promise(resolve=>{settleRoute=resolve;});
+   await context.route(BASE+'/assets/ocr/**/worker.min.js',async route=>{
+    try{
+     if(!stallWorker){await route.fallback();return;}
+     await new Promise(resolve=>{resumeWorker=resolve;workerBlocked();});
+     await route.abort();
+    }finally{settleRoute();}
+   });
    await upload('synthetic.png','image/png',pngTextFixture());await page.getByTestId('local-ocr-start').click();
    let blockTimer;try{await Promise.race([blocked,new Promise((_,reject)=>{blockTimer=setTimeout(()=>reject(Error('OCR worker initialization was not observed')),15000);})]);}finally{clearTimeout(blockTimer);}
    await page.waitForFunction(()=>window.__ocrWorkers.created>window.__ocrWorkers.terminated,null,{timeout:15000});
    await page.getByTestId('document-case-id').fill('REPLACEMENT-CASE');
    await expect(page.getByTestId('local-ocr-controls')).toHaveCount(0);await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);checks+=2;
-   await page.waitForFunction(()=>window.__ocrWorkers.created===window.__ocrWorkers.terminated,null,{timeout:15000});resumeWorker();stallWorker=false;
+   await page.waitForFunction(()=>window.__ocrWorkers.created===window.__ocrWorkers.terminated,null,{timeout:15000});resumeWorker();await stalledRouteDone;stallWorker=false;
    const workers=await page.evaluate(()=>window.__ocrWorkers);ok(workers.created>=3&&workers.created===workers.terminated,'all owned workers terminate, including initialization cancellation');
    ok(await page.getByTestId('local-ocr-layout').count()===0,'replacing a case clears OCR layout controls');
    ok(resources.length>0&&resources.every(url=>url.startsWith(BASE+'/assets/ocr/')),'engine resources remain same-origin');
    ok(external.length===0,'OCR performs no external request or document upload');ok(violations.length===0,'real OCR runs under production CSP: '+violations.join(' | '));ok(errors.length===0,'no browser runtime errors: '+errors.join(' | '));
-   evidence.push({engine:name,width,checksCompleted:checks,workers,externalRequests:external,policyViolations:violations,physicalDevice:false});
+   evidence.push({engine:name,width,checks:checks-checksBeforeContext,checksCompleted:checks,workers,externalRequests:external,policyViolations:violations,physicalDevice:false});
    await context.close();
   }}finally{await browser.close();}
  }

@@ -4,8 +4,10 @@
 // existing external valuation arithmetic. An internally passing result is
 // NOT independent evidence of a real transaction, source rights or certification.
 const crypto = require('node:crypto');
+const {ownRecord,snapshotValuationData}=require('./valuation-data-snapshot');
+const {assertPlainJson}=require('./plain-json-boundary');
 const { evaluateExternalValuationValidation,
-  EXTERNAL_VALUATION_VALIDATION_STATUS } = require('./external-valuation-validation');
+  EXTERNAL_VALUATION_VALIDATION_STATUS, COMPARATOR_TYPE } = require('./external-valuation-validation');
 
 const STATUS = Object.freeze({
   HOLD_PROTOCOL: 'HOLD_PROTOCOL',
@@ -107,13 +109,20 @@ function stable(value) {
     .reduce((acc,k) => {acc[k]=stable(value[k]);return acc;}, {});
   return value;
 }
-function evaluateTimeForwardHoldout({ protocol, observations } = {}) {
+function evaluateTimeForwardHoldout(input={}) {
+  let protocol,observations;
+  try{({protocol,observations}=ownRecord(input));protocol=snapshotValuationData(protocol);}
+  catch{return hold(STATUS.HOLD_PROTOCOL,['PROTOCOL_INPUT_INVALID']);}
   const invalid = protocolErrors(protocol);
   if (invalid.length) return hold(STATUS.HOLD_PROTOCOL, invalid);
+  try{assertPlainJson(protocol,{maxNodes:350000});}
+  catch{return hold(STATUS.HOLD_PROTOCOL,['PROTOCOL_INPUT_INVALID']);}
   if (!Array.isArray(observations) || observations.length === 0 ||
       observations.length > MAX_CASES) {
     return hold(STATUS.HOLD_COHORT, ['SAMPLE_SIZE_MISSING_OR_EXCEEDS_BOUND']);
   }
+  try{observations=snapshotValuationData(observations);}
+  catch{return hold(STATUS.HOLD_COHORT,['COHORT_INPUT_INVALID']);}
   const failures = [], seenAssets = new Set(), seenCases = new Set(), seenComparators = new Set();
   const calibrated = new Set(protocol.calibrationAssetIds.map(x => x.trim()));
   const perRecord = [];
@@ -127,6 +136,10 @@ function evaluateTimeForwardHoldout({ protocol, observations } = {}) {
         !validDate(item.predictionRecordedAt) ||
         !validDate(item.startakAsOf) || !validDate(item.comparatorAsOf)) {
       failures.push({index,code:'INCOMPLETE_COHORT_EVIDENCE'}); continue;
+    }
+    // C56 is the executed-sale holdout, not the general appraisal comparator.
+    if(item.comparatorType!==COMPARATOR_TYPE.ACTUAL_TRANSACTION){
+      failures.push({index,code:'EXECUTED_TRANSACTION_REQUIRED'});continue;
     }
     const asset = item.projectId.trim(), id = item.caseId.trim(),
       comparator = item.comparatorEvidenceRef.trim();

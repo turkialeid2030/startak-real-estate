@@ -27,6 +27,26 @@ function countSignChanges(cashflows) {
   return changes;
 }
 
+// Log-domain fallback preserves a finite return even when the undiscounted
+// intermediate sums or their ratio are outside the Number range.
+function logAddPositive(a,b){
+  if(a===-Infinity)return b;
+  if(b===-Infinity)return a;
+  return Math.max(a,b)+Math.log1p(Math.exp(-Math.abs(a-b)));
+}
+function logarithmicMIRR(cashflows,fRate,rRate,n){
+  let pv=-Infinity,fv=-Infinity;
+  const financeLog=Math.log1p(fRate),reinvestLog=Math.log1p(rRate);
+  for(let t=0;t<=n;t++){
+    const flow=cashflows[t];
+    if(flow<0)pv=logAddPositive(pv,Math.log(-flow)-t*financeLog);
+    else if(flow>0)fv=logAddPositive(fv,Math.log(flow)+(n-t)*reinvestLog);
+  }
+  if(!Number.isFinite(pv)||!Number.isFinite(fv))return NaN;
+  const result=Math.expm1((fv-pv)/n);
+  return Number.isFinite(result)?result:NaN;
+}
+
 function computeMIRR(cashflows, { financeRate, reinvestRate } = {}) {
   if (!finiteNumbers(cashflows)) return NaN;
   const fRate = Number.isFinite(financeRate) ? financeRate : 0;
@@ -37,15 +57,20 @@ function computeMIRR(cashflows, { financeRate, reinvestRate } = {}) {
 
   let pvNegative = 0;
   let fvPositive = 0;
+  let stable=true;
   for (let t = 0; t <= n; t += 1) {
     const flow = cashflows[t];
-    if (flow < 0) pvNegative += flow / Math.pow(1 + fRate, t);
-    else if (flow > 0) fvPositive += flow * Math.pow(1 + rRate, n - t);
+    if(flow===0)continue;
+    const term=flow<0?flow/Math.pow(1+fRate,t):flow*Math.pow(1+rRate,n-t);
+    if(!Number.isFinite(term)||Math.abs(term)<2**-1022){stable=false;break;}
+    if(flow<0)pvNegative+=term;else fvPositive+=term;
   }
-  if (pvNegative === 0 || fvPositive <= 0) return NaN;
-  const ratio = fvPositive / -pvNegative;
-  if (!Number.isFinite(ratio) || ratio <= 0) return NaN;
-  return Math.pow(ratio, 1 / n) - 1;
+  const ratio=fvPositive/-pvNegative;
+  if(stable&&Number.isFinite(pvNegative)&&Number.isFinite(fvPositive)&&Number.isFinite(ratio)&&ratio>=2**-1022){
+    const result=Math.pow(ratio,1/n)-1;
+    if(Number.isFinite(result))return result;
+  }
+  return logarithmicMIRR(cashflows,fRate,rRate,n);
 }
 
 function analyzeIRR(cashflows, { financeRate, reinvestRate } = {}) {

@@ -20,7 +20,20 @@ assert(gateway.includes("new URL('/cdn-cgi/access/certs', issuerResult.issuer)")
 assert(gateway.includes('crypto.subtle.importKey'));
 assert(gateway.includes('crypto.subtle.verify'));
 assert(gateway.includes("{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }"));
-assert(gateway.includes("host === 'cloudflareaccess.com' || host.endsWith('.cloudflareaccess.com')"));
+// The stricter issuer contract rejects the bare provider domain and non-origin URLs.
+assert(gateway.includes("!host.endsWith('.cloudflareaccess.com')"));
+assert(!gateway.includes("host === 'cloudflareaccess.com' || host.endsWith('.cloudflareaccess.com')"));
+assert(gateway.includes("issuer.username || issuer.password || issuer.port || issuer.pathname !== '/'"));
+assert(gateway.includes("issuer.search || issuer.hash"));
+// Both identity and provider calls use the shared bounded transport. Verify
+// signal propagation at the actual fetch and redirect rejection at the call.
+assert(gateway.includes('function transportDeadline(timeoutMs)'));
+assert(gateway.includes('fetch(url,{...options,signal:controller.signal})'));
+assert(gateway.includes("transport.fetch(certUrl, { method: 'GET', headers: { accept: 'application/json' }, redirect: 'error' })"));
+assert(gateway.includes('controller.abort();reject(timeoutError());'));
+assert(gateway.includes('Promise.race([pending,deadline])'));
+assert(gateway.includes('discardTransportBody(response);throw timeoutError();'));
+assert(publicSecurity.includes("redirect: 'error'"));
 assert(gateway.includes("issuer.protocol !== 'https:'"));
 assert(gateway.includes('AI_ACCESS_TOKEN_SIGNATURE_INVALID'));
 assert(gateway.includes('AI_ACCESS_TOKEN_AUDIENCE_INVALID'));
@@ -37,7 +50,7 @@ assert(publicSecurity.includes('AI_CROSS_SITE_REQUEST_BLOCKED'));
 const sameOriginIndex = gateway.indexOf('const sameOrigin = validateSameOriginRequest(request);');
 const accessCallIndex = gateway.indexOf('const access = await resolveAccess(request, env, body);');
 const providerCallIndex = gateway.indexOf('const provider = allowedProviderUrl(env);');
-const providerFetchIndex = gateway.indexOf('providerResponse = await fetch(provider.url.toString()');
+const providerFetchIndex = gateway.indexOf('providerResponse = await transport.fetch(provider.url.toString()');
 assert(sameOriginIndex >= 0);
 assert(accessCallIndex > sameOriginIndex);
 assert(providerCallIndex > accessCallIndex);
@@ -47,7 +60,15 @@ assert(gateway.includes("env.RIAI_AI_ALLOW_LOCAL_UNAUTHENTICATED === 'true'"));
 assert(gateway.includes("['localhost', '127.0.0.1', '::1'].includes(hostname)"));
 assert(!gateway.includes("RIAI_AI_ALLOW_LOCAL_UNAUTHENTICATED === 'true' ||"));
 
-assert(gateway.includes('if (accessAssertion)'));
+// An explicit assertion, even an empty one, must use the private Access path.
+const resolveAccessSource=gateway.slice(gateway.indexOf('async function resolveAccess(request, env, body)'),gateway.indexOf('async function handleRequestPost(context)'));
+assert(resolveAccessSource.includes("const accessAssertion = request.headers.get('cf-access-jwt-assertion');"));
+assert(/if\s*\(accessAssertion !== null\)\s*\{\s*return verifyCloudflareAccess\(request, env\);\s*\}/.test(resolveAccessSource));
+assert(!resolveAccessSource.includes('if (accessAssertion)'));
+assert(resolveAccessSource.indexOf('if (accessAssertion !== null)')<resolveAccessSource.indexOf('if (!publicAiEnabled(env))'));
+assert(gateway.includes("code:'AI_ACCESS_SUBJECT_INVALID'"));
+assert(gateway.includes('subject: payload.sub,'));
+assert(!gateway.includes('trimText(payload.email, 256) || null'));
 assert(gateway.includes('return verifyCloudflareAccess(request, env);'));
 assert(gateway.includes('if (!publicAiEnabled(env)) return verifyCloudflareAccess(request, env);'));
 assert(gateway.includes('verifyTurnstile({ request, env, token: body && body.turnstileToken })'));

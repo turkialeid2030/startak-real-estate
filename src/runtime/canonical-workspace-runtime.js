@@ -2,6 +2,7 @@
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const { requireAuthorizedAction, normalizePolicy } = require('../security/authorization-audit');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 
 const WORKSPACE_ACTION = Object.freeze({
   VIEW: 'VIEW_WORKSPACE',
@@ -23,6 +24,12 @@ function assertCanonicalWorkspace(workspace, identity) {
   if (!workspace || typeof workspace !== 'object' || Array.isArray(workspace)) throw new TypeError('workspace is required');
   for (const key of ['workspaceId', 'projectId', 'caseId']) {
     if (typeof workspace[key] !== 'string' || workspace[key].trim() === '') throw new TypeError(`workspace.${key} must be a non-empty string`);
+  }
+  // A caller can include tenantId in workspace content, but that declaration
+  // must never contradict the server-verified JWT tenant.
+  if (Object.prototype.hasOwnProperty.call(workspace, 'tenantId')
+    && workspace.tenantId !== identity.tenantId) {
+    fail('WORKSPACE_TENANT_SCOPE_MISMATCH');
   }
   if (workspace.schemaVersion !== 1) fail('UNSUPPORTED_WORKSPACE_SCHEMA');
   if (!workspace.executableCase || typeof workspace.executableCase !== 'object') fail('INVALID_CANONICAL_WORKSPACE');
@@ -72,6 +79,8 @@ function createCanonicalWorkspaceRuntime({ persistence, policy = DEFAULT_WORKSPA
       action: WORKSPACE_ACTION.SAVE,
       policy: normalizedPolicy,
     });
+    try{assertPlainJson(workspace,{maxNodes:350000});workspace=structuredClone(workspace);}
+    catch{fail('INVALID_CANONICAL_WORKSPACE');}
     assertCanonicalWorkspace(workspace, identity);
     return persistence.save({
       identityContext,

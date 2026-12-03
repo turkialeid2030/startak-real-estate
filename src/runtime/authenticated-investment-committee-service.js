@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotAuthenticatedRequest}=require('./authenticated-request-snapshot');
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const { normalizePolicy, requireAuthorizedAction } = require('../security/authorization-audit');
@@ -145,7 +146,8 @@ function createAuthenticatedInvestmentCommitteeService({
     };
   }
 
-  async function prepareCommitteeCase({
+  async function prepareCommitteeCase(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -169,7 +171,7 @@ function createAuthenticatedInvestmentCommitteeService({
     identityContext,
     preparedBy,
     recordedBy,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerAuthorityOverride({ caseId, projectId, tenantId, actorId, identityContext, preparedBy, recordedBy });
     const normalizedWorkspaceId = requiredString(workspaceId, 'workspaceId');
     const auth = await authenticate(authorizationHeader, nowEpochSeconds);
@@ -259,7 +261,8 @@ function createAuthenticatedInvestmentCommitteeService({
     });
   }
 
-  async function recordHumanDecision({
+  async function recordHumanDecision(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -280,7 +283,7 @@ function createAuthenticatedInvestmentCommitteeService({
     identityContext,
     preparedBy,
     recordedBy,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerAuthorityOverride({ caseId, projectId, tenantId, actorId, identityContext, preparedBy, recordedBy });
     const normalizedWorkspaceId = requiredString(workspaceId, 'workspaceId');
     const auth = await authenticate(authorizationHeader, nowEpochSeconds);

@@ -22,15 +22,21 @@ async function download(page,button){const pending=page.waitForEvent('download')
       page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|Refused to|wasm/i.test(m.text()))violations.push(m.text());});
       // Apply the actual production CSP to local preview, never relax an
       // existing policy on the public site.
-      await context.route(BASE+'/',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
-      await page.goto(BASE+'/',{waitUntil:'domcontentloaded'});
+      await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
+      await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
       await expect(page.getByTestId('local-document-evidence-intake')).toBeVisible({timeout:30000});
       const caseId=`SYNTHETIC-TABLE-${name}-${width}`;
       await page.getByTestId('document-case-id').fill(caseId);
       const bytes=nativeTablePdfFixture({pages:2}),digest=createHash('sha256').update(bytes).digest('hex');
       const upload=async(buffer=bytes)=>{
-        await page.getByTestId('local-document-file-input').setInputFiles({name:'synthetic-table.pdf',mimeType:'application/pdf',buffer});
-        await expect(page.getByTestId('table-page')).toBeVisible({timeout:20000});
+        const expectedScope=await page.getByTestId('document-case-id').inputValue();
+        const intake=page.getByTestId('local-document-evidence-intake');
+        await expect(intake).toHaveAttribute('data-case-scope',expectedScope.trim());
+        const file=intake.getByTestId('local-document-file-input');
+        await expect(file).toBeEnabled();
+        await file.setInputFiles({name:'synthetic-table.pdf',mimeType:'application/pdf',buffer});
+        try{await expect(page.getByTestId('table-page')).toBeVisible({timeout:20000});}
+        catch(error){await fs.writeFile(`${DIR}/${name}-${width}-intake-failure.json`,JSON.stringify({scope:expectedScope,actualScope:await intake.getAttribute('data-case-scope'),text:await intake.innerText(),errors,violations},null,2));await page.screenshot({path:`${DIR}/${name}-${width}-intake-failure.png`});throw error;}
       };
       const fillGrid=async()=>{
         await page.getByTestId('table-direction').selectOption('ltr');

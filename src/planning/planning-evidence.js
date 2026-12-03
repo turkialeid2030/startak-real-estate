@@ -1,6 +1,8 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
+const { strictCalendarDateMs } = require('../validation/strict-calendar-instant');
+const {isPlainJson}=require('../validation/plain-json-boundary');
 
 const PLANNING_CONSTRAINT_TYPE = Object.freeze({
   ZONING_CLASSIFICATION: 'ZONING_CLASSIFICATION',
@@ -54,22 +56,23 @@ function assertEnum(value, enumeration, field) {
 
 function iso(value, field) {
   assertNonEmpty(value, field);
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new TypeError(`${field} must be a valid date/time`);
-  return d.toISOString();
+  const ms = strictCalendarDateMs(value);
+  if (!Number.isFinite(ms)) throw new TypeError(`${field} must be a valid date/time`);
+  return new Date(ms).toISOString();
 }
 
 function stableClone(value) {
   if (Array.isArray(value)) return value.map(stableClone);
   if (!value || typeof value !== 'object') return value;
   return Object.keys(value).sort().reduce((out, key) => {
+    if(['__proto__','constructor','prototype'].includes(key))throw new TypeError('PLANNING_UNSAFE_KEY');
     out[key] = stableClone(value[key]);
     return out;
   }, {});
 }
 
 function sha256(value) {
-  return crypto.createHash('sha256').update(JSON.stringify(stableClone(value))).digest('hex');
+  return sha256Hex(JSON.stringify(stableClone(value)));
 }
 
 function deepFreeze(value) {
@@ -83,12 +86,17 @@ function valuesEqual(a, b) {
 }
 
 function verifyPlanningEvidenceIntegrity(record) {
-  if (!record || typeof record !== 'object' || !/^[a-f0-9]{64}$/i.test(String(record.planningEvidenceHashSha256 || ''))) return false;
-  const { planningEvidenceHashSha256, ...payload } = record;
-  return sha256(payload) === record.planningEvidenceHashSha256.toLowerCase();
+  if (!isPlainJson(record)||!record || typeof record !== 'object' || !/^[a-f0-9]{64}$/i.test(String(record.planningEvidenceHashSha256 || ''))) return false;
+  try{
+    const {planningEvidenceHashSha256,...payload}=record;
+    if(sha256(payload)!==planningEvidenceHashSha256.toLowerCase())return false;
+    return createPlanningEvidenceRecord(record).planningEvidenceHashSha256===planningEvidenceHashSha256;
+  }catch{return false;}
 }
 
-function createPlanningEvidenceRecord({
+function createPlanningEvidenceRecord(input={}) {
+  if(!isPlainJson(input)||!input||typeof input!=='object'||Array.isArray(input))throw TypeError('PLANNING_RECORD_JSON_INVALID');
+  const {
   evidenceId,
   caseId,
   propertyRef,
@@ -104,7 +112,7 @@ function createPlanningEvidenceRecord({
   validTo = null,
   verification,
   capturedAt,
-} = {}) {
+  }=input;
   for (const [field, item] of [
     ['evidenceId', evidenceId], ['caseId', caseId], ['propertyRef', propertyRef],
     ['sourceAuthority', sourceAuthority], ['sourceRef', sourceRef],
@@ -177,7 +185,9 @@ function isTemporallyValid(record, valuationDateIso) {
     && (!record.validTo || valueMs <= Date.parse(record.validTo));
 }
 
-function assessPlanningEvidenceSet({
+function assessPlanningEvidenceSet(input={}) {
+  if(!isPlainJson(input)||!input||typeof input!=='object'||Array.isArray(input))throw TypeError('PLANNING_SET_JSON_INVALID');
+  const {
   caseId,
   propertyRef,
   valuationDate,
@@ -185,11 +195,11 @@ function assessPlanningEvidenceSet({
   requiredConstraintTypes,
   allowedAuthorityClasses,
   cardinalityByType,
-} = {}) {
+  }=input;
   assertNonEmpty(caseId, 'caseId');
   assertNonEmpty(propertyRef, 'propertyRef');
   const valuationDateIso = iso(valuationDate, 'valuationDate');
-  if (!Array.isArray(records)) throw new TypeError('records must be an array');
+  if (!Array.isArray(records)||records.length>5000) throw new TypeError('records must be an array within limit');
   if (!Array.isArray(requiredConstraintTypes) || requiredConstraintTypes.length === 0) throw new TypeError('requiredConstraintTypes must be a non-empty array');
   if (!Array.isArray(allowedAuthorityClasses) || allowedAuthorityClasses.length === 0) throw new TypeError('allowedAuthorityClasses must be a non-empty array');
   if (!cardinalityByType || typeof cardinalityByType !== 'object' || Array.isArray(cardinalityByType)) throw new TypeError('cardinalityByType must be an object');

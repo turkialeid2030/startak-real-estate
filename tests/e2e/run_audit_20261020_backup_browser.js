@@ -39,7 +39,7 @@ async function contextFor(browser,width,seed=[],host=false){
   }
  },{ns:NAMESPACE,seed,host});
  const header=(await fs.readFile('public/_headers','utf8')).split('\n').find(l=>l.includes('Content-Security-Policy:')).trim().slice('Content-Security-Policy:'.length).trim();
- await context.route(preview.url+'/',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=header;await route.fulfill({response,headers});});
+ await context.route(preview.url+'/?ownerView=advanced',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=header;await route.fulfill({response,headers});});
  return context;
 }
 async function diagnose(page,label,error){
@@ -55,7 +55,7 @@ async function diagnose(page,label,error){
    if(name==='chromium'){
     const context=await contextFor(browser,1366,syntheticBackupDeals()),page=await context.newPage();
     try{
-     await page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});const dialog=await panel(page);
+     await page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});const dialog=await panel(page);
      await dialog.getByPlaceholder(ar.savedDeals.namePlaceholder).fill('TRANSFER UI CREATED / صفقة محفوظة');
      await dialog.getByRole('button',{name:ar.savedDeals.saveButton,exact:true}).click();await expect(dialog.getByRole('button',{name:'TRANSFER UI CREATED / صفقة محفوظة',exact:true})).toBeVisible({timeout:15000});checks++;
      transfer=await download(page,page.getByTestId('saved-backup-export'));ok(transfer.deals.length===3,'real UI creates a deal before exporting the source backup');
@@ -67,7 +67,7 @@ async function diagnose(page,label,error){
    for(const width of [1366,390]){
     const context=await contextFor(browser,width),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     try{
-     await page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});let dialog=await panel(page);
+     await page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});let dialog=await panel(page);
      await importFile(page,transfer);await expect(page.getByTestId('saved-backup-message')).toHaveAttribute('data-backup-code','BACKUP_RESTORED',{timeout:20000});checks++;
      for(const record of transfer.deals)await expect(dialog.getByRole('button',{name:record.name,exact:true})).toBeVisible();checks+=transfer.deals.length;
      const exported=await download(page,page.getByTestId('saved-backup-export'));assert.deepEqual(exported.deals,transfer.deals);checks++;
@@ -87,7 +87,7 @@ async function diagnose(page,label,error){
       // Both real tabs begin from the same old UI list. Cooperative Web Locks
       // and a fresh storage snapshot must retain both concurrent imports.
       ok(await page.evaluate(()=>isSecureContext&&typeof navigator.locks?.request==='function'),'cross-tab test actually has Web Locks');
-      const second=await context.newPage();await second.goto(preview.url+'/',{waitUntil:'domcontentloaded'});await panel(second);
+      const second=await context.newPage();await second.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});await panel(second);
       await Promise.all([importFile(page,legacy([simple('parallel-one')])),importFile(second,legacy([simple('parallel-two')]))]);
       await page.waitForFunction(ns=>{const list=JSON.parse(localStorage.getItem(ns+'deals-index'));return list.some(d=>d.id==='parallel-one')&&list.some(d=>d.id==='parallel-two');},NAMESPACE,{timeout:20000});
       await expect(page.getByTestId('saved-backup-export')).toBeEnabled();const both=await download(page,page.getByTestId('saved-backup-export'));ok(both.deals.length===5&&both.deals.some(d=>d.id==='parallel-one')&&both.deals.some(d=>d.id==='parallel-two'),'fresh export retains changes from both tabs');await second.close();
@@ -125,7 +125,7 @@ async function diagnose(page,label,error){
    if(name==='chromium'){
     const context=await contextFor(browser,390,[],true),page=await context.newPage();
     try{
-     await page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});const dialog=await panel(page);await page.evaluate(()=>{window.__backupHold=true;});
+     await page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});const dialog=await panel(page);await page.evaluate(()=>{window.__backupHold=true;});
      // Two change events in the same tick exercise the real handler's guard.
      await page.getByTestId('saved-backup-file').evaluate((input,backup)=>{for(let i=0;i<2;i++){const d=new DataTransfer();d.items.add(new File([JSON.stringify(backup)],'synthetic-double.json',{type:'application/json'}));input.files=d.files;input.dispatchEvent(new Event('change',{bubbles:true}));}},transfer);
      await page.waitForFunction(()=>window.__backupWaiting===true);await expect(dialog).toHaveAttribute('aria-busy','true');await expect(page.getByTestId('saved-backup-import-button')).toBeDisabled();await expect(page.getByTestId('saved-backup-export')).toBeDisabled();checks+=3;

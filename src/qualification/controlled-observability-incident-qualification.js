@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const {strictCalendarDateMs} = require('../validation/strict-calendar-instant');
 const {
   DR_FAILOVER_STATUS,
 } = require('./controlled-dr-failover-qualification');
@@ -28,6 +29,8 @@ const AUTHORITY = Object.freeze({
   productionResilienceValidated: false,
 });
 
+const HASH_REF_RE=/^sha256:[a-f0-9]{64}$/;
+const isHashRef=value=>typeof value==='string'&&HASH_REF_RE.test(value);
 const COMMIT_SHA_RE = /^[a-f0-9]{40}$/i;
 
 function requiredString(value, field) {
@@ -43,7 +46,7 @@ function requiredCommitSha(value) {
 
 function requiredTimestamp(value, field) {
   const normalized = requiredString(value, field);
-  const millis = Date.parse(normalized);
+  const millis = strictCalendarDateMs(normalized);
   if (!Number.isFinite(millis)) throw new TypeError(`${field} must be an ISO-compatible timestamp`);
   return { value: normalized, millis };
 }
@@ -63,10 +66,7 @@ function freeze(value) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
@@ -129,6 +129,7 @@ function normalizeAuthorization(value, target) {
     && normalized.reviewedBy
     && normalized.approvedBy !== normalized.reviewedBy
     && approvedAtValid
+    && strictCalendarDateMs(normalized.approvedAt)<=target.assessedAtMillis
     && normalized.changeControlRef
     && normalized.environment === target.environment
     && normalized.serviceRef === target.serviceRef
@@ -143,17 +144,24 @@ function normalizeAuthorization(value, target) {
   });
 }
 
-function normalizeMetricsResult(value, objectives) {
+function scopeRef(scope) {return 'sha256:'+sha256Object(scope);}
+function requireScope(value,scope){
+  if(Object.keys(scope).some(key=>value[key]!==scope[key]))throw new TypeError('operational evidence scope mismatch');
+  return scopeRef(scope);
+}
+function normalizeMetricsResult(value, objectives, scope) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('metricsExecutor result must be an object');
   const observed = requiredTimestamp(value.observedAt, 'metrics.observedAt');
   const latest = requiredTimestamp(value.latestSampleAt, 'metrics.latestSampleAt');
   if (latest.millis > observed.millis) throw new TypeError('metrics.latestSampleAt must not be after metrics.observedAt');
   if (!Array.isArray(value.availableSignals)) throw new TypeError('metrics.availableSignals must be an array');
-  const available = new Set(value.availableSignals.filter((item) => typeof item === 'string').map((item) => item.trim()).filter(Boolean));
+  if(value.availableSignals.some(item=>typeof item!=='string'||!item.trim()))throw new TypeError('metrics.availableSignals must contain nonempty strings');
+  const available = new Set(value.availableSignals.map(item=>item.trim()));
   const requiredSignalChecks = objectives.requiredSignals.map((signal) => Object.freeze({ signal, present: available.has(signal) }));
   const missingRequiredSignals = requiredSignalChecks.filter((item) => !item.present).map((item) => item.signal);
   const freshnessSeconds = (observed.millis - latest.millis) / 1000;
   return freeze({
+    scopeRef:requireScope(value,scope),
     observedAt: observed.value,
     latestSampleAt: latest.value,
     freshnessSeconds,
@@ -164,12 +172,13 @@ function normalizeMetricsResult(value, objectives) {
   });
 }
 
-function normalizeAlertResult(value) {
+function normalizeAlertResult(value,scope) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('alertExecutor result must be an object');
   const triggered = requiredTimestamp(value.triggeredAt, 'alert.triggeredAt');
   const delivered = requiredTimestamp(value.deliveredAt, 'alert.deliveredAt');
   if (delivered.millis < triggered.millis) throw new TypeError('alert.deliveredAt must be on or after alert.triggeredAt');
   return freeze({
+    scopeRef:requireScope(value,scope),
     triggeredAt: triggered.value,
     deliveredAt: delivered.value,
     deliverySeconds: (delivered.millis - triggered.millis) / 1000,
@@ -180,7 +189,7 @@ function normalizeAlertResult(value) {
   });
 }
 
-function normalizeIncidentResult(value, alert) {
+function normalizeIncidentResult(value, alert, scope) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('incidentExecutor result must be an object');
   const opened = requiredTimestamp(value.openedAt, 'incident.openedAt');
   const acknowledged = requiredTimestamp(value.acknowledgedAt, 'incident.acknowledgedAt');
@@ -190,6 +199,8 @@ function normalizeIncidentResult(value, alert) {
   if (acknowledged.millis < opened.millis) throw new TypeError('incident.acknowledgedAt must be on or after incident.openedAt');
   if (resolved.millis < acknowledged.millis) throw new TypeError('incident.resolvedAt must be on or after incident.acknowledgedAt');
   return freeze({
+    scopeRef:requireScope(value,scope),
+    linkedAlertIdRef: hashReference(value.alertId,'incident.alertId'),
     openedAt: opened.value,
     acknowledgedAt: acknowledged.value,
     resolvedAt: resolved.value,
@@ -208,8 +219,10 @@ function makeResult({ status, plan, authorization, metrics, alert, incident }) {
     schemaVersion: 1,
     status,
     planHashSha256: plan.planHashSha256,
+    reviewedAt: plan.assessmentMode==='LIVE_CLOCK'?new Date().toISOString():plan.assessedAt,
     drFailoverQualificationRef: plan.drFailoverQualificationRef,
     authorizationAccepted: authorization?.accepted === true,
+    authorizationRef: authorization ? `sha256:${sha256Object(authorization)}` : null,
     metricsRef: metrics ? `sha256:${sha256Object(metrics)}` : null,
     alertRef: alert ? `sha256:${sha256Object(alert)}` : null,
     incidentRef: incident ? `sha256:${sha256Object(incident)}` : null,
@@ -244,23 +257,31 @@ function createControlledObservabilityIncidentQualification({
     authorization,
     execute = false,
     probeId = 'p18-observability-incident',
-    assessedAt = new Date().toISOString(),
+    assessedAt,
   } = {}) {
     const env = normalizeEnvironment(environment);
     const service = requiredString(serviceRef, 'serviceRef');
     const commitSha = requiredCommitSha(exactCommitSha);
     const objectives = normalizeObjectives(monitoringObjectives);
     const normalizedProbeId = requiredString(probeId, 'probeId');
-    const assessed = requiredTimestamp(assessedAt, 'assessedAt');
+    const retrospective=assessedAt!==undefined;
+    const assessed=requiredTimestamp(retrospective?assessedAt:new Date().toISOString(),'assessedAt');
+    if(retrospective&&assessed.millis>Date.now())throw new TypeError('assessedAt must not be in the future');
+    const evidenceCutoff=()=>retrospective?assessed.millis:Date.now();
+    const scope={environment:env,serviceRef:service,exactCommitSha:commitSha,probeId:normalizedProbeId};
 
     const drComplete = Boolean(
       drFailoverQualification
       && drFailoverQualification.status === DR_FAILOVER_STATUS.DR_FAILOVER_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED
+      && typeof drFailoverQualification.executionHashSha256==='string'
+      && /^[a-f0-9]{64}$/i.test(drFailoverQualification.executionHashSha256)
       && drFailoverQualification.plan?.environment === env
-      && drFailoverQualification.plan?.exactCommitSha === commitSha,
+      && drFailoverQualification.plan?.exactCommitSha === commitSha
+      && drFailoverQualification.productionQualified === false
+      && drFailoverQualification.authority?.releaseAuthorized === false,
     );
-    const drFailoverQualificationRef = drFailoverQualification?.executionHashSha256
-      ? `sha256:${drFailoverQualification.executionHashSha256}`
+    const drFailoverQualificationRef = drComplete
+      ? `sha256:${drFailoverQualification.executionHashSha256.toLowerCase()}`
       : null;
 
     const planCore = {
@@ -269,6 +290,8 @@ function createControlledObservabilityIncidentQualification({
       serviceRef: service,
       exactCommitSha: commitSha,
       probeId: normalizedProbeId,
+      assessedAt: assessed.value,
+      assessmentMode:retrospective?'RETROSPECTIVE_CUTOFF':'LIVE_CLOCK',
       monitoringObjectives: objectives,
       drFailoverQualificationRef,
       executionOrder: ['metricsInspection', 'syntheticAlert', 'incidentAcknowledgementAndRunbook'],
@@ -282,7 +305,7 @@ function createControlledObservabilityIncidentQualification({
       return makeResult({ status: OBSERVABILITY_STATUS.DRY_RUN_READY, plan });
     }
 
-    const auth = normalizeAuthorization(authorization, { environment: env, serviceRef: service, exactCommitSha: commitSha });
+    const auth = normalizeAuthorization(authorization, { environment: env, serviceRef: service, exactCommitSha: commitSha, assessedAtMillis: assessed.millis });
     if (!auth?.accepted) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_AUTHORIZATION, plan, authorization: auth });
     }
@@ -297,14 +320,15 @@ function createControlledObservabilityIncidentQualification({
         environment: env,
         serviceRef: service,
         exactCommitSha: commitSha,
+        probeId:normalizedProbeId,
         requiredSignals: objectives.requiredSignals,
         planHashSha256: plan.planHashSha256,
-      }), objectives);
+      }), objectives,scope);
     } catch (_) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_METRICS, plan, authorization: auth });
     }
 
-    if (!metrics.queryHealthy || metrics.missingRequiredSignals.length > 0) {
+    if (!metrics.queryHealthy || metrics.missingRequiredSignals.length > 0 || strictCalendarDateMs(metrics.observedAt)<Math.max(strictCalendarDateMs(auth.approvedAt),retrospective?-Infinity:assessed.millis) || strictCalendarDateMs(metrics.observedAt)>evidenceCutoff()) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_METRICS, plan, authorization: auth, metrics });
     }
     if (metrics.freshnessSeconds > objectives.maximumMetricFreshnessSeconds) {
@@ -317,13 +341,14 @@ function createControlledObservabilityIncidentQualification({
         environment: env,
         serviceRef: service,
         probeId: normalizedProbeId,
+        exactCommitSha:commitSha,
         planHashSha256: plan.planHashSha256,
-      }));
+      }),scope);
     } catch (_) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_ALERT_DELIVERY, plan, authorization: auth, metrics });
     }
 
-    if (!alert.deliveryConfirmed) {
+    if (!alert.deliveryConfirmed || strictCalendarDateMs(alert.triggeredAt)<strictCalendarDateMs(metrics.observedAt) || strictCalendarDateMs(alert.deliveredAt)>evidenceCutoff()) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_ALERT_DELIVERY, plan, authorization: auth, metrics, alert });
     }
     if (alert.deliverySeconds > objectives.maximumAlertDeliverySeconds) {
@@ -337,20 +362,21 @@ function createControlledObservabilityIncidentQualification({
         serviceRef: service,
         probeId: normalizedProbeId,
         alertIdRef: alert.alertIdRef,
+        exactCommitSha:commitSha,
         planHashSha256: plan.planHashSha256,
-      }), alert);
+      }), alert,scope);
     } catch (_) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_INCIDENT_RESPONSE, plan, authorization: auth, metrics, alert });
     }
 
-    if (!incident.acknowledgementConfirmed || !incident.runbookAvailable) {
+    if (!incident.acknowledgementConfirmed || !incident.runbookAvailable || incident.linkedAlertIdRef!==alert.alertIdRef) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_INCIDENT_RESPONSE, plan, authorization: auth, metrics, alert, incident });
     }
     if (incident.acknowledgeSecondsFromDelivery > objectives.maximumIncidentAcknowledgeSeconds) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_OBJECTIVES, plan, authorization: auth, metrics, alert, incident });
     }
 
-    if (assessed.millis < Date.parse(incident.resolvedAt)) {
+    if (evidenceCutoff() < strictCalendarDateMs(incident.resolvedAt)) {
       return makeResult({ status: OBSERVABILITY_STATUS.HOLD_INCIDENT_RESPONSE, plan, authorization: auth, metrics, alert, incident });
     }
 
@@ -365,8 +391,65 @@ function createControlledObservabilityIncidentQualification({
   };
 }
 
+
+ // Recompute the exact normalized staging envelope, not merely its status or
+ // digest syntax. This verifies structure and consistency, not signatures.
+function verifyCompletedObservabilityQualification(value,asOf){
+ try{
+  const {plan,authorization,metrics,alert,incident}=value;
+  if(value.schemaVersion!==1||value.status!==OBSERVABILITY_STATUS.OBSERVABILITY_INCIDENT_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED||
+     value.productionQualified!==false||value.authorizationAccepted!==true||
+     !value.authority||Object.keys(value.authority).length!==Object.keys(AUTHORITY).length||
+     Object.keys(AUTHORITY).some(k=>value.authority[k]!==false))return false;
+  const {planHashSha256,...planCore}=plan;
+  if(plan.schemaVersion!==1||plan.environment!=='staging'||requiredCommitSha(plan.exactCommitSha)!==plan.exactCommitSha||
+     !requiredString(plan.serviceRef,'serviceRef')||!requiredString(plan.probeId,'probeId')||
+     !isHashRef(plan.drFailoverQualificationRef)||value.drFailoverQualificationRef!==plan.drFailoverQualificationRef||
+     JSON.stringify(plan.executionOrder)!==JSON.stringify(['metricsInspection','syntheticAlert','incidentAcknowledgementAndRunbook'])||
+     sha256Object(planCore)!==planHashSha256||value.planHashSha256!==planHashSha256)return false;
+  const objectives=normalizeObjectives(plan.monitoringObjectives);
+  if(sha256Object(objectives)!==sha256Object(plan.monitoringObjectives))return false;
+  const when=(v)=>requiredTimestamp(v,'evidence timestamp').millis;
+  const assessed=when(plan.assessedAt),review=when(asOf),completed=when(value.reviewedAt);
+  if(!['RETROSPECTIVE_CUTOFF','LIVE_CLOCK'].includes(plan.assessmentMode))return false;
+  if(assessed>completed||completed>review||completed>Date.now())return false;
+  if(plan.assessmentMode==='RETROSPECTIVE_CUTOFF'&&value.reviewedAt!==plan.assessedAt)return false;
+  const cutoff=completed;
+  const expectedScope=scopeRef({environment:plan.environment,serviceRef:plan.serviceRef,exactCommitSha:plan.exactCommitSha,probeId:plan.probeId});
+  if([metrics,alert,incident].some(stage=>stage?.scopeRef!==expectedScope)||incident.linkedAlertIdRef!==alert.alertIdRef)return false;
+  if(assessed>review||authorization.accepted!==true||
+     !requiredString(authorization.approvedBy,'approvedBy')||!requiredString(authorization.reviewedBy,'reviewedBy')||
+     authorization.approvedBy.trim()===authorization.reviewedBy.trim()||!requiredString(authorization.changeControlRef,'changeControlRef'))return false;
+  const approved=when(authorization.approvedAt),observed=when(metrics.observedAt),latest=when(metrics.latestSampleAt);
+  if(approved>assessed||approved>observed||latest>observed||observed>cutoff||(plan.assessmentMode==='LIVE_CLOCK'&&observed<assessed)||
+     metrics.queryHealthy!==true||metrics.freshnessSeconds!==(observed-latest)/1000||
+     metrics.freshnessSeconds>objectives.maximumMetricFreshnessSeconds||
+     !Array.isArray(metrics.missingRequiredSignals)||metrics.missingRequiredSignals.length||
+     !Array.isArray(metrics.requiredSignalChecks)||sha256Object(metrics.requiredSignalChecks)!==sha256Object(objectives.requiredSignals.map(signal=>({signal,present:true})))||
+     !isHashRef(metrics.metricsBackendRef))return false;
+  const triggered=when(alert.triggeredAt),delivered=when(alert.deliveredAt);
+  if(observed>triggered||triggered>delivered||delivered>cutoff||alert.deliveryConfirmed!==true||
+     alert.deliverySeconds!==(delivered-triggered)/1000||alert.deliverySeconds>objectives.maximumAlertDeliverySeconds||
+     ['alertIdRef','routeRef','receiverRef'].some(k=>!isHashRef(alert[k])))return false;
+  const opened=when(incident.openedAt),ack=when(incident.acknowledgedAt),resolved=when(incident.resolvedAt);
+  if(delivered>opened||opened>ack||ack>resolved||resolved>cutoff||
+     incident.acknowledgementConfirmed!==true||incident.runbookAvailable!==true||
+     incident.acknowledgeSecondsFromDelivery!==(ack-delivered)/1000||
+     incident.acknowledgeSecondsFromDelivery>objectives.maximumIncidentAcknowledgeSeconds||
+     ['incidentRef','runbookRef','onCallOwnerRef','escalationPolicyRef'].some(k=>!isHashRef(incident[k])))return false;
+  // Pure verification: never freeze or otherwise mutate caller-owned evidence.
+  const core={schemaVersion:1,status:value.status,planHashSha256,reviewedAt:value.reviewedAt,drFailoverQualificationRef:plan.drFailoverQualificationRef,
+    authorizationAccepted:true,authorizationRef:'sha256:'+sha256Object(authorization),
+    metricsRef:'sha256:'+sha256Object(metrics),alertRef:'sha256:'+sha256Object(alert),
+    incidentRef:'sha256:'+sha256Object(incident)};
+  const digest=sha256Object(core);
+  return Object.keys(core).every(k=>value[k]===core[k])&&value.evidenceHashSha256===digest&&value.evidenceRef==='sha256:'+digest;
+ }catch{return false;}
+}
+
 module.exports = {
   OBSERVABILITY_STATUS,
   AUTHORITY,
   createControlledObservabilityIncidentQualification,
+  verifyCompletedObservabilityQualification,
 };

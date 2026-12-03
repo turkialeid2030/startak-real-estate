@@ -9,6 +9,12 @@ const url=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
  const page=await context.newPage();let checks=0;
  try{
   await page.goto(url,{waitUntil:'domcontentloaded',timeout:30000});
+  const ownerView=page.locator('body');
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view',/^(simple|advanced)$/);
+  if(await ownerView.getAttribute('data-startak-owner-view')==='simple'){
+   await page.getByTestId('owner-advanced-mode').click();
+  }
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view','advanced');
   const section=page.getByRole('button',{name:ar.inputBuilding.sec2,exact:false});
   await expect(section).toBeVisible({timeout:25000});
   if(await section.getAttribute('aria-expanded')!=='true')await section.click();

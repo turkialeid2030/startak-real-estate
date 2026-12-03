@@ -34,7 +34,7 @@ async function seedContext(browser,width,entries,{noLocks=false}={}){
     for(const scenario of scenarios){
      const context=await seedContext(browser,width,scenario.entries),page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
      try{
-      await page.goto(preview.url+'/',{waitUntil:'domcontentloaded'});let dialog=await panel(page);await expect(dialog).toHaveAttribute('aria-busy','false');
+      await page.goto(preview.url+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});let dialog=await panel(page);await expect(dialog).toHaveAttribute('aria-busy','false');
       if(scenario.blocked){
        await expect(page.getByTestId('saved-deals-error')).toHaveAttribute('data-storage-code','RESTORE_RECOVERY_REQUIRED');await expect(page.getByTestId('saved-backup-import-button')).toBeDisabled();checks+=2;
        await dialog.getByPlaceholder(ar.savedDeals.namePlaceholder).fill('MUST NOT SAVE / محجوب');await expect(dialog.getByRole('button',{name:ar.savedDeals.saveButton,exact:true})).toBeDisabled();checks++;
@@ -69,16 +69,16 @@ async function seedContext(browser,width,entries,{noLocks=false}={}){
    const dirty=fixtures.find(f=>f.kind==='restore').prefixes.filter(s=>s.pending).at(-1).entries;
    const context=await seedContext(browser,1366,[]),page=await context.newPage();
    try{
-    await page.goto(preview.url+'/');await panel(page);
+    await page.goto(preview.url+'/?ownerView=advanced');await panel(page);
     await page.evaluate(({ns,entries})=>{for(const k of Object.keys(localStorage))if(k.startsWith(ns))localStorage.removeItem(k);for(const[k,v]of entries)localStorage.setItem(ns+k,v);},{ns:NAMESPACE,entries:dirty});
-    await page.goto('about:blank');const second=await context.newPage();await Promise.all([page.goto(preview.url+'/'),second.goto(preview.url+'/')]);
+    await page.goto('about:blank');const second=await context.newPage();await Promise.all([page.goto(preview.url+'/?ownerView=advanced'),second.goto(preview.url+'/?ownerView=advanced')]);
     await Promise.all([panel(page),panel(second)]);eq(sorted(await snapshot(page)),sorted(fixtures.find(f=>f.kind==='restore').before));eq(sorted(await snapshot(second)),sorted(fixtures.find(f=>f.kind==='restore').before));
     ok(await page.evaluate(()=>typeof navigator.locks?.request==='function'),'concurrent recovery actually has Web Locks');
    }finally{await context.close();}
    if(name==='chromium'){
     const context=await seedContext(browser,390,fixtures[0].before,{noLocks:true}),page=await context.newPage();
     try{
-     await page.goto(preview.url+'/');const dialog=await panel(page);await dialog.getByPlaceholder(ar.savedDeals.namePlaceholder).fill('BLOCKED WITHOUT COORDINATION');await dialog.getByRole('button',{name:ar.savedDeals.saveButton,exact:true}).click();
+     await page.goto(preview.url+'/?ownerView=advanced');const dialog=await panel(page);await dialog.getByPlaceholder(ar.savedDeals.namePlaceholder).fill('BLOCKED WITHOUT COORDINATION');await dialog.getByRole('button',{name:ar.savedDeals.saveButton,exact:true}).click();
      await expect(page.getByTestId('saved-deals-error')).toHaveAttribute('data-storage-code','STORAGE_COORDINATION_REQUIRED');checks++;eq(sorted(await snapshot(page)),sorted(fixtures[0].before));
     }finally{await context.close();}
    }

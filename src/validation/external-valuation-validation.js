@@ -3,6 +3,8 @@
 // Consistent with the time-forward holdout. Direct validation is also public
 // to server callers, so it needs its own pre-loop resource guard.
 const MAX_EXTERNAL_OBSERVATIONS = 10000;
+const {ownRecord,snapshotValuationData}=require('./valuation-data-snapshot');
+const {strictCalendarDateMs}=require('./strict-calendar-instant');
 const COMPARATOR_TYPE = Object.freeze({
   INDEPENDENT_APPRAISAL: 'INDEPENDENT_APPRAISAL',
   ACTUAL_TRANSACTION: 'ACTUAL_TRANSACTION',
@@ -26,7 +28,7 @@ function finitePositive(value) {
 }
 
 function isDate(value) {
-  return nonEmptyString(value)&&/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value.slice(0,10)).toISOString().slice(0,10)===value.slice(0,10);
+  return Number.isFinite(strictCalendarDateMs(value));
 }
 
 function median(values) {
@@ -65,13 +67,19 @@ function hold(status, reasons, observations = [], metrics = null) {
   };
 }
 
-function evaluateExternalValuationValidation({ observations, policy = null }) {
+function evaluateExternalValuationValidation(input={}) {
+  let observations,policy;
+  try{({observations,policy=null}=ownRecord(input));}
+  catch{return hold(EXTERNAL_VALUATION_VALIDATION_STATUS.HOLD_EVIDENCE,['EXTERNAL_INPUT_INVALID']);}
   if (!Array.isArray(observations) || observations.length === 0) {
     return hold(EXTERNAL_VALUATION_VALIDATION_STATUS.HOLD_EVIDENCE, ['at least one external comparison observation is required']);
   }
   if (observations.length > MAX_EXTERNAL_OBSERVATIONS) {
     return hold(EXTERNAL_VALUATION_VALIDATION_STATUS.HOLD_EVIDENCE, ['SAMPLE_SIZE_EXCEEDS_BOUND']);
   }
+
+  try{observations=snapshotValuationData(observations);policy=snapshotValuationData(policy);}
+  catch{return hold(EXTERNAL_VALUATION_VALIDATION_STATUS.HOLD_EVIDENCE,['EXTERNAL_INPUT_INVALID']);}
 
   if (policy === null) {
     return hold(
@@ -134,7 +142,7 @@ function evaluateExternalValuationValidation({ observations, policy = null }) {
       continue;
     }
 
-    const dateGapDays = Math.abs(Date.parse(item.startakAsOf) - Date.parse(item.comparatorAsOf)) / 86400000;
+    const dateGapDays = Math.abs(strictCalendarDateMs(item.startakAsOf) - strictCalendarDateMs(item.comparatorAsOf)) / 86400000;
     if (dateGapDays > policy.maxDateGapDays) {
       comparabilityFailures.push({ index, reason: 'DATE_GAP_EXCEEDS_POLICY', dateGapDays, maxDateGapDays: policy.maxDateGapDays });
       continue;

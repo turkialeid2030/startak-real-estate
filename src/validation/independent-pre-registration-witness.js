@@ -4,6 +4,7 @@
 // This file is Node/server-only. Never accept the trust key from the evidence
 // packet or from any browser-entered field; a key must be independently pinned.
 const crypto=require('node:crypto');
+const {assertPlainJson}=require('./plain-json-boundary');
 const VERSION='C56_EXTERNAL_PREREGISTRATION_WITNESS_V1';
 const SHA_RE=/^[a-f0-9]{64}$/;
 const ISO_RE=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -22,6 +23,7 @@ function canonical(value){
 }
 function protocolHash(protocol){
  if(!protocol||typeof protocol!=='object'||Array.isArray(protocol))throw Error('PROTOCOL_REQUIRED');
+ assertPlainJson(protocol,{maxNodes:350000});
  return crypto.createHash('sha256').update(JSON.stringify(canonical(protocol))).digest('hex');
 }
 function message({protocolSha256,reviewerId,signedAt}){
@@ -34,7 +36,18 @@ function witnessHold(reasons,protocolSha256=null){
   independentMarketEvidenceVerified:false,sourceRightsVerified:false,
   professionalApprovalEstablished:false,transactionAuthorized:false});
 }
-function verifyIndependentPreRegistration({protocol,witness,operatorTrust}={}){
+function verifyIndependentPreRegistration(input={}){
+ let protocol,witness,operatorTrust;
+ try{
+  if(!input||typeof input!=='object'||Array.isArray(input)||![Object.prototype,null].includes(Object.getPrototypeOf(input)))throw Error('INVALID_INPUT');
+  for(const key of Reflect.ownKeys(input)){
+   if(!['protocol','witness','operatorTrust'].includes(key))throw Error('INVALID_KEY');
+   const d=Object.getOwnPropertyDescriptor(input,key);
+   if(!d?.enumerable||!Object.hasOwn(d,'value'))throw Error('INVALID_DESCRIPTOR');
+   if(d.value!==undefined)assertPlainJson(d.value,{maxNodes:350000});
+  }
+  ({protocol,witness,operatorTrust}=input);
+ }catch{return witnessHold(['CANONICAL_PROTOCOL_INVALID']);}
  let hash=null;
  try{hash=protocolHash(protocol);}catch(_){return witnessHold(['CANONICAL_PROTOCOL_INVALID']);}
  if(!operatorTrust||typeof operatorTrust!=='object'||Array.isArray(operatorTrust)||
@@ -64,7 +77,7 @@ function verifyIndependentPreRegistration({protocol,witness,operatorTrust}={}){
   const pub=crypto.createPublicKey(operatorTrust.pinnedPublicKeyPem);
   if(pub.asymmetricKeyType!=='ed25519')return witnessHold(['REVIEWER_KEY_NOT_ED25519'],hash);
   const sig=Buffer.from(witness.signatureBase64,'base64');
-  if(sig.length!==64||!crypto.verify(null,message(witness),pub,sig))
+  if(sig.length!==64||sig.toString('base64')!==witness.signatureBase64||!crypto.verify(null,message(witness),pub,sig))
    return witnessHold(['WITNESS_SIGNATURE_INVALID'],hash);
  }catch(_){return witnessHold(['WITNESS_SIGNATURE_INVALID'],hash);}
  return Object.freeze({status:'CRYPTOGRAPHIC_SEAL_VALID_REVIEW_REQUIRED',

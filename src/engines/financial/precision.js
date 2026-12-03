@@ -86,6 +86,22 @@ function fromMoney(value) { return scaledToNumber(value, MONEY_DIGITS); }
 function toRate(value) { return decimalToScaled(value, RATE_DIGITS); }
 function fromRate(value) { return scaledToNumber(value, RATE_DIGITS); }
 
+// Financing ceilings are maxima, not nearest-rounded monetary estimates.
+function floorNonnegativeProduct(a,b,digits){
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0)throw new RangeError('ceiling inputs must be finite and nonnegative');
+  const decimalDigits=value=>{
+    const [mantissa,exponent='0']=String(value).toLowerCase().split('e');
+    return Math.max(0,(mantissa.split('.')[1]||'').length-Number(exponent));
+  };
+  const ad=decimalDigits(a),bd=decimalDigits(b);
+  const product=decimalToScaled(a,ad)*decimalToScaled(b,bd);
+  const shift=digits-ad-bd;
+  const scaled=shift>=0?product*pow10(shift):product/pow10(-shift);
+  const result=Number(String(scaled)+'e-'+digits);
+  if(!Number.isFinite(result)||decimalToScaled(result,digits)>scaled)throw new RangeError('ceiling cannot be represented conservatively');
+  return result;
+}
+
 function money(value) { return fromMoney(toMoney(value)); }
 function moneyAdd(...values) { return fromMoney(values.reduce((sum, value) => sum + toMoney(value), 0n)); }
 function moneySub(a, b) { return fromMoney(toMoney(a) - toMoney(b)); }
@@ -172,6 +188,29 @@ function countCashflowSignChanges(cashflows) {
   return changes;
 }
 
+// Exact signs of the discounted cash-flow polynomial on the rate lattice.
+// A common decimal scale preserves the units of every finite input; unlike
+// rounded monetary NPV, a small nonzero residual cannot masquerade as a root.
+function irrPolynomial(cashflows) {
+  let digits = 0;
+  for (const flow of cashflows) {
+    const fraction = expandExponentialString(flow).split('.')[1] || '';
+    digits = Math.max(digits, fraction.length);
+  }
+  const coefficients = cashflows.map(flow => decimalToScaled(flow, digits));
+  return rate => {
+    if (!Number.isFinite(rate) || rate <= -1) throw new RangeError('IRR rate must be finite and > -1');
+    const base = RATE_SCALE + toRate(rate);
+    if (base <= 0n) throw new RangeError('IRR discount factor must be positive');
+    let numerator = coefficients[0], scalePower = 1n;
+    for (let t = 1; t < coefficients.length; t += 1) {
+      scalePower *= RATE_SCALE;
+      numerator = numerator * base + coefficients[t] * scalePower;
+    }
+    return numerator;
+  };
+}
+
 function preciseIRR(cashflows, options = {}) {
   if (!Array.isArray(cashflows) || cashflows.length < 2) return NaN;
   if (cashflows.some((cf) => !Number.isFinite(cf))) return NaN;
@@ -181,8 +220,9 @@ function preciseIRR(cashflows, options = {}) {
 
   let lo = options.lo == null ? DEFAULT_IRR_LO : options.lo;
   let hi = options.hi == null ? DEFAULT_IRR_HI : options.hi;
-  let nLo = npvScaled(lo, cashflows, IRR_NPV_DIGITS);
-  let nHi = npvScaled(hi, cashflows, IRR_NPV_DIGITS);
+  const residual = irrPolynomial(cashflows);
+  let nLo = residual(lo);
+  let nHi = residual(hi);
   if (nLo === 0n) return lo;
   if (nHi === 0n) return hi;
 
@@ -199,7 +239,7 @@ function preciseIRR(cashflows, options = {}) {
     const nextHi = Math.min(MAX_AUTO_IRR_HI, hi * 2);
     if (!(nextHi > hi)) break;
     hi = nextHi;
-    nHi = npvScaled(hi, cashflows, IRR_NPV_DIGITS);
+    nHi = residual(hi);
     if (nHi === 0n) return hi;
   }
 
@@ -207,7 +247,7 @@ function preciseIRR(cashflows, options = {}) {
 
   for (let i = 0; i < 220; i += 1) {
     const mid = (lo + hi) / 2;
-    const nMid = npvScaled(mid, cashflows, IRR_NPV_DIGITS);
+    const nMid = residual(mid);
     if (nMid === 0n || Math.abs(hi - lo) < 1e-12) return mid;
     if (signBigInt(nLo) !== signBigInt(nMid)) {
       hi = mid;
@@ -263,6 +303,7 @@ module.exports = {
   DEFAULT_IRR_LO,
   DEFAULT_IRR_HI,
   MAX_AUTO_IRR_HI,
+  floorNonnegativeProduct,
   decimalToScaled,
   roundDiv,
   toMoney,

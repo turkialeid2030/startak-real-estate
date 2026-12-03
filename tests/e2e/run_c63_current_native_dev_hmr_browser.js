@@ -11,10 +11,11 @@ const filename=path.join(__dirname,'../../src/components/PersonalAssetUniversePa
 const before='دليل جميع الفئات العقارية — بحث شخصي';
 const after='دليل جميع الفئات العقارية — اختبار تحديث حي';
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-async function startup(output,child){
+async function startup(output,child,spawnFailure){
  let last='';
  for(let attempt=0;attempt<110;attempt++){
-  if(child.exitCode!==null)throw Error('NATIVE_BUNDLED_VITE_EXITED: '+output().slice(-1600));
+  if(spawnFailure())throw Error('NATIVE_BUNDLED_VITE_SPAWN_FAILED: '+spawnFailure().code);
+  if(child.exitCode!==null||child.signalCode!==null)throw Error('NATIVE_BUNDLED_VITE_EXITED: '+output().slice(-1600));
   try{
    const result=await fetch(URL,{signal:AbortSignal.timeout(2500)});
    if(result.ok&&/html/i.test(result.headers.get('content-type')||''))return;
@@ -28,13 +29,25 @@ async function main(){
  const original=fs.readFileSync(filename,'utf8');
  assert(original.includes(before),'actual source heading missing');
  assert(!original.includes(after),'not a clean source fixture');
- let child=null,browser=null,changed=false,logs='',pageErrors=[],consoleErrors=[],requestFailures=[];
+ let child=null,browser=null,changed=false,logs='',pageErrors=[],consoleErrors=[],requestFailures=[],spawnError=null;
  try{
-  child=spawn('npm',['run','dev','--','--host','127.0.0.1','--port','4175','--strictPort'],
-   {cwd:path.join(__dirname,'../..'),env:{...process.env,STARTAK_SOURCE_COMMIT:''},
+  const root=path.join(__dirname,'../..');
+  // Invoke the locked Vite entry point directly, avoiding npm.cmd/shell
+  // indirection on Windows and leaving a directly owned server process.
+  assert.equal(require('../../package.json').scripts.dev,'vite --experimental-bundle','default dev command changed; requalify this test');
+  const vitePackage=require.resolve('vite/package.json');
+  const viteBin=path.resolve(path.dirname(vitePackage),require(vitePackage).bin.vite);
+  assert(fs.statSync(viteBin).isFile(),'locked Vite CLI missing');
+  // Never qualify an unrelated existing server on the fixed test port.
+  let occupied=false;
+  try{await fetch(URL,{signal:AbortSignal.timeout(1000)});occupied=true;}catch{}
+  assert(!occupied,'native HMR test port already occupied');
+  child=spawn(process.execPath,[viteBin,'--experimental-bundle','--host','127.0.0.1','--port','4175','--strictPort'],
+   {cwd:root,env:{...process.env,STARTAK_SOURCE_COMMIT:''},shell:false,
     stdio:['ignore','pipe','pipe'],detached:process.platform!=='win32'});
+  child.on('error',error=>{spawnError=error;});
   for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{logs=(logs+String(chunk)).slice(-16000);});
-  await startup(()=>logs,child);
+  await startup(()=>logs,child,()=>spawnError);
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   const context=await browser.newContext({locale:'ar-SA',viewport:{width:1360,height:960}});
   const page=await context.newPage();let loads=0;
@@ -42,7 +55,10 @@ async function main(){
   page.on('pageerror',e=>pageErrors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')consoleErrors.push(m.text());});
   page.on('requestfailed',r=>requestFailures.push((r.url()||'').slice(-100)));
-  const response=await page.goto(URL,{waitUntil:'domcontentloaded',timeout:60000});
+  // The current default owner route is the simplified wizard. Exercise the
+  // actual advanced valuation surface, not a hidden mounted component.
+  const advancedUrl=new URLSearchParams({ownerView:'advanced'});
+  const response=await page.goto(URL+'?'+advancedUrl.toString(),{waitUntil:'domcontentloaded',timeout:60000});
   assert(response?.ok(),'actual native Vite index HTTP failed');
   const universe=page.getByTestId('personal-asset-universe-panel');
   await expect(universe).toBeVisible({timeout:60000});
@@ -78,10 +94,10 @@ async function main(){
  }finally{
   if(changed)fs.writeFileSync(filename,original,'utf8');
   if(browser)await browser.close();
-  if(child&&child.exitCode===null){
+  if(child&&child.pid&&child.exitCode===null&&child.signalCode===null){
    try{if(process.platform==='win32')child.kill('SIGTERM');else process.kill(-child.pid,'SIGTERM');}catch{child.kill('SIGTERM');}
    await Promise.race([new Promise(resolve=>child.once('exit',resolve)),delay(3000)]);
-   if(child.exitCode===null){try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}}
+   if(child.exitCode===null&&child.signalCode===null){try{if(process.platform!=='win32')process.kill(-child.pid,'SIGKILL');else child.kill('SIGKILL');}catch{}}
   }
   assert.equal(fs.readFileSync(filename,'utf8'),original,'CI must restore original JSX exactly');
  }

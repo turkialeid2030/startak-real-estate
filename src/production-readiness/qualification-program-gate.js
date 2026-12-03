@@ -13,10 +13,33 @@ const GIT_COMMIT_SHA=/^[a-f0-9]{40}$/;
 const MAX_EVIDENCE_ENTRIES=128;
 const MAX_EVIDENCE_INDEX_BYTES=65536;
 const EXPECTED_WORKSTREAMS=Object.freeze(Array.from({length:12},(_,i)=>'Q'+String(i+1).padStart(2,'0')));
+// Immutable baseline requirements, independent of the editable planning file.
+const REQUIRED_STREAM_CONTRACT=Object.freeze({
+ Q01:Object.freeze({evidence:Object.freeze(["dataRightsAgreement","completedSaleProvenance","licensedAcquisitionSmoke"]),gaps:Object.freeze(["G02","G10","N03"])}),
+ Q02:Object.freeze({evidence:Object.freeze(["sealedProtocol","completedSaudiHoldout","signedSegmentMetrics"]),gaps:Object.freeze(["G01","N06"])}),
+ Q03:Object.freeze({evidence:Object.freeze(["modelConventions","ledgerBankLeaseReconciliation","independentFinancialSignoff"]),gaps:Object.freeze(["G03","G04","G07","N05"])}),
+ Q04:Object.freeze({evidence:Object.freeze(["specialistAssetCases","costAndObsolescenceEvidence","independentPropertyInterestReview"]),gaps:Object.freeze(["G05","G06","G08","G12","N10"])}),
+ Q05:Object.freeze({evidence:Object.freeze(["identityRbacIsolation","encryptedVaultCustody","penetrationAndDrReport"]),gaps:Object.freeze(["G11","G13","N12"])}),
+ Q06:Object.freeze({evidence:Object.freeze(["licensingApplicabilityMemo","pdplAssessment","signedLegalDisposition"]),gaps:Object.freeze(["G10","G14","N12"])}),
+ Q07:Object.freeze({evidence:Object.freeze(["approvedProviderContract","meteredProviderSafetyTest","quotaInvoiceReconciliation"]),gaps:Object.freeze(["G11","N04","N07","N08"])}),
+ Q08:Object.freeze({evidence:Object.freeze(["signedHumanUat","realDeviceAccessibility","independentRecoveryDrill"]),gaps:Object.freeze(["G09","N09","N12"])}),
+ Q09:Object.freeze({evidence:Object.freeze(["cloudflareIncidentTraces","providerRootCauseReport","counterexampleDeliveryWindow"]),gaps:Object.freeze(["G11","N11"])}),
+ Q10:Object.freeze({evidence:Object.freeze(["pilotCustomerConsent","unitEconomicsLedger","pilotBenefitMeasurement"]),gaps:Object.freeze(["G05","G09","G14"])}),
+ Q11:Object.freeze({evidence:Object.freeze(["valuerCredentialVerified","arabicReportMethodReview","independentScopeApproval"]),gaps:Object.freeze(["G01","G07","G08","G12"])}),
+ Q12:Object.freeze({evidence:Object.freeze(["signedDecisionMinutes","scopeAndRollbackPolicy","independentEvidenceIndex"]),gaps:Object.freeze(["G09","G10","G13","G14"])}),
+});
+function exactSet(actual,expected){
+ return Array.isArray(actual)&&actual.length===expected.length&&
+   new Set(actual).size===expected.length&&expected.every(v=>actual.includes(v));
+}
 function isRecord(x){return !!x && typeof x==='object' && !Array.isArray(x);}
 function validateProgram(program){
  const failures=[];
  if(!isRecord(program)||program.schemaVersion!==1||!/^STARTAK-QCR-\d{4}-\d{2}-\d{2}$/.test(program.programId||''))return ['INVALID_PROGRAM_HEADER'];
+ // The report epoch must match its dated program identity; otherwise deadlines drift.
+ const epoch=program.preparedAt;
+ const dateValid=typeof epoch==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(epoch)&&Number.isFinite(Date.parse(epoch+'T00:00:00Z'))&&new Date(epoch+'T00:00:00Z').toISOString().slice(0,10)===epoch;
+ if(!dateValid||program.programId!=='STARTAK-QCR-'+epoch)failures.push('PROGRAM_DATE_ID_MISMATCH');
  if(!Number.isInteger(program.planningHorizonDays)||program.planningHorizonDays!==90)failures.push('INVALID_PLANNING_HORIZON');
  // Program-owner mandate is execution of evidence gathering; no unilateral
  // configuration edit may turn that mandate into commercial/professional GO.
@@ -27,11 +50,26 @@ function validateProgram(program){
  if(!Array.isArray(program.workstreams)||program.workstreams.length!==EXPECTED_WORKSTREAMS.length)return [...failures,'WORKSTREAM_CARDINALITY_INVALID'];
  const ids=new Set(), coverage=new Set(),evidenceKeys=new Set();
  for(const w of program.workstreams){
-  if(!isRecord(w)||!/^Q\d{2}$/.test(w.id||'')||ids.has(w.id)){failures.push('WORKSTREAM_ID_INVALID_OR_DUPLICATE');continue;}
+  if(!isRecord(w)||typeof w.id!=='string'||!Object.hasOwn(REQUIRED_STREAM_CONTRACT,w.id)||ids.has(w.id)){failures.push('WORKSTREAM_ID_INVALID_OR_DUPLICATE');continue;}
   ids.add(w.id);
+  const required=REQUIRED_STREAM_CONTRACT[w.id];
+  if(!exactSet(w.evidenceRequired,required.evidence))failures.push('EVIDENCE_CONTRACT_MISMATCH:'+w.id);
+  if(!exactSet(w.relatedGapIds,required.gaps))failures.push('GAP_CONTRACT_MISMATCH:'+w.id);
   if(!['P0','P1'].includes(w.priority)||!Number.isInteger(w.targetDay)||w.targetDay<1||w.targetDay>90||w.executionMode!=='PARALLEL')failures.push('WORKSTREAM_SCHEDULE_INVALID:'+w.id);
   if(![w.responsibleRole,w.accountableRole,w.informedRole].every(v=>typeof v==='string'&&v.trim().length>0))
    failures.push('RACI_MISSING:'+w.id);
+  for(const field of ['responsibleRole','accountableRole','informedRole']){
+   const value=w[field];
+   if(typeof value!=='string'||!value.trim()||value.length>512||/[\r\n|]/.test(value))
+    failures.push('WORKSTREAM_ROLE_CONTENT_INVALID:'+w.id+':'+field);
+  }
+  // The acquisition pack renders these fields as operational request content.
+  // Reject absent or malformed descriptions before producing any requests.
+  for(const field of ['titleAr','acceptanceAr']){
+   const value=w[field];
+   if(typeof value!=='string'||!value.trim()||value.length>4096||/[\r\n|]/.test(value))
+    failures.push('WORKSTREAM_REQUEST_CONTENT_INVALID:'+w.id+':'+field);
+  }
   // Names may be recorded only with a real appointment; the initial
   // execution ledger cannot silently promote an asserted person to an owner.
   if(w.assignedPerson!==null)failures.push('UNVERIFIED_ASSIGNMENT:'+w.id);
@@ -60,7 +98,7 @@ function validateProgram(program){
  return [...new Set(failures)];
 }
 function validReference(v){return typeof v==='string'&&REF.test(v)&&!/(token|secret|password|apikey|bearer)/i.test(v)&&!/[?&#]/.test(v);}
-function assessQualificationProgram(program,submittedEvidence={}){
+function assessQualificationProgram(program,submittedEvidence={}, {asOf}={}){
  const structuralErrors=validateProgram(program);
  if(structuralErrors.length)return Object.freeze({status:'INVALID_PROGRAM',errors:structuralErrors,commercialGoLiveAuthorized:false,transactionAuthorized:false});
  if(!isRecord(submittedEvidence))return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_INDEX_INVALID'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
@@ -72,6 +110,8 @@ function assessQualificationProgram(program,submittedEvidence={}){
  const entries=Object.entries(submittedEvidence);
  if(entries.length>MAX_EVIDENCE_ENTRIES||size>MAX_EVIDENCE_INDEX_BYTES)
   return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_INDEX_BOUNDS_EXCEEDED'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
+ if(asOf!==undefined&&(typeof asOf!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(asOf)||!Number.isFinite(Date.parse(asOf+'T00:00:00Z'))||new Date(asOf+'T00:00:00Z').toISOString().slice(0,10)!==asOf))
+  return Object.freeze({status:'INVALID_EVIDENCE_INDEX',errors:['EVIDENCE_REPORT_DATE_INVALID'],commercialGoLiveAuthorized:false,transactionAuthorized:false});
  const records=Object.create(null), required=new Set();
  for(const w of program.workstreams)for(const id of w.evidenceRequired)required.add(w.id+':'+id);
  // The input may contain an accidental token as a JSON key. Never echo it.
@@ -84,7 +124,8 @@ function assessQualificationProgram(program,submittedEvidence={}){
   const metadataValid=isRecord(value)&&validReference(value.artifactRef)&&SHA.test(value.sha256||'')&&
     /^\d{4}-\d{2}-\d{2}$/.test(value.observedDate||'')&&
     Number.isFinite(Date.parse(value.observedDate+'T00:00:00Z'))&&
-    new Date(value.observedDate+'T00:00:00Z').toISOString().slice(0,10)===value.observedDate;
+    new Date(value.observedDate+'T00:00:00Z').toISOString().slice(0,10)===value.observedDate&&
+    (asOf===undefined||value.observedDate<=asOf);
   if(metadataValid)submitted++;
   records[k]=metadataValid?'SUBMITTED_UNVERIFIED':'MISSING_OR_INVALID';
  }

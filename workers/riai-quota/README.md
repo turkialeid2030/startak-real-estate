@@ -58,3 +58,5 @@ must be qualified before activation. The clock day is UTC, matching token caps.
 Official implementation references:
 - https://developers.cloudflare.com/pages/functions/bindings/
 - https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/
+
+Admission refuses incomplete daily aggregates and latches a reconciliation block rather than recreating missing counters as zero. A day with legacy unmetered reservations cannot transition silently into paid admission; use a qualified reconciliation or a fresh UTC day. This detects observable inconsistencies, not simultaneous loss of all evidence.

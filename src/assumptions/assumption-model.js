@@ -5,13 +5,17 @@ const ASSUMPTION_MODEL_VERSION = Object.freeze({
   V2: 'V2',
 });
 
-const V2_APPROVED_ASSUMPTIONS = Object.freeze({
+// Canonical numeric baseline for model V2; not committee, lender, user or
+// valuer approval. Keep the old name only as a compatibility alias.
+const V2_CANONICAL_ASSUMPTIONS = Object.freeze({
   maintenanceRate: 0.05,
   managementFeeRate: 0.035,
   fixedOpexPerSqm: 40,
   replacementReservePerSqm: 20,
   opexGrowthRate: 0.02,
 });
+
+const V2_APPROVED_ASSUMPTIONS = V2_CANONICAL_ASSUMPTIONS;
 
 const V2_ASSUMPTION_LABELS = Object.freeze({
   maintenanceRate: Object.freeze({
@@ -44,16 +48,33 @@ function normalizeAssumptionModelVersion(value) {
   throw error;
 }
 
-function applyAssumptionModel(inputs, version) {
+function applyAssumptionModel(inputs, version, context = {}) {
   if (!inputs || typeof inputs !== 'object' || Array.isArray(inputs)) {
     throw new TypeError('inputs must be an object');
   }
   const normalizedVersion = normalizeAssumptionModelVersion(version);
   if (normalizedVersion === ASSUMPTION_MODEL_VERSION.LEGACY) return { ...inputs };
-  return {
+  const baseline = {
     ...inputs,
     ...V2_APPROVED_ASSUMPTIONS,
   };
+  // Used exclusively for the non-authorizing P25 sensitivity simulation.
+  // A public deal JSON cannot provide this trusted in-process context. This
+  // is NOT authentication; only the isolated simulator may request a
+  // scenario, and neither it nor these numbers grant transaction authority.
+  const overrides = context && context.p25ResearchOverrides;
+  if (overrides === undefined) return baseline;
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    throw new TypeError('P25_RESEARCH_OVERRIDES_OBJECT_REQUIRED');
+  }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (!Object.prototype.hasOwnProperty.call(V2_APPROVED_ASSUMPTIONS, key)
+        || typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new TypeError('P25_RESEARCH_OVERRIDE_INVALID:'+key);
+    }
+    baseline[key] = value;
+  }
+  return baseline;
 }
 
 function buildAssumptionModelDisclosure(version) {
@@ -64,7 +85,10 @@ function buildAssumptionModelDisclosure(version) {
       label_ar: 'إصدار الافتراضات V2',
       label_en: 'Assumption Model V2',
       legacyCompatibility: false,
-      userApprovedAssumptions: true,
+      // A selected baseline is not independently recorded user approval.
+      userApprovedAssumptions: false,
+      approvalEvidenceStatus: 'NOT_SUPPLIED',
+      canonicalDefaultsAreApprovalEvidence: false,
     });
   }
   return Object.freeze({
@@ -73,11 +97,14 @@ function buildAssumptionModelDisclosure(version) {
     label_en: 'Legacy Assumption Model (Compatibility)',
     legacyCompatibility: true,
     userApprovedAssumptions: false,
+    approvalEvidenceStatus: 'NOT_SUPPLIED',
+    canonicalDefaultsAreApprovalEvidence: false,
   });
 }
 
 module.exports = {
   ASSUMPTION_MODEL_VERSION,
+  V2_CANONICAL_ASSUMPTIONS,
   V2_APPROVED_ASSUMPTIONS,
   V2_ASSUMPTION_LABELS,
   normalizeAssumptionModelVersion,

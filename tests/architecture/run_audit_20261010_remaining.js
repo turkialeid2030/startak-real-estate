@@ -44,6 +44,17 @@ let checks=0;function check(value,message){assert.ok(value,message);checks++;}fu
  throws(()=>createManualTranscription({intakeRecord:original,text:'value',page:0,reviewerRef:'x',note:'n',capturedAt:'2026-10-10'}),/LOCAL_RECORD_INVALID/);
  const scope={caseId:document.caseId,projectId:null,kind:'EVIDENCE'};const journal=createLocalReviewJournal({...scope,payload:{candidate}});
  check(readLocalReviewJournal(JSON.stringify(journal),scope).payload.candidate.fact.normalizedValue===1500,'journal roundtrip retains source value');
+ const mutablePayload={nested:{value:100}};
+ const detachedJournal=createLocalReviewJournal({...scope,payload:mutablePayload});
+ mutablePayload.nested.value=200;
+ check(detachedJournal.payload.nested.value===100,'journal snapshot detached from source mutation');
+ check(readLocalReviewJournal(JSON.stringify(detachedJournal),scope).payload.nested.value===100,'detached journal digest stays valid');
+ let reads=0;
+ const accessorPayload={get value(){reads++;return 100;}};
+ throws(()=>createLocalReviewJournal({...scope,payload:accessorPayload}),/LOCAL_RECORD_INVALID/);
+ check(reads===0,'journal does not evaluate accessors');
+ throws(()=>createLocalReviewJournal({...scope,payload:{},recordedAt:'2026-02-30T00:00:00Z'}),/LOCAL_RECORD_INVALID/);
+ throws(()=>createLocalReviewJournal({...scope,payload:{},recordedAt:'2026-12-02T12:00:00'}),/LOCAL_RECORD_INVALID/);
  throws(()=>readLocalReviewJournal(JSON.stringify(journal),{...scope,caseId:'OTHER'}),/LOCAL_RECORD_SCOPE_MISMATCH/);
  throws(()=>readLocalReviewJournal(JSON.stringify({...journal,payload:{}}),scope),/LOCAL_RECORD_INVALID/);
  throws(()=>createLocalReviewJournal({...scope,payload:JSON.parse('{"__proto__":{"x":1}}')}),/LOCAL_RECORD_INVALID/);

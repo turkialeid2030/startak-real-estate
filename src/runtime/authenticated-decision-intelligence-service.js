@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotAuthenticatedRequest}=require('./authenticated-request-snapshot');
 
 const { buildDecisionIntelligenceWorkspace } = require('../decision-intelligence/workspace');
 
@@ -105,7 +106,8 @@ function createAuthenticatedDecisionIntelligenceService({
   }
   if (typeof projector !== 'function') throw new TypeError('projector must be a function');
 
-  async function projectWorkspace({
+  async function projectWorkspace(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -119,7 +121,7 @@ function createAuthenticatedDecisionIntelligenceService({
     tenantId,
     actorId,
     identityContext,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerScopeOverride({ caseId, projectId, tenantId, actorId, identityContext });
     const normalizedWorkspaceId = requiredString(workspaceId, 'workspaceId');
 

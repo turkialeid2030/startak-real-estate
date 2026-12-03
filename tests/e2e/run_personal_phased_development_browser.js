@@ -10,6 +10,12 @@ const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
  page.on('pageerror',e=>pageErrors.push(e.message));
  try{
   await page.goto(BASE,{waitUntil:'domcontentloaded',timeout:30000});
+  const ownerView=page.locator('body');
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view',/^(simple|advanced)$/);
+  if(await ownerView.getAttribute('data-startak-owner-view')==='simple'){
+   await page.getByTestId('owner-advanced-mode').click();
+  }
+  await expect(ownerView).toHaveAttribute('data-startak-owner-view','advanced');
   await page.getByTestId('personal-asset-universe-select').selectOption('LAND');
   const panel=page.getByTestId('personal-phased-development-dcf');
   await expect(panel).toBeVisible({timeout:30000});
@@ -57,6 +63,13 @@ const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
   }
   // Persian-Indic digits retain exact integer meaning.
   await months.nth(2).fill('۲۴');
+  // Editing any cashflow date invalidates the five earlier user declarations.
+  // They must be explicitly confirmed again for a valid positive scenario.
+  await expect(checks).toHaveCount(5);
+  for(let i=0;i<5;i++){
+   await expect(checks.nth(i)).not.toBeChecked();
+   await checks.nth(i).check();
+  }
   await panel.getByTestId('phased-development-calculate').click();
   await expect(panel.getByTestId('phased-development-result')).toContainText('القيمة المتبقية البحثية');
   await expect(panel.getByTestId('phased-development-method-contrast')).toBeVisible();

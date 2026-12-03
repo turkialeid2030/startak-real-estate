@@ -48,6 +48,8 @@ async function main() {
   check(normalizeExtractedValue('  حي   الوادي  ', VALUE_TYPE.STRING) === 'حي الوادي', 'String normalization failed');
 
   // 4) Immutable intake record + duplicate content detection.
+  check(normalizeExtractedValue('2024-02-29',VALUE_TYPE.DATE)==='2024-02-29T00:00:00.000Z','Valid calendar date normalized');
+  for(const invalid of ['2026-02-30','2026-12-02T12:00:00',null,1234]){assert.throws(()=>normalizeExtractedValue(invalid,VALUE_TYPE.DATE),/Unable to normalize DATE/);}
   const doc1 = await ingestDocument({
     documentId: 'DOC-001',
     caseId: 'CASE-001',

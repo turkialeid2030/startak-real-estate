@@ -108,5 +108,21 @@ const badSeal=server({market:{...packet.market,preRegistrationWitness:{...witnes
  {pinnedIndependentReviewer:trust});
 eq(badSeal.gates.market.cohortStatus,'HOLD_INDEPENDENT_PROTOCOL_SEAL',
  'valid-looking incorrectly signed protocol excluded');
+let reads=0;
+const getterProtocol={...protocol,get protocolId(){reads++;return protocol.protocolId;}};
+const getterWitness={...witness,get reviewerId(){reads++;return witness.reviewerId;}};
+const getterTrust={...trust,get pinnedPublicKeyPem(){reads++;return trust.pinnedPublicKeyPem;}};
+for(const bad of [{protocol:getterProtocol,witness,operatorTrust:trust},
+ {protocol,witness:getterWitness,operatorTrust:trust},{protocol,witness,operatorTrust:getterTrust},
+ {get protocol(){reads++;return protocol;},witness,operatorTrust:trust},
+ {protocol:Object.assign(Object.create({inherited:true}),protocol),witness,operatorTrust:trust}]){
+ eq(verify(bad).signatureCryptographicallyVerified,false,'non-JSON signature inputs rejected');
+}
+eq(reads,0,'no accessor evaluated');
+const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const sig=witness.signatureBase64,index=alphabet.indexOf(sig[85]);
+const nonCanonical=sig.slice(0,85)+alphabet[index+1]+'==';
+eq(Buffer.from(nonCanonical,'base64').equals(Buffer.from(sig,'base64')),true,'same decoded signature');
+eq(verify({protocol,witness:{...witness,signatureBase64:nonCanonical},operatorTrust:trust}).signatureCryptographicallyVerified,false,'noncanonical signature encoding rejected');
 console.log('C56_INDEPENDENT_PREREGISTRATION_GATE=PASS checks='+checks+
  ' genuineSaudiSales=FALSE independentlyLicensed=FALSE commercialGoLive=FALSE');

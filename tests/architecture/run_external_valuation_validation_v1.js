@@ -128,4 +128,21 @@ check('direct external validation rejects oversized observation arrays before pr
   assert.strictEqual(out.productionDecisionAuthorized, false);
 });
 
+check('direct valuation rejects getters and inherited input without executing them',()=>{
+ let reads=0;
+ const bad=observation();
+ Object.defineProperty(bad,'startakValue',{enumerable:true,get(){reads++;return 102;}});
+ for(const input of [null,{get observations(){reads++;return sample();}},{observations:[bad],policy:policy()},{observations:[Object.create(observation())],policy:policy()},{observations:[,observation()],policy:policy()}]){
+  const r=evaluateExternalValuationValidation(input);assert.strictEqual(r.status,STATUS.HOLD_EVIDENCE);assert.strictEqual(r.metrics,null);
+ }
+ assert.strictEqual(reads,0);
+});
+check('explicit timezone and exact calendar instant required',()=>{
+ for(const date of ['2026-08-15T00:00:00','2026-08-15T24:00:00Z','2026-08-15T00:00:00.0001Z','2026-08-15T00:00:00+15:00']){
+  const rows=sample();rows[0].startakAsOf=date;
+  assert.strictEqual(evaluateExternalValuationValidation({observations:rows,policy:policy()}).status,STATUS.HOLD_EVIDENCE);
+ }
+ const rows=sample();rows[0].startakAsOf='2026-08-15T03:00:00+03:00';
+ assert.strictEqual(evaluateExternalValuationValidation({observations:rows,policy:policy()}).status,STATUS.VALIDATED_WITHIN_POLICY);
+});
 console.log(`EXTERNAL_VALUATION_VALIDATION_V1=PASS checks=${checks}`);

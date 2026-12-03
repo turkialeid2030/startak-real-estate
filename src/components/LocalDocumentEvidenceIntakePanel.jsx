@@ -1,6 +1,7 @@
+const {governanceEvidenceLabel}=require('../i18n/governance-evidence-presentation');
 import DiagnosticText from './DiagnosticText.jsx';
 import LocalDocumentTablePanel from './LocalDocumentTablePanel.jsx';
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useLayoutEffect, useId, useMemo, useRef, useState } from 'react';
 
 const { createManualTranscription } = require('../document-intelligence/manual-transcription');
 const { parseDocument } = require('../document-intelligence/parsers');
@@ -47,7 +48,7 @@ function atomLocation(atom, labels) {
   return location.kind || '—';
 }
 
-function StatusPill({ status }) {
+function StatusPill({ status, locale }) {
   const className = status === 'PARSED'
     ? 'border-emerald-700/60 bg-emerald-950/30 text-emerald-200'
     : status === 'REJECTED'
@@ -59,7 +60,7 @@ function StatusPill({ status }) {
       data-parser-status={status || ''}
       className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold ${className}`}
     >
-      {status}
+      {governanceEvidenceLabel(status,locale)}
     </span>
   );
 }
@@ -75,14 +76,14 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   const [manual, setManual] = useState(emptyManual);
   const [ocrSource,setOcrSource]=useState(null),[ocrPage,setOcrPage]=useState('1'),[ocrPreview,setOcrPreview]=useState(null),[ocrLayout,setOcrLayout]=useState('AUTO');
   const requestRef = useRef({id:0,controller:null,ocrActive:false});
-  useEffect(() => { requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false; setBusy(false); setRecord(null); setError(null);setOcrSource(null);setOcrPage('1');setOcrLayout('AUTO');setOcrPreview(null);setManual(emptyManual()); publishRecord(null); return () => {requestRef.current.id++;requestRef.current.controller?.abort();}; }, [suppliedCaseId]);
+  useLayoutEffect(() => { requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false; setBusy(false); setRecord(null); setError(null);setOcrSource(null);setOcrPage('1');setOcrLayout('AUTO');setOcrPreview(null);setManual(emptyManual()); if(fileInputRef.current)fileInputRef.current.value=''; publishRecord(null); return () => {requestRef.current.id++;requestRef.current.controller?.abort();}; }, [suppliedCaseId]);
 
   const publishRecord = (nextRecord, selectedAtomId = null) => {
     if (typeof onRecordChange === 'function') onRecordChange(nextRecord, selectedAtomId);
   };
 
   const l = useMemo(() => isAr ? {
-    eyebrow: 'DOCUMENT INTELLIGENCE · LOCAL INTAKE',
+    eyebrow: 'ذكاء المستندات · الإدخال المحلي',
     title: 'فحص المستندات محليًا',
     intro: 'استخراج نصوص PDF وWord ومحتوى XLSX وPPTX محليًا، مع قراءة ضوئية عربية وإنجليزية لصفحة PDF مختارة أو صورة PNG/JPEG. راجع النص والأرقام أمام الأصل.',
     localOnly: 'المعالجة محلية في هذه الواجهة؛ لا تُرسل الملفات إلى جهة خارجية بواسطة هذه الوحدة.',
@@ -159,11 +160,11 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
     if (!file) return;
     const extension = extensionOf(file.name);
     if (!ACCEPTED_EXTENSIONS.includes(extension)) {
-      setError(l.invalidType);
+      setError({labelKey:'invalidType'});
       return;
     }
     if (file.size > MAX_FILE_BYTES) {
-      setError(l.tooLarge);
+      setError({labelKey:'tooLarge'});
       return;
     }
 
@@ -177,7 +178,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
       try { digest = await sha256(buffer); }
       catch (_) {
         if(requestId!==requestRef.current.id||controller.signal.aborted)return;
-        setError(l.hashFailed);
+        setError({labelKey:'hashFailed'});
         return;
       }
       if(requestId!==requestRef.current.id||controller.signal.aborted)return;
@@ -211,7 +212,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
       publishRecord(nextRecord);
     } catch (error) {
       if(requestId!==requestRef.current.id) return;
-      setError(error.code || l.readFailed);
+      setError(error.code || {labelKey:'readFailed'});
       publishRecord(null);
     } finally {
       if(requestId===requestRef.current.id) setBusy(false);
@@ -246,7 +247,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   };
 
   return (
-    <section data-testid="local-document-evidence-intake" dir={dir} className="mx-auto mt-6 w-full max-w-7xl px-4 pb-8 md:px-8">
+    <section data-testid="local-document-evidence-intake" data-case-scope={suppliedCaseId||''} dir={dir} className="mx-auto mt-6 w-full max-w-7xl px-4 pb-8 md:px-8">
       <div className="rounded-2xl border border-slate-700/70 bg-[#101a2d] p-4 shadow-2xl shadow-black/20 md:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-3xl">
@@ -270,7 +271,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
                 accept=".xlsx,.pptx,.pdf,.docx,.png,.jpg,.jpeg,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.presentationml.presentation,image/png,image/jpeg"
                 className="sr-only"
                 disabled={busy}
-                onChange={(event) => handleFile(event.target.files?.[0] || null)}
+                onChange={(event) => {const file=event.target.files?.[0]||null;event.target.value='';void handleFile(file);}}
               />
             {busy ? <button type="button" onClick={reset} className="rounded-lg border border-slate-600 px-3 py-2 text-xs text-slate-200">{l.cancel}</button> : null}
             {record || error ? (
@@ -298,7 +299,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
         {record?.result?.adapterId==='LOCAL_OCR_PAGE_V1'&&record.result.status==='PARSED'&&<button data-testid="local-ocr-export" type="button" onClick={exportOcr} className="mt-3 rounded border border-sky-600 px-3 py-2 text-xs text-sky-200">{isAr?'تصدير كل النص المستخرج ومواضعه ومراجعه':'Export all extracted text, positions and source references'}</button>}
 
         {error ? (
-          <div role="alert" className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/20 p-3 text-xs text-rose-200"><DiagnosticText code={error} locale={locale} /></div>
+          <div role="alert" data-reason-code={typeof error==='string'?error:''} className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/20 p-3 text-xs text-rose-200">{error.labelKey?l[error.labelKey]:<DiagnosticText code={error} locale={locale} />}</div>
         ) : null}
 
         {record ? (
@@ -307,7 +308,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
               <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3"><div className="text-[10px] text-slate-500">{l.file}</div><div className="mt-1 break-all text-xs text-slate-200"><span data-user-content translate="no">{record.fileName}</span></div></div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3"><div className="text-[10px] text-slate-500">{l.size}</div><div className="mt-1 text-xs text-slate-200">{bytesLabel(record.size, locale)}</div></div>
               <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3"><div className="text-[10px] text-slate-500">{l.format}</div><div className="mt-1 text-xs text-slate-200">{isAr&&record.result.format==='IMAGE'?'صورة':record.result.format}</div></div>
-              <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3"><div className="text-[10px] text-slate-500">{l.status}</div><div className="mt-1"><StatusPill status={record.result.status} /></div></div>
+              <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3"><div className="text-[10px] text-slate-500">{l.status}</div><div className="mt-1"><StatusPill status={record.result.status} locale={locale} /></div></div>
             </div>
 
             <div className="rounded-lg border border-slate-800 bg-slate-950/30 p-3">
@@ -323,6 +324,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
                 <div
                   data-testid="local-document-parser-reason"
                   data-parser-reason={record.result.reason || ''}
+                  data-reason-code={record.result.reason || ''}
                   className="mt-1 text-xs text-slate-200"
                 >
                   {record.result.reason ? <DiagnosticText code={record.result.reason} locale={locale} /> : '—'}
@@ -334,7 +336,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
               <div className="rounded-lg border border-amber-800/50 bg-amber-950/20 p-3">
                 <div className="text-xs font-semibold text-amber-200">{l.warnings}</div>
                 <ul className="mt-2 space-y-1 text-[11px] leading-5 text-amber-100/80">
-                  {record.result.warnings.map((warning) => <li key={warning}>• <DiagnosticText code={warning} locale={locale} /></li>)}
+                  {record.result.warnings.map((warning) => <li key={warning} data-reason-code={warning}>• <DiagnosticText code={warning} locale={locale} /></li>)}
                 </ul>
               </div>
             ) : null}
@@ -349,7 +351,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
                   {previewAtoms.map((atom) => (
                     <article key={atom.atomId} className="rounded-lg border border-slate-800 bg-slate-950/20 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[10px] font-semibold text-slate-400">{atom.kind} · {atom.valueType}</span>
+                        <span className="text-[10px] font-semibold text-slate-400">{governanceEvidenceLabel(atom.kind,locale)} · {governanceEvidenceLabel(atom.valueType,locale)}</span>
                         <span className="text-[10px] text-slate-500"><span data-user-content translate="no">{atomLocation(atom, l)}</span></span>
                       </div>
                       <div className="mt-2 whitespace-pre-wrap break-words text-xs leading-5 text-slate-200"><span data-user-content translate="no">{truncate(atom.rawValue)}</span></div>
