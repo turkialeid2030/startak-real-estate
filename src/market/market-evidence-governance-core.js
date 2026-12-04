@@ -131,9 +131,7 @@ function deriveComparableMetric(evidenceType, normalizedValue) {
 function validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, governedMinimumCountPolicies) {
   const blockers = [];
   const policyId = cleanString(minimumCountPolicyId);
-  const registryValid = governedMinimumCountPolicies
-    && typeof governedMinimumCountPolicies === 'object'
-    && !Array.isArray(governedMinimumCountPolicies);
+  const registryValid = safeRecord(governedMinimumCountPolicies) && isPlainJson(governedMinimumCountPolicies);
 
   if (!registryValid) blockers.push('C2_MINIMUM_COUNT_POLICY_REGISTRY_REQUIRED');
   if (!policyId) blockers.push('C2_MINIMUM_COUNT_POLICY_ID_REQUIRED');
@@ -143,14 +141,15 @@ function validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, gove
     : null;
   if (policyId && !policy) blockers.push(`C2_MINIMUM_COUNT_POLICY_NOT_GOVERNED:${policyId}`);
 
-  if (policy && (typeof policy !== 'object' || Array.isArray(policy))) {
+  const policyValid = safeRecord(policy);
+  if (policy && !policyValid) {
     blockers.push(`C2_MINIMUM_COUNT_POLICY_INVALID:${policyId}`);
   }
 
   const normalized = {};
   for (const type of requiredEvidenceTypes) {
-    const count = policy && typeof policy === 'object' && !Array.isArray(policy) ? policy[type] : undefined;
-    if (!Number.isInteger(count) || count < 1) blockers.push(`C2_MINIMUM_COUNT_REQUIRED:${type}`);
+    const count = policyValid && Object.hasOwn(policy, type) ? policy[type] : undefined;
+    if (!Number.isSafeInteger(count) || count < 1) blockers.push(`C2_MINIMUM_COUNT_REQUIRED:${type}`);
     else normalized[type] = count;
   }
 
