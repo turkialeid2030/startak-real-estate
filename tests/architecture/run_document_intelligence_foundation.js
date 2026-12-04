@@ -158,6 +158,33 @@ async function main() {
     capturedAt: '2026-08-31T06:06:00Z',
   });
 
+  // Direct contract validation: finite confidence, exact bytes and explicit dates.
+  const {createDocumentRecord}=require('../../src/document-intelligence/contracts');
+  const documentInput={documentId:'DOC-CONTRACT-FIXTURE',caseId:'CASE-001',fileName:'fixture.pdf',
+    sizeBytes:1,contentHashSha256:doc1.contentHashSha256,receivedAt:'2026-08-31T06:00:00Z'};
+  const factInput={factId:'FACT-CONTRACT-FIXTURE',caseId:'CASE-001',document:doc1,key:'property.land_area',
+    rawValue:'1',normalizedValue:1,valueType:VALUE_TYPE.NUMBER,sourceLocator:{kind:LOCATOR_KIND.PAGE,page:1},
+    extractionMethod:'TEST',extractionConfidence:1,capturedAt:'2026-08-31T06:04:00Z'};
+  for(const invalid of [NaN,Infinity,-Infinity,-0.01,1.01,'0.5',null]){
+    assert.throws(()=>createEvidenceFact({...factInput,extractionConfidence:invalid}),/extractionConfidence/);checks++;
+  }
+  for(const confidence of [0,0.5,1]){
+    check(createEvidenceFact({...factInput,extractionConfidence:confidence}).extraction.confidence===confidence,'Valid confidence boundary rejected');
+  }
+  for(const size of [-1,0.5,Number.MAX_SAFE_INTEGER+1,NaN,Infinity]){
+    assert.throws(()=>createDocumentRecord({...documentInput,sizeBytes:size}),/sizeBytes/);checks++;
+  }
+  for(const size of [0,1,Number.MAX_SAFE_INTEGER]){
+    check(createDocumentRecord({...documentInput,sizeBytes:size}).sizeBytes===size,'Safe byte count rejected');
+  }
+  for(const invalid of ['2026-02-30','2026-08-31T06:00:00','',null,0,false,'2026-08-31T24:00:00Z']){
+    assert.throws(()=>createDocumentRecord({...documentInput,receivedAt:invalid}),/receivedAt/);checks++;
+    assert.throws(()=>createEvidenceFact({...factInput,capturedAt:invalid}),/capturedAt/);checks++;
+    assert.throws(()=>verifyEvidenceFact(titleArea,{verificationMethod:'TEST',verifierType:'HUMAN_REVIEW',verificationReference:'FIXTURE',verifiedAt:invalid}),/verifiedAt/);checks++;
+  }
+  check(createDocumentRecord({...documentInput,receivedAt:'2024-02-29T03:00:00+03:00'}).receivedAt==='2024-02-29T00:00:00.000Z','Valid leap day/offset rejected');
+  check(Number.isFinite(Date.parse(createEvidenceFact({...factInput,capturedAt:undefined}).capturedAt)),'Omitted capture timestamp must retain default');
+
   // 6) Agreement, duplicate independence, tolerance, conflict, missing, unit mismatch.
   const agreement = reconcileKey('property.land_area', [titleArea, surveyArea]);
   check(agreement.status === RECONCILIATION_STATUS.AGREEMENT, 'Independent agreement not detected');
