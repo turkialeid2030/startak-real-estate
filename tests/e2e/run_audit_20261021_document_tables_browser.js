@@ -16,7 +16,10 @@ async function download(page,button){const pending=page.waitForEvent('download')
     try{for(const width of [1366,390]){
       const start=checks,context=await browser.newContext({viewport:{width,height:960},locale:'ar-SA',acceptDownloads:true,reducedMotion:'reduce',ignoreHTTPSErrors:preview.local});
       await context.addInitScript(()=>localStorage.setItem('startak.locale','ar-SA'));
-      const page=await context.newPage(),errors=[],external=[],violations=[];
+      const page=await context.newPage(),errors=[],external=[],violations=[],stylesheetEvents=[];
+      const assetPath=url=>{try{const u=new URL(url);return u.origin===new URL(BASE).origin?u.pathname:'EXTERNAL';}catch{return 'INVALID';}};
+      page.on('requestfailed',r=>{if(r.resourceType()==='stylesheet')stylesheetEvents.push({kind:'failed',path:assetPath(r.url()),error:r.failure()?.errorText||'UNKNOWN'});});
+      page.on('response',r=>{if(r.request().resourceType()==='stylesheet')stylesheetEvents.push({kind:'response',path:assetPath(r.url()),status:r.status(),contentType:r.headers()['content-type']||null});});
       page.on('pageerror',e=>errors.push(e.message));
       page.on('request',r=>{if(!r.url().startsWith(BASE)&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))external.push({url:r.url(),method:r.method()});});
       page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|Refused to|wasm/i.test(m.text()))violations.push(m.text());});
@@ -53,7 +56,17 @@ async function download(page,button){const pending=page.waitForEvent('download')
             candidate:document.querySelector('[data-testid="evidence-candidate-result"]')?rect(document.querySelector('[data-testid="evidence-candidate-result"]')):null,
             selects:[...document.querySelectorAll('[data-testid="document-tables"] select')].map(s=>({appearance:getComputedStyle(s).appearance,scheme:getComputedStyle(s).colorScheme,background:getComputedStyle(s).backgroundColor,color:getComputedStyle(s).color}))};
         });
-        await fs.writeFile(`${DIR}/${name}-${width}-table-layout-${stage}.json`,JSON.stringify(layout,null,2));
+        const diagnostic=await page.evaluate(()=>{
+          const styles=[...document.styleSheets].map(s=>{let rules=null;try{rules=s.cssRules.length;}catch{}return {path:s.href?new URL(s.href).pathname:'INLINE',disabled:s.disabled,rules};});
+          const overflow=[...document.querySelectorAll('body *')].map(e=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return {tag:e.tagName,testId:e.getAttribute('data-testid'),left:r.left,right:r.right,width:r.width,overflowX:c.overflowX};}).filter(e=>e.width>0&&(e.left< -1||e.right>innerWidth+1)).slice(0,40);
+          return {readyState:document.readyState,bodyMargin:getComputedStyle(document.body).margin,styles,overflow};
+        });
+        await fs.writeFile(`${DIR}/${name}-${width}-table-layout-${stage}.json`,JSON.stringify({...layout,engine:name,width,diagnostic,stylesheetEvents},null,2));
+        const layoutFailed=layout.scrollWidth>layout.viewport+1||layout.table.left< -1||layout.table.right>layout.viewport+1||!layout.selects.every(s=>s.appearance==='none'&&s.scheme==='dark');
+        if(layoutFailed){
+          console.error('DOCUMENT_TABLE_LAYOUT_DIAGNOSTIC='+JSON.stringify({engine:name,width,stage,diagnostic,stylesheetEvents}));
+          try{await page.screenshot({path:`${DIR}/${name}-${width}-layout-failure-${stage}.png`});}catch{}
+        }
         ok(layout.scrollWidth<=layout.viewport+1&&layout.table.left>=-1&&layout.table.right<=layout.viewport+1,'native table and preview stay within viewport at '+stage+': '+JSON.stringify(layout));
         ok(!layout.candidate||(layout.candidate.left>=-1&&layout.candidate.right<=layout.viewport+1),'source candidate stays within viewport at '+stage);
         ok(layout.selects.every(s=>s.appearance==='none'&&s.scheme==='dark'),'explicit dark select rendering is preserved in '+name);
