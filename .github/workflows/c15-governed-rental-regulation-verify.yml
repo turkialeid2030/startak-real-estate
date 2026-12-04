@@ -46,8 +46,8 @@ jobs:
         run: node tests/defects/c15_governed_rental_regulation.js
       - name: Build browser bundle
         run: npm run build
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      - name: Install supported browsers
+        run: npx playwright install --with-deps chromium firefox webkit
       - name: Actual browser local rental review
         run: |
           npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > /tmp/c15-preview.log 2>&1 &
@@ -58,6 +58,17 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:4173/ >/dev/null
-          STARTAK_E2E_URL=http://127.0.0.1:4173 node tests/e2e/run_c15_local_rental_regulation_browser.js
+          export STARTAK_E2E_URL=http://127.0.0.1:4173
+          run_browser() {
+            C15_BROWSER="$1" C15_LOCALE=ar-SA C15_WIDTH=390 node tests/e2e/run_c15_local_rental_regulation_browser.js &&
+            C15_BROWSER="$1" C15_LOCALE=en C15_WIDTH=1366 node tests/e2e/run_c15_local_rental_regulation_browser.js
+          }
+          run_browser chromium & CHROMIUM_PID=$!
+          run_browser firefox & FIREFOX_PID=$!
+          RESULT=0
+          wait "$CHROMIUM_PID" || RESULT=1
+          wait "$FIREFOX_PID" || RESULT=1
+          run_browser webkit || RESULT=1
+          exit "$RESULT"
       # Canonical release regression remains independently mandatory via Release Verify.
 
