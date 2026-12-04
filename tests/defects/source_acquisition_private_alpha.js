@@ -230,6 +230,39 @@ function response({ status = 200, body = '', headers: headerMap = {} } = {}) {
     }), 'C53_ACQUISITION_BOUNDS_INVALID');
   }
 
+  // Whole-operation deadline: deterministic injected stalls at both boundaries.
+  const base = { sourceProvider:'REGA_REAL_ESTATE_INDICATORS', sourceUrl:'https://rei.rega.gov.sa/', timeoutMs:40 };
+  const never = () => new Promise(() => {});
+  let headerSignal;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:(_url,opts)=>{headerSignal=opts.signal;return never();}}),'C53_FETCH_TIMEOUT');
+  eq(headerSignal.aborted,true,'header timeout aborts network signal');
+  let bodySignal,bodyCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async(_url,opts)=>{
+    bodySignal=opts.signal;
+    return {status:200,ok:true,headers:headers({'content-type':'text/plain'}),body:{getReader:()=>({read:never,cancel:()=>{bodyCancelled=true;return never();},releaseLock:()=>{}})}};
+  }}),'C53_FETCH_TIMEOUT');
+  eq(bodySignal.aborted,true,'body deadline remains active');
+  eq(bodyCancelled,true,'stalled reader cancellation is attempted without waiting indefinitely');
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response(),arrayBuffer:never})}),'C53_FETCH_TIMEOUT');
+  let firstSignal,redirectCancelled=false;
+  const done=await acquirePublicArtifact({...base,timeoutMs:500,fetchImpl:async(url,opts)=>{
+    if(!firstSignal){firstSignal=opts.signal;return {...response({status:302,headers:{location:'/final'}}),body:{cancel:()=>{redirectCancelled=true;}}};}
+    eq(opts.signal,firstSignal,'redirect shares whole-operation signal');
+    return response({body:'success'});
+  }});
+  eq(done.text,'success','successful redirect still reads artifact');
+  eq(redirectCancelled,true,'unused redirect body cancelled');
+  eq(firstSignal.aborted,false,'successful completion clears deadline');
+  let declined=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response({status:403}),body:{cancel:()=>{declined=true;}}})}),'C53_HTTP_STATUS_REJECTED');
+  eq(declined,true,'rejected HTTP body cancelled');
+  let wrongTypeCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response({headers:{'content-type':'image/png'}}),body:{cancel:()=>{wrongTypeCancelled=true;}}})}),'C53_CONTENT_TYPE_NOT_ALLOWED');
+  eq(wrongTypeCancelled,true,'unsupported content body cancelled');
+  let oversizeCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,maxBytes:1,fetchImpl:async()=>({...response({body:'too much'}),body:{cancel:()=>{oversizeCancelled=true;}}})}),'C53_ARTIFACT_TOO_LARGE');
+  eq(oversizeCancelled,true,'oversize declared body cancelled');
+
   console.log(`C53_PRIVATE_ALPHA_SOURCE_ACQUISITION_RUNTIME_CHECKS=${checks}`);
   console.log('C53_PRIVATE_ALPHA_SOURCE_ACQUISITION_RUNTIME_RESULT=PASS');
 })().catch((error) => {

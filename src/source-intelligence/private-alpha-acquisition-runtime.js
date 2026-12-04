@@ -86,21 +86,35 @@ function buildEvidence({ plan, method, sourceUrl, finalUrl, bytes, contentType, 
   });
 }
 
-async function readResponseBodyBounded(response, maxBytes) {
+// A single acquisition deadline covers headers, redirects and body reads.
+// Abort races also bound injected adapters that do not cooperate with signal.
+function boundedAwait(start, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    if (signal.aborted) { onAbort(); return; }
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve().then(() => { signal.throwIfAborted(); return start(); }).then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
+function cancelBody(response) {
+  try { Promise.resolve(response?.body?.cancel?.()).catch(() => {}); } catch (_) {}
+}
+async function readResponseBodyBounded(response, maxBytes, signal) {
   const rawLength = response.headers?.get?.('content-length');
   const declared = rawLength === null || rawLength === undefined ? null : Number(rawLength);
   if (declared !== null && Number.isFinite(declared) && declared > maxBytes) {
+    cancelBody(response);
     throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE', 'Declared response size exceeds configured limit.', { declared, maxBytes });
   }
-  // Fetch streams MUST be bounded before materialization. Untrusted providers
-  // may omit or falsify Content-Length; arrayBuffer() alone is NOT a byte cap.
   if (typeof response.body?.getReader === 'function') {
     const reader = response.body.getReader();
     const chunks = [];
     let total = 0;
     try {
       while (true) {
-        const part = await reader.read();
+        const part = await boundedAwait(() => reader.read(), signal);
+        signal.throwIfAborted();
         if (part.done) break;
         if (!(part.value instanceof Uint8Array)) {
           throw new AcquisitionRuntimeError('C53_RESPONSE_CHUNK_INVALID', 'Unexpected source response chunk.');
@@ -112,55 +126,56 @@ async function readResponseBodyBounded(response, maxBytes) {
         chunks.push(Buffer.from(part.value));
       }
     } catch (error) {
-      try { await reader.cancel(); } catch (_) {}
+      // Cancellation is best effort; a stalled cancellation must not defeat
+      // the original timeout or byte limit.
+      try { Promise.resolve(reader.cancel()).catch(() => {}); } catch (_) {}
       throw error;
     } finally {
       try { reader.releaseLock(); } catch (_) {}
     }
     return Buffer.concat(chunks, total);
   }
-  // Test doubles may expose only arrayBuffer(); actual Node fetch provides
-  // a WHATWG stream and is always processed through the bounded path above.
-  const bytes = Buffer.from(await response.arrayBuffer());
+  // Only injected test doubles normally use this fallback.
+  const bytes = Buffer.from(await boundedAwait(() => response.arrayBuffer(), signal));
+  signal.throwIfAborted();
   if (bytes.length > maxBytes) {
     throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE', 'Response size exceeds configured limit.', { actual: bytes.length, maxBytes });
   }
   return bytes;
 }
-
-async function fetchWithGovernedRedirects({ provider, url, fetchImpl, timeoutMs, maxRedirects, headers }) {
+async function fetchWithGovernedRedirects({ provider, url, fetchImpl, signal, maxRedirects, headers }) {
   let currentUrl = url;
   for (let redirectCount = 0; redirectCount <= maxRedirects; redirectCount += 1) {
+    signal.throwIfAborted();
     assertAllowedFinalUrl(provider, currentUrl);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     let response;
     try {
-      response = await fetchImpl(currentUrl, {
-        method: 'GET',
-        redirect: 'manual',
-        signal: controller.signal,
-        headers,
-      });
+      response = await boundedAwait(async () => {
+        const res = await fetchImpl(currentUrl, {
+          method: 'GET', redirect: 'manual', signal, headers,
+        });
+        if (signal.aborted) { cancelBody(res); signal.throwIfAborted(); }
+        return res;
+      }, signal);
     } catch (error) {
+      if (signal.aborted) throw signal.reason;
       if (error?.name === 'AbortError') {
-        throw new AcquisitionRuntimeError('C53_FETCH_TIMEOUT', 'Source retrieval timed out.', { url: currentUrl, timeoutMs });
+        throw new AcquisitionRuntimeError('C53_FETCH_TIMEOUT', 'Source retrieval timed out.');
       }
-      throw new AcquisitionRuntimeError('C53_FETCH_FAILED', 'Source retrieval failed.', { url: currentUrl, cause: error?.message || String(error) });
-    } finally {
-      clearTimeout(timer);
+      throw new AcquisitionRuntimeError('C53_FETCH_FAILED', 'Source retrieval failed.');
     }
-
+    if (signal.aborted) { cancelBody(response); signal.throwIfAborted(); }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       const location = response.headers?.get?.('location');
+      cancelBody(response);
       if (!location) throw new AcquisitionRuntimeError('C53_REDIRECT_WITHOUT_LOCATION', 'Redirect had no Location header.');
       if (redirectCount === maxRedirects) throw new AcquisitionRuntimeError('C53_TOO_MANY_REDIRECTS', 'Redirect limit exceeded.');
       currentUrl = new URL(location, currentUrl).toString();
       continue;
     }
-
     if (!response.ok) {
-      throw new AcquisitionRuntimeError('C53_HTTP_STATUS_REJECTED', `Source returned HTTP ${response.status}.`, { status: response.status, url: currentUrl });
+      cancelBody(response);
+      throw new AcquisitionRuntimeError('C53_HTTP_STATUS_REJECTED', `Source returned HTTP ${response.status}.`, { status: response.status });
     }
     return { response, finalUrl: currentUrl };
   }
@@ -197,22 +212,25 @@ async function acquirePublicArtifact({
     'user-agent': 'Startak-Private-Alpha/1.0 (+owner-only research)',
     accept: '*/*',
   });
-  const { response, finalUrl } = await fetchWithGovernedRedirects({ provider, url: sourceUrl, fetchImpl, timeoutMs, maxRedirects, headers });
-  const contentType = normalizeContentType(response.headers?.get?.('content-type')) || 'application/octet-stream';
-  if (!ALLOWED_CONTENT_TYPES.includes(contentType)) {
-    throw new AcquisitionRuntimeError('C53_CONTENT_TYPE_NOT_ALLOWED', 'Response content type is outside the private-alpha acquisition allowlist.', { contentType });
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const timer = setTimeout(() => controller.abort(new AcquisitionRuntimeError('C53_FETCH_TIMEOUT', 'Source acquisition exceeded its complete deadline.', { timeoutMs })), timeoutMs);
+  try {
+    const { response, finalUrl } = await fetchWithGovernedRedirects({ provider, url: sourceUrl, fetchImpl, signal, maxRedirects, headers });
+    const contentType = normalizeContentType(response.headers?.get?.('content-type')) || 'application/octet-stream';
+    if (!ALLOWED_CONTENT_TYPES.includes(contentType)) {
+      cancelBody(response);
+      throw new AcquisitionRuntimeError('C53_CONTENT_TYPE_NOT_ALLOWED', 'Response content type is outside the private-alpha acquisition allowlist.', { contentType });
+    }
+    const bytes = await readResponseBodyBounded(response, maxBytes, signal);
+    signal.throwIfAborted();
+    return buildEvidence({
+      plan, method, sourceUrl, finalUrl, bytes, contentType, retrievedAt: now(),
+      metadata: { httpStatus: response.status, apiUsed: false, credentialsSent: false },
+    });
+  } finally {
+    clearTimeout(timer);
   }
-  const bytes = await readResponseBodyBounded(response, maxBytes);
-  return buildEvidence({
-    plan,
-    method,
-    sourceUrl,
-    finalUrl,
-    bytes,
-    contentType,
-    retrievedAt: now(),
-    metadata: { httpStatus: response.status, apiUsed: false, credentialsSent: false },
-  });
 }
 
 async function acquireWithBrowserAdapter({
