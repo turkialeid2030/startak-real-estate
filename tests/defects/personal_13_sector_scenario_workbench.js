@@ -26,6 +26,8 @@ const reconciliationPolicy={maxDispersion:0.2,methodWeights:{
 }};
 const good=run({...core,income,cost,market,reconciliationPolicy});
 eq(good.status,STATUS.RECONCILED);
+eq(good.reconciliationStatus,'RESEARCH_ONLY_WEIGHTED_SCENARIO');
+eq(good.commercialReportAuthorized,false);
 eq(good.methods.length,3);
 near(good.provisionalReconciledAmountSar,10000000);
 eq(good.marketSalesIndependentlyVerified,false);
