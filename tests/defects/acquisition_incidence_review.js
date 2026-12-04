@@ -12,13 +12,20 @@ for(const mode of ['building','land']){
  const fixture=require('../characterization/fixtures/'+(mode==='building'?'RE-GOLD-002-U':'RE-GOLD-001-U')+'.json');
  const st=mode==='building'?STUDY_TYPE.EXISTING_BUILDING:STUDY_TYPE.LAND_DEVELOPMENT;
  const tax=mode==='building'?'transferFeeRate':'landTransferFeeRate',broker=mode==='building'?'commissionRate':'landCommissionRate';
- const record={id:'synthetic',name:'synthetic',mode,savedAt:'2026-12-04T12:00:00Z',inputs:{...fixture.input_set,rettRate:.05,rettEconomicBearer:'SELLER',brokerageRate:.025,brokeragePayer:'SHARED',brokerageBuyerShare:.4}};
+ const record={id:'synthetic',name:'synthetic',mode,savedAt:'2026-12-04T12:00:00Z',inputs:{...fixture.input_set,...(mode==='building'?{exitTransferFeeRate:.05}:{}),rettRate:.05,rettEconomicBearer:'SELLER',brokerageRate:.025,brokeragePayer:'SHARED',brokerageBuyerShare:.4}};
  const original=JSON.stringify(record),r=prepare({...ctx,record});
  eq(JSON.stringify(record),original);eq(r.status,'REVIEW_REQUIRED');eq(r.proposedRecord.inputs[tax],0);ok(Math.abs(r.proposedRecord.inputs[broker]-.01)<1e-12);
  eq(r.proposedRecord.id,record.id);ok(!r.transactionAuthorized&&!r.legalAuthorityVerified&&!r.automaticallyPersisted&&!r.sourceVerifiedIndependently);
  const run=i=>calculateInvestmentCase({studyType:st,inputs:i,leverageEnabled:false,assumptionModelVersion:'LEGACY'});
- const result=run(r.proposedRecord.inputs),expected=run({...fixture.input_set,[tax]:0,[broker]:.01});
+ const result=run(r.proposedRecord.inputs),expected=run({...fixture.input_set,...(mode==='building'?{exitTransferFeeRate:.05}:{}),[tax]:0,[broker]:.01});
  eq(result,expected);
+ if(mode==='building'){
+  eq(result.exitTransactionCostRate,.05);
+  const missing={...record,inputs:{...record.inputs}};delete missing.inputs.exitTransferFeeRate;
+  assert.throws(()=>prepare({...ctx,record:missing}),{code:'INCIDENCE_EXPLICIT_EXIT_RATE_REQUIRED'});checks++;
+  const zero=prepare({...ctx,record:{...record,inputs:{...record.inputs,exitTransferFeeRate:0}}});
+  eq(run(zero.proposedRecord.inputs).exitTransactionCostRate,0);
+ }
  const restored=JSON.parse(JSON.stringify(r.proposedRecord));
  eq(run(restored.inputs),result);
  for(const f of [tax,broker]){const p=provenanceForInputs(mode,restored.inputs,restored.inputProvenance)[f];eq(p.status,'USER_SUPPLIED_UNVERIFIED');eq(p.authorityVerified,false);}

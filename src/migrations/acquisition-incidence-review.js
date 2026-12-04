@@ -61,6 +61,9 @@ function prepareAcquisitionIncidenceReview({record,evidenceByCost,asOf,recordedA
   const relevant=FIELDS.filter(k=>k.startsWith(def.prefix));
   if(relevant.some(k=>own(inputs,k)))proposals.push(allocation(inputs,price,def,evidenceByCost[def.prefix],asOf));
  }
+ // The legacy building engine otherwise reuses acquisition transfer rate
+ // at exit. Migration must not change exit economics as a side effect.
+ if(building&&proposals.some(p=>p.field==='transferFeeRate')&&!rate(inputs.exitTransferFeeRate))fail('INCIDENCE_EXPLICIT_EXIT_RATE_REQUIRED');
  const next=JSON.parse(JSON.stringify(record));
  const originalInputsSha256=hash(inputs);
  for(const field of FIELDS)delete next.inputs[field];
