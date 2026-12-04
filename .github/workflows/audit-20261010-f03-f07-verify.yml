@@ -36,6 +36,9 @@ on:
       - 'tests/e2e/run_audit_20261010_remaining_browser.js'
       - 'tests/e2e/run_audit_20261020_local_ocr_browser.js'
       - 'tests/e2e/run_audit_20261020_backup_browser.js'
+      - 'tests/e2e/run_acquisition_incidence_review_browser.js'
+      - 'src/migrations/acquisition-incidence-review.js'
+      - 'src/validation/numeric-safety.js'
       - 'tests/e2e/run_audit_20261020_lease_lifecycle_browser.js'
       - 'tests/e2e/run_audit_20261021_durable_recovery_browser.js'
       - 'tests/e2e/run_audit_20261021_process_crash_browser.js'
@@ -187,6 +190,11 @@ jobs:
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261020_backup_browser.js
+      - name: Cross-browser acquisition incidence review and independent research copy
+        if: matrix.shard == 'document-storage'
+        env:
+          STARTAK_E2E_URL: http://127.0.0.1:4173
+        run: node tests/e2e/run_acquisition_incidence_review_browser.js
       - name: Local Arabic/English OCR, selected PDF pages, CSP and worker lifecycle
         if: matrix.shard == 'pdf-ocr'
         env:
