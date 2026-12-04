@@ -125,6 +125,7 @@ const { useLocale } = require('../i18n/LocaleContext.js');
 const { getVerdictLabel, getBuildingPermitStatusLabel, BUILDING_PERMIT_STATUS_PRESENTATION_KEYS, getLeaseStatusLabel, LEASE_STATUS_PRESENTATION_KEYS, getBuildingTypeLabel, BUILDING_TYPE_PRESENTATION_KEYS, getFinancingStructureLabel, FINANCING_STRUCTURE_PRESENTATION_KEYS, getDealDisplayName, getProjectTitleDisplay } = require('../i18n/domain-presentation.js');
 const arDict = require('../i18n/locales/ar-SA.js');
 const enDict = require('../i18n/locales/en.js');
+const {prepareAcquisitionResearchCopy}=require('./acquisition-incidence-review-packet');
 const { validateSavedDealRecord } = require('../validation/saved-deal-schema.js');
 const { validateEngineInputs } = require('../validation/numeric-safety.js');
 const {buildCurrentExportPayload,restoreBackupPayload,saveNewSavedDeal,updateSavedDealRecord,removeSavedDealRecord,initializeSavedDealsStorage,readCurrentSavedDealsIndex,readSavedDealRecord,parseBackupText,serializeBackup,MAX_BACKUP_BYTES}=require('../storage/saved-deals-backup.js');
@@ -1908,6 +1909,17 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     }
   };
 
+  const saveIncidenceResearchCopy=async request=>{
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)throw Object.assign(Error('STORAGE_BUSY_OR_RECOVERY_REQUIRED'),{code:'STORAGE_BUSY_OR_RECOVERY_REQUIRED'});
+    // The request is produced by the current local review panel. No update
+    // path is called and the active study is not replaced.
+    const candidate=prepareAcquisitionResearchCopy({...request,id:'incidence_'+Date.now()});
+    savedOperationRef.current=true;setSavingInProgress(true);
+    try{const saved=await saveNewSavedDeal(candidate.record,storageProvider);setSavedDeals(saved.index);return saved;}
+    catch(e){if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}throw e;}
+    finally{savedOperationRef.current=false;setSavingInProgress(false);}
+  };
+
   const saveCurrentAsNewDeal = async () => {
     if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
     const name = saveNameInput.trim();
@@ -2257,7 +2269,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             )}
             <CapitalizationBasisPanel mode={mode} inputs={inputs} onChange={basis=>(mode==='building'?setBuildingInputs:setLandInputs)(current=>({...current,marketCapNoiBasis:basis}))}/>
             <RentalCalendarPanel key={`${mode}:${activeDealId||"draft"}`} mode={mode} inputs={inputs} result={results} context={rentalContext} onChange={next=>setRentalByMode(current=>({...current,[mode]:next}))}/>
-            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,assumptionModelVersion,...(inputProvenance?{inputProvenance}:{})}}/>:null}
+            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} onSaveResearchCopy={saveIncidenceResearchCopy} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,assumptionModelVersion,...(activeAssumptionRegistry!=null?{assumptionRegistry:activeAssumptionRegistry}:{}),...(inputProvenance?{inputProvenance}:{})}}/>:null}
             <InputProvenancePanel key={mode} mode={mode} inputs={inputs} provenance={inputProvenance} onChange={next=>setProvenanceByMode(current=>({...current,[mode]:next}))}/>
             <ZakatInputSection zakatCase={zakatCase} setZakatCase={setZakatCase} />
           </aside>
