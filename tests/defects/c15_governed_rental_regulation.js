@@ -407,3 +407,28 @@ assert.equal(evaluateGovernedRentalRegulation(null).status,RENTAL_REGULATION_STA
 const sparse=[];sparse.length=2;
 assert.equal(evaluate(sparse,[rentProposal],makePolicy([rentRule],[rentProposal])).status,RENTAL_REGULATION_STATUS.HOLD_INTEGRITY);
 console.log('C15_V12_SOURCE_REPLAY_BOUNDARY=PASS checks=10');
+
+// V12 native browser digest parity: synthetic fixtures, no legal authority.
+function makeC15Fixture(){
+ const rules=[rentRule,noticeRule],proposals=[rentProposal,noticeProposal],policy=makePolicy(rules,proposals);
+ return {incomeEvidencePacket:packet,rentRollSnapshot:rentRoll,leaseRecords:[lease],regulationEvidence:rules,proposals,reviewPolicyId:policy.policyId,governedReviewPolicies:{[policy.policyId]:policy}};
+}
+module.exports={makeC15Fixture};
+(async()=>{
+ const {reviewLocalRentalRegulation}=require('../../src/regulation/local-rental-regulation-review');
+ const input=makeC15Fixture(),opts={expectedCaseId:'CASE-15',expectedPropertyRef:'PROP-15',asOfDate:'2026-10-01'};
+ const local=await reviewLocalRentalRegulation({...opts,text:JSON.stringify(input)});
+ assert.deepEqual(local.reviews,ready.reviews,JSON.stringify(local.blockers));
+ assert.deepEqual(local.riskFlags,ready.riskFlags);
+ assert.equal(local.status,ready.status);
+ assert.equal(local.transactionAuthorized,false);
+ assert.equal(local.legalComplianceDetermined,false);
+ assert.equal(local.sourceAuthenticityIndependentlyVerified,false);
+ for(const bad of [{...input,leaseRecords:[]},{...input,regulationEvidence:[{...rentRule,numericValue:.99},noticeRule]},{...input,rentRollSnapshot:{...rentRoll,annualContractRentSar:1}}]){
+  const h=await reviewLocalRentalRegulation({...opts,text:JSON.stringify(bad)});
+  assert.notEqual(h.status,ready.status);assert.deepEqual(h.reviews,[]);assert.equal(h.transactionAuthorized,false);
+ }
+ const wrong=await reviewLocalRentalRegulation({...opts,expectedPropertyRef:'OTHER',text:JSON.stringify(input)});
+ assert.equal(wrong.blockers[0],'C15_EXPECTED_SCOPE_OR_DATE_MISMATCH');
+ console.log('C15_NATIVE_WEBCRYPTO_PARITY=PASS synthetic=true');
+})().catch(e=>{console.error(e);process.exitCode=1;});
