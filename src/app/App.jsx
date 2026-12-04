@@ -2257,7 +2257,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             )}
             <CapitalizationBasisPanel mode={mode} inputs={inputs} onChange={basis=>(mode==='building'?setBuildingInputs:setLandInputs)(current=>({...current,marketCapNoiBasis:basis}))}/>
             <RentalCalendarPanel key={`${mode}:${activeDealId||"draft"}`} mode={mode} inputs={inputs} result={results} context={rentalContext} onChange={next=>setRentalByMode(current=>({...current,[mode]:next}))}/>
-            {activeValidationError?.code==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,assumptionModelVersion,...(inputProvenance?{inputProvenance}:{})}}/>:null}
+            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,assumptionModelVersion,...(inputProvenance?{inputProvenance}:{})}}/>:null}
             <InputProvenancePanel key={mode} mode={mode} inputs={inputs} provenance={inputProvenance} onChange={next=>setProvenanceByMode(current=>({...current,[mode]:next}))}/>
             <ZakatInputSection zakatCase={zakatCase} setZakatCase={setZakatCase} />
           </aside>
