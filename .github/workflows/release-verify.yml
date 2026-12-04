@@ -36,6 +36,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Fail early on known closure regressions
+        run: node tools/closure-preflight.js
+
       - name: Read-only workflow duplication census
         run: node tools/v7-ci-acceleration.js --workflow-census
 
