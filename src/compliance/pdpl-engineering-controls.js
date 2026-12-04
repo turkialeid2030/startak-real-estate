@@ -1,5 +1,7 @@
 'use strict';
 
+const { isPlainJson } = require('../validation/plain-json-boundary');
+
 const PDPL_ENGINEERING_STATUS = Object.freeze({
   ENGINEERING_CONTROLS_PRESENT: 'ENGINEERING_CONTROLS_PRESENT',
   HOLD_MISSING_ENGINEERING_CONTROLS: 'HOLD_MISSING_ENGINEERING_CONTROLS',
@@ -20,14 +22,31 @@ const REQUIRED_CONTROL_KEYS = Object.freeze([
   'dataMinimized',
 ]);
 
-function evaluatePdplEngineeringControls({
-  controls = {},
-  evidenceRefs = {},
-  crossBorderTransfer = false,
-  crossBorderReviewEvidenceRef = null,
-} = {}) {
-  const missingControls = REQUIRED_CONTROL_KEYS.filter((key) => controls?.[key] !== true);
-  const missingEvidence = REQUIRED_CONTROL_KEYS.filter((key) => typeof evidenceRefs?.[key] !== 'string' || evidenceRefs[key].trim() === '');
+const INPUT_KEYS = Object.freeze(['controls', 'evidenceRefs', 'crossBorderTransfer', 'crossBorderReviewEvidenceRef']);
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function inputSnapshot(input) {
+  if (!isRecord(input) || !isPlainJson(input) || Object.keys(input).some(key => !INPUT_KEYS.includes(key))) return null;
+  const own = Object.assign(Object.create(null), input);
+  const controls = Object.hasOwn(own, 'controls') ? own.controls : {};
+  const evidenceRefs = Object.hasOwn(own, 'evidenceRefs') ? own.evidenceRefs : {};
+  if (!isRecord(controls) || !isRecord(evidenceRefs)) return null;
+  if (Object.entries(controls).some(([key, value]) => !REQUIRED_CONTROL_KEYS.includes(key) || typeof value !== 'boolean')) return null;
+  if (Object.entries(evidenceRefs).some(([key, value]) => !REQUIRED_CONTROL_KEYS.includes(key) || typeof value !== 'string')) return null;
+  const crossBorderTransfer = Object.hasOwn(own, 'crossBorderTransfer') ? own.crossBorderTransfer : false;
+  const crossBorderReviewEvidenceRef = Object.hasOwn(own, 'crossBorderReviewEvidenceRef') ? own.crossBorderReviewEvidenceRef : null;
+  if (typeof crossBorderTransfer !== 'boolean' || (crossBorderReviewEvidenceRef !== null && typeof crossBorderReviewEvidenceRef !== 'string')) return null;
+  return { controls: Object.assign(Object.create(null), controls), evidenceRefs: Object.assign(Object.create(null), evidenceRefs), crossBorderTransfer, crossBorderReviewEvidenceRef };
+}
+
+function evaluatePdplEngineeringControls(input = {}) {
+  const snapshot = inputSnapshot(input);
+  // A malformed caller packet is never evidence. Do not echo rejected fields
+  // or read inherited values/accessors to manufacture engineering readiness.
+  const { controls, evidenceRefs, crossBorderTransfer, crossBorderReviewEvidenceRef } = snapshot || {
+    controls: Object.create(null), evidenceRefs: Object.create(null), crossBorderTransfer: false, crossBorderReviewEvidenceRef: null,
+  };
+  const missingControls = REQUIRED_CONTROL_KEYS.filter((key) => controls[key] !== true);
+  const missingEvidence = REQUIRED_CONTROL_KEYS.filter((key) => typeof evidenceRefs[key] !== 'string' || evidenceRefs[key].trim() === '');
 
   const base = {
     schemaVersion: 1,
@@ -48,7 +67,7 @@ function evaluatePdplEngineeringControls({
       status: PDPL_ENGINEERING_STATUS.HOLD_MISSING_ENGINEERING_CONTROLS,
       missingControls: Object.freeze(missingControls),
       missingEvidence: Object.freeze(missingEvidence),
-      reasons: Object.freeze(['PDPL_ENGINEERING_EVIDENCE_INCOMPLETE']),
+      reasons: Object.freeze([snapshot ? 'PDPL_ENGINEERING_EVIDENCE_INCOMPLETE' : 'PDPL_ENGINEERING_INPUT_INVALID']),
       readyForEngineeringReleaseGate: false,
     });
   }
