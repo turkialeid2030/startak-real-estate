@@ -18,12 +18,12 @@ async function configure(page,asset){
  const panel=page.getByTestId('valuation-v1-panel');
  await panel.getByTestId('valuation-v1-configure').click();
  await panel.getByLabel('معرّف المشروع',{exact:true}).fill('PERSONAL-C75-'+asset);
- await panel.getByText('فئة الأصل',{exact:true}).locator('..').locator('select').selectOption(asset);
- await panel.getByText('مرحلة دورة الحياة',{exact:true}).locator('..').locator('select').selectOption('STABILIZED');
- await panel.getByText('الاستراتيجية الاستثمارية',{exact:true}).locator('..').locator('select').selectOption('CORE_INCOME');
- await panel.getByText('نموذج الدخل',{exact:true}).locator('..').locator('select').selectOption('LEASE_INCOME');
- await panel.getByText('معالجة المصروفات التشغيلية',{exact:true}).locator('..').locator('select').selectOption('MARKET_ESTIMATE');
- await panel.getByText('أساس القيمة',{exact:true}).locator('..').locator('select').selectOption('MARKET_VALUE');
+ await panel.getByRole('combobox',{name:'فئة الأصل',exact:true}).selectOption(asset);
+ await panel.getByRole('combobox',{name:'مرحلة دورة الحياة',exact:true}).selectOption('STABILIZED');
+ await panel.getByRole('combobox',{name:'الاستراتيجية الاستثمارية',exact:true}).selectOption('CORE_INCOME');
+ await panel.getByRole('combobox',{name:'نموذج الدخل',exact:true}).selectOption('LEASE_INCOME');
+ await panel.getByRole('combobox',{name:'معالجة المصروفات التشغيلية',exact:true}).selectOption('MARKET_ESTIMATE');
+ await panel.getByRole('combobox',{name:'أساس القيمة',exact:true}).selectOption('MARKET_VALUE');
  await panel.getByLabel('العملة',{exact:true}).fill('SAR');
  await panel.getByLabel('تاريخ التقييم',{exact:true}).fill('2026-10-09');
  await panel.getByTestId('valuation-v1-apply').click();
