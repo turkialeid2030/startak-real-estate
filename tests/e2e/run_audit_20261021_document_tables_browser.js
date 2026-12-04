@@ -8,8 +8,8 @@ const ok=(condition,message)=>{assert.ok(condition,message);checks++;};
 async function download(page,button){const pending=page.waitForEvent('download');await button.click();const file=await pending;return JSON.parse(await fs.readFile(await file.path(),'utf8'));}
 (async()=>{
   await fs.mkdir(DIR,{recursive:true});
-  const preview=await require('./local-tls-preview').localTlsPreview(BASE);BASE=preview.url;closePreview=preview.close;
   const policy=(await fs.readFile('public/_headers','utf8')).split('\n').find(l=>l.includes('Content-Security-Policy:')).trim().slice('Content-Security-Policy:'.length).trim();
+  const preview=await require('./local-tls-preview').localTlsPreview(BASE,{contentSecurityPolicy:policy});BASE=preview.url;closePreview=preview.close;
   const results=[];
   for(const[name,engine]of Object.entries({chromium,firefox,webkit})){
     const browser=await engine.launch({headless:true,...(name==='chromium'?{args:['--no-sandbox']}: {})});
@@ -25,8 +25,13 @@ async function download(page,button){const pending=page.waitForEvent('download')
       page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|Refused to|wasm/i.test(m.text()))violations.push(m.text());});
       // Apply the actual production CSP to local preview, never relax an
       // existing policy on the public site.
-      await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
-      await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+      // Loopback TLS bridge already applies the production CSP at the HTTP
+      // response boundary. Avoid redundant browser interception of navigation
+      // (which changes the browser's cache/network path). Preserve the remote
+      // fallback for externally served previews and never relax their CSP.
+      if(!preview.local)await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch(),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
+      const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+      if(preview.local)assert.equal(navigation?.headers()['content-security-policy'],policy,'local TLS response must enforce the unchanged production CSP');
       await expect(page.getByTestId('local-document-evidence-intake')).toBeVisible({timeout:30000});
       const caseId=`SYNTHETIC-TABLE-${name}-${width}`;
       await page.getByTestId('document-case-id').fill(caseId);
