@@ -37,7 +37,11 @@ function allocation(inputs,price,{prefix,payerKey,rateField},evidence,asOf){
  if(inputs[includeKey]===false&&buyerAmount!==0)fail('INCIDENCE_EXCLUDED_BUYER_COST_UNRESOLVED');
  if(!evidence||!validDate(evidence.sourceDate)||evidence.sourceDate>asOf)fail('INCIDENCE_EVIDENCE_DATE_INVALID');
  if(!/^[a-f0-9]{64}$/.test(evidence.documentDigestSha256||'')||!['sourceReference','location','reviewerRef'].every(k=>typeof evidence[k]==='string'&&evidence[k].trim()))fail('INCIDENCE_EVIDENCE_REQUIRED');
- const buyerRate=buyerAmount/price;
+ // A monetary-only obligation has no documented proportional pricing rule.
+ // Turning it into a percentage changes the cost in sensitivity and
+ // maximum-purchase-price calculations. Zero buyer liability is representable.
+ if(r==null&&buyerAmount!==0)fail('INCIDENCE_FIXED_BUYER_COST_REQUIRES_REVIEW');
+ const buyerRate=r==null?0:r*share;
  if(!rate(buyerRate))fail('INCIDENCE_RATE_UNSUPPORTED');
  return {field:rateField,grossAmount:gross,economicBearer:payer,buyerShare:share,buyerAmount,buyerRate,
   sourceReference:evidence.sourceReference,sourceDate:evidence.sourceDate,documentDigestSha256:evidence.documentDigestSha256,

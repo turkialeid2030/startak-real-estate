@@ -26,6 +26,25 @@ for(const mode of ['building','land']){
   const zero=prepare({...ctx,record:{...record,inputs:{...record.inputs,exitTransferFeeRate:0}}});
   eq(run(zero.proposedRecord.inputs).exitTransactionCostRate,0);
  }
+ // Fixed historical monetary liability cannot be silently converted to
+ // a variable rate. Preserve zero buyer cost and explicit proportional rates.
+ const amountOnly={...record,inputs:{...record.inputs,brokerageAmount:10000}};
+ delete amountOnly.inputs.brokerageRate;
+ assert.throws(()=>prepare({...ctx,record:amountOnly}),{code:'INCIDENCE_FIXED_BUYER_COST_REQUIRES_REVIEW'});checks++;
+ const sellerOnly=prepare({...ctx,record:{...amountOnly,inputs:{...amountOnly.inputs,brokeragePayer:'SELLER',brokerageBuyerShare:0}}});
+ eq(sellerOnly.proposedRecord.inputs[broker],0);
+ const zeroAmount=prepare({...ctx,record:{...amountOnly,inputs:{...amountOnly.inputs,brokerageAmount:0}}});
+ eq(zeroAmount.proposedRecord.inputs[broker],0);
+ const price=mode==='building'?record.inputs.buildingPrice:record.inputs.landLength*record.inputs.landWidth*record.inputs.landPricePerSqm;
+ const rounded=prepare({...ctx,record:{...record,inputs:{...record.inputs,brokerageAmount:price*.025+.005}}});
+ eq(rounded.proposedRecord.inputs[broker],.025*.4);
+ eq(run(rounded.proposedRecord.inputs),result);
+ const fixedTax={...record,inputs:{...record.inputs,rettAmount:10000,rettEconomicBearer:'BUYER'}};
+ delete fixedTax.inputs.rettRate;
+ assert.throws(()=>prepare({...ctx,record:fixedTax}),{code:'INCIDENCE_FIXED_BUYER_COST_REQUIRES_REVIEW'});checks++;
+ const sellerTax=prepare({...ctx,record:{...fixedTax,inputs:{...fixedTax.inputs,rettEconomicBearer:'SELLER'}}});
+ eq(sellerTax.proposedRecord.inputs[tax],0);
+ eq(JSON.stringify(record),original);
  const restored=JSON.parse(JSON.stringify(r.proposedRecord));
  eq(run(restored.inputs),result);
  for(const f of [tax,broker]){const p=provenanceForInputs(mode,restored.inputs,restored.inputProvenance)[f];eq(p.status,'USER_SUPPLIED_UNVERIFIED');eq(p.authorityVerified,false);}
