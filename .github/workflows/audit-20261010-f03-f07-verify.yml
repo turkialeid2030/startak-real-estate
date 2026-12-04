@@ -87,6 +87,10 @@ jobs:
       - run: node tests/architecture/run_audit_20261010_f01_f02.js
       - run: node tests/architecture/run_audit_20261010_remaining.js
   chromium-owner-study:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [crash-recovery, pdf-ocr, document-storage, owner-journeys]
     runs-on: ubuntu-24.04
     # Pin the same official Playwright image already qualified by deployed-owner-acceptance.
     # Browser executables are present in the image; do not depend on live apt/CDN downloads.
@@ -133,51 +137,63 @@ jobs:
           cat /tmp/owner-study-vite.log
           exit 1
       - name: Source-linked native PDF and actual OCR tables, restore and evidence gates
+        if: matrix.shard == 'document-storage'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261021_document_tables_browser.js
       - name: Actual owned Chromium process kills during mutations and recovery
+        if: matrix.shard == 'crash-recovery'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261021_process_crash_browser.js
       - name: Actual desktop and mobile Arabic workflows
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261010_f03_f07_browser.js
       - name: Existing personal export compatibility
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_c75_real_chromium_personal_study.js
       - name: Real browser limited-property-rights archive input, tamper, and isolation
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_personal_limited_interest_archive_browser.js
       - name: Real browser C55 phased land development DCF and negative guardrails
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_personal_phased_development_browser.js
       - name: Real browser 13-sector owner classification and hard-HOLD
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_all_13_asset_classes_public_smoke.js
       - name: Lease lifecycle, retained terms, current-source review and saved report acceptance
+        if: matrix.shard == 'owner-journeys'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
           STARTAK_LEASE_VISUAL_PREVIEW: '1'
         run: node tests/e2e/run_audit_20261020_lease_lifecycle_browser.js
       - name: Durable local recovery, persisted interruptions and startup write block
+        if: matrix.shard == 'document-storage'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261021_durable_recovery_browser.js
       - name: Cross-browser backup transfer, conflicts, rollback and concurrent restore
+        if: matrix.shard == 'document-storage'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261020_backup_browser.js
       - name: Local Arabic/English OCR, selected PDF pages, CSP and worker lifecycle
+        if: matrix.shard == 'pdf-ocr'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261020_local_ocr_browser.js
       - name: Native PDF, source journals, gap actions, keyboard and print acceptance
+        if: matrix.shard == 'pdf-ocr'
         env:
           STARTAK_E2E_URL: http://127.0.0.1:4173/?ownerView=advanced
         run: node tests/e2e/run_audit_20261010_remaining_browser.js
@@ -185,7 +201,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: remaining-audit-browser-print-evidence
+          name: remaining-audit-browser-print-evidence-${{ matrix.shard }}
           path: runtime-evidence/remaining-audit
           if-no-files-found: error
   independent-release:
