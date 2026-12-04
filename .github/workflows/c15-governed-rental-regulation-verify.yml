@@ -60,8 +60,10 @@ jobs:
           curl --fail --silent http://127.0.0.1:4173/ >/dev/null
           export STARTAK_E2E_URL=http://127.0.0.1:4173
           run_browser() {
-            C15_BROWSER="$1" C15_LOCALE=ar-SA C15_WIDTH=390 node tests/e2e/run_c15_local_rental_regulation_browser.js &&
-            C15_BROWSER="$1" C15_LOCALE=en C15_WIDTH=1366 node tests/e2e/run_c15_local_rental_regulation_browser.js
+            local status=0
+            C15_BROWSER="$1" C15_LOCALE=ar-SA C15_WIDTH=390 node tests/e2e/run_c15_local_rental_regulation_browser.js || status=1
+            C15_BROWSER="$1" C15_LOCALE=en C15_WIDTH=1366 node tests/e2e/run_c15_local_rental_regulation_browser.js || status=1
+            return "$status"
           }
           run_browser chromium & CHROMIUM_PID=$!
           run_browser firefox & FIREFOX_PID=$!
