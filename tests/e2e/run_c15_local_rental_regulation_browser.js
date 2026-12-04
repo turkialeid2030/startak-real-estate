@@ -3,13 +3,28 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const {chromium,firefox,webkit,expect}=require('@playwright/test');
 const {makeC15Fixture}=require('../defects/c15_governed_rental_regulation');
+function containsSyntheticMarker(value){
+ let candidate=String(value??'');
+ for(let i=0;i<3;i++){
+  if(/LEASE-15-A|PROP-15|CASE-15/i.test(candidate))return true;
+  try{const decoded=decodeURIComponent(candidate);if(decoded===candidate)break;candidate=decoded;}catch{break;}
+ }
+ return false;
+}
 const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
 (async()=>{
  const kind=process.env.C15_BROWSER||'chromium',locale=process.env.C15_LOCALE||'ar-SA',width=Number(process.env.C15_WIDTH||1366);const browser=await ({chromium,firefox,webkit})[kind].launch(kind==='chromium'?{headless:true,args:['--no-sandbox']}:{headless:true});
  const context=await browser.newContext({viewport:{width,height:844},locale,acceptDownloads:true});
  const page=await context.newPage();await page.addInitScript(l=>localStorage.setItem('startak.presentation.locale',l),locale);
  let checks=0;const ok=(value,message)=>{assert.ok(value,message);checks++};
- const errors=[],writes=[];
+ const errors=[],writes=[],headerChecks=[];let observationErrors=0;
+ const observe=(channel,...values)=>{if(values.some(containsSyntheticMarker))writes.push(channel);};
+ context.on('request',r=>{
+  observe('request-url/body',r.url(),r.postData());
+  headerChecks.push(r.allHeaders().then(h=>observe('request-header',...Object.values(h))).catch(()=>{observationErrors++;}));
+ });
+ page.on('websocket',ws=>{observe('websocket-url',ws.url());ws.on('framesent',f=>observe('websocket-frame',f.payload));});
+ for(const [value,expected] of [['https://example.test/?id=CASE-15',true],['%43%41%53%45%2D%31%35',true],['%2543%2541%2553%2545%252D%2531%2535',true],['PROP-15',true],['lease-15-a',true],['normal request',false],['%',false],[null,false]])assert.equal(containsSyntheticMarker(value),expected,'marker detector self-test');
  page.on('pageerror',e=>errors.push(e.message));
  const ready='READY_FOR_PROFESSIONAL_RENTAL_REGULATION_REVIEW',input=makeC15Fixture();
  try{
@@ -17,7 +32,7 @@ const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
   await page.goto(url.href,{waitUntil:'domcontentloaded',timeout:30000});
   const panel=page.getByTestId('local-rental-regulation');
   await expect(panel).toBeVisible({timeout:25000});ok(await panel.getAttribute('dir')===(locale==='en'?'ltr':'rtl'),'locale direction');
-  page.on('request',r=>{if(['POST','PUT','PATCH','DELETE'].includes(r.method())&&/LEASE-15-A|PROP-15|CASE-15/.test(r.postData()||''))writes.push(r.method());});
+
   const caseField=panel.getByTestId('c15-case');
   await caseField.fill('CASE-15');
   await panel.getByTestId('c15-property').fill('PROP-15');
@@ -41,7 +56,7 @@ const BASE=process.env.STARTAK_E2E_URL||'http://127.0.0.1:4173';
   await upload({...input,leaseRecords:[]});await expect(panel.getByTestId('c15-status')).toHaveAttribute('data-status','HOLD_LOCAL_RENTAL_REGULATION');
   await expect(panel.getByTestId('c15-result')).toHaveCount(0);ok(true,'missing originals held');
   await panel.getByTestId('c15-reset').click();await expect(panel.getByTestId('c15-status')).toHaveCount(0);ok(true,'reset clears state');
-  ok(writes.length===0,'no observed source-record upload');ok(errors.length===0,'no page exception');
+  await Promise.all(headerChecks);ok(observationErrors===0,'request header observation completed');ok(writes.length===0,'no observed synthetic source identifiers in request URLs, bodies, headers or outgoing WebSocket frames');ok(errors.length===0,'no page exception');
   console.log('C15_LOCAL_BROWSER=PASS checks='+checks+' synthetic=true externalAuthority=false');
  }finally{await context.close();await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
