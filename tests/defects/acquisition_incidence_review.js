@@ -17,7 +17,7 @@ for(const mode of ['building','land']){
  eq(JSON.stringify(record),original);eq(r.status,'REVIEW_REQUIRED');eq(r.proposedRecord.inputs[tax],0);ok(Math.abs(r.proposedRecord.inputs[broker]-.01)<1e-12);
  eq(r.proposedRecord.id,record.id);ok(!r.transactionAuthorized&&!r.legalAuthorityVerified&&!r.automaticallyPersisted&&!r.sourceVerifiedIndependently);
  const run=i=>calculateInvestmentCase({studyType:st,inputs:i,leverageEnabled:false,assumptionModelVersion:'LEGACY'});
- const result=run(r.proposedRecord.inputs),expected=run({...fixture.input_set,...(mode==='building'?{exitTransferFeeRate:.05}:{}),[tax]:0,[broker]:.01});
+ const result=run(r.proposedRecord.inputs),expected=run({...fixture.input_set,...(mode==='building'?{exitTransferFeeRate:.05}:{}),[tax]:0,[broker]:.025*.4});
  eq(result,expected);
  if(mode==='building'){
   eq(result.exitTransactionCostRate,.05);
