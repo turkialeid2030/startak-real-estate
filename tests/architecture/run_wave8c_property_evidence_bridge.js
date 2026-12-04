@@ -398,3 +398,36 @@ console.log(`WAVE_8C_PROPERTY_EVIDENCE_BRIDGE=PASS checks=${checks}`);
  const sa56=createMeasurementRecord({measurementId:'SALEABLE',caseId:CASE_ID,type:'SALEABLE_AREA',valueSqm:120.5,source:'APPROVED_PLAN',sourceEvidenceRef:'PLAN',measurementStandardRef:'SYNTH-SALEABLE',measurementMethod:'PLAN_MEASURE',measuredByRef:'V',measuredAt:'2026-09-07'});
  check(sa56.unit==='SQM'&&verifyMeasurementRecord(sa56),'saleable area distinct canonical record');
  console.log('V656_COUNT_BASIS_SOURCE_REPLAY=PASS synthetic=true sourceAuthority=false');
+
+ // V12: C3 two-approach end-to-end synthetic source replay.
+ const c3v12=require('../../src/valuation-reconciliation/valuation-reconciliation-governance');
+ const geoV12={subjectId:PROPERTY_REF,trustedVerifierIds:['R'],governedFreshnessPolicyIds:['F'],requiredEvidenceTypes:['PARCEL_IDENTITY','LAND_USE','ZONING_BUILDABILITY'],
+ evidenceRecords:[
+ ['PARCEL_IDENTITY',{parcelNumber:'101',planNumber:'202'},'REGA_GEOSPATIAL_REAL_ESTATE_PORTAL','https://rega.gov.sa/rega-services/platforms/geospatial-real-estate-portal/'],
+ ['LAND_USE',{useCode:'OFFICE'},'BALADY_URBAN_MAPS','https://www.balady.gov.sa/'],
+ ['ZONING_BUILDABILITY',{zoningCode:'OFFICE',maxFloors:8},'BALADY_URBAN_MAPS','https://www.balady.gov.sa/']
+ ].map(([evidenceType,normalizedValue,sourceId,sourceUrl],i)=>({id:'GEO-V12-'+i,subjectId:PROPERTY_REF,evidenceType,normalizedValue,sourceId,sourceUrl,sourceReference:'SYNTHETIC-GEO-'+i,verificationStatus:'VERIFIED',verifiedBy:'R',verificationReference:'REV-'+i,resolutionMethod:'OFFICIAL_MAP_QUERY',observedAt:'2026-09-06',validUntil:'2026-10-01',freshnessPolicyId:'F',critical:true}))};
+ const combinedV12={...scope54,asOf:asOf55,valuationScope:'WHOLE_PROPERTY',geospatialEvidence:geoV12,
+ marketEvidence:{...market55,requiredEvidenceTypes:['CLOSED_SALE_TRANSACTION']},
+ marketContextBinding:wholeDraft55.marketContextBinding,trustedMarketContextBinderIds:['R'],
+ methodIndications:[{id:'C',sourceResult:cr54,verifiedBy:'R',verificationReference:'SYNTH-COST-REVIEW',verifiedAt:'2026-09-07T11:00:00Z'},{id:'W',sourceResult:wr55,verifiedBy:'R',verificationReference:'SYNTH-MARKET-REVIEW',verifiedAt:'2026-09-07T11:00:00Z'}],
+ methodInputPacketsByIndicationId:{C:cp54,W:wi55},
+ sourceRebuildsByIndicationId:{C:replay54.sourceRebuildsByIndicationId.C,W:wd55},
+ trustedMethodVerifierIds:['R'],trustedReconcilerIds:['R'],reconciliationPolicyId:'P-V12',
+ governedReconciliationPolicies:{'P-V12':{valuationScope:'WHOLE_PROPERTY',allowedModelVersions:['COST_APPROACH_1.0','WHOLE_PROPERTY_SALES_COMPARISON_1.0'],requiredApproachFamilies:['COST','MARKET'],minimumMethodIndications:2,minimumDistinctApproachFamilies:2,maxSingleIndicationWeight:0.6,maxSingleApproachWeight:0.6,maxSpreadRatio:0.4,confidenceSpreadThresholds:{highMax:0.1,moderateMax:0.35},requireAllEligibleIndicationsWeighted:true}},
+ reconciliationInstruction:{instructionId:'I-V12',rationale:'SYNTHETIC arithmetic only',reconciledBy:'R',reconciliationReference:'SYNTHETIC-REVIEW',reconciledAt:'2026-09-07T12:00:00Z',weightsByIndicationId:{C:0.5,W:0.5}}};
+ const combinedResultV12=c3v12.evaluateValuationReconciliation(combinedV12);
+ check(combinedResultV12.analyticalReviewReady===true,JSON.stringify(combinedResultV12.blockers));
+ check(combinedResultV12.hypotheticalWeightedValueSar===2400000,'synthetic weighted amount 2.4m');
+ check(combinedResultV12.status==='HOLD_EVIDENCE'&&combinedResultV12.decisionReady===false&&combinedResultV12.analyticalValueIndicationSar===null&&combinedResultV12.candidateWeightedValueSar===null&&combinedResultV12.transactionAuthorized===false,'independent evidence gate preserved');
+ for(const date of ['2026-09-07T00:00:00.000Z','2026-09-07T03:00:00+03:00','2026-09-07']){
+   const x=c3v12.evaluateValuationReconciliation({...combinedV12,valuationDate:date});
+   check(x.analyticalReviewReady===true&&x.hypotheticalWeightedValueSar===2400000&&x.transactionAuthorized===false,JSON.stringify(x.blockers));
+ }
+ for(const date of ['2026-09-07T00:00:01Z','2026-09-06','2026-02-30','2026-09-07T00:00:00']){
+   const x=c3v12.evaluateValuationReconciliation({...combinedV12,valuationDate:date});
+   check(x.analyticalReviewReady===false&&x.analyticalValueIndicationSar===null&&x.transactionAuthorized===false,'invalid or unequal instant held');
+ }
+ const missingV12=c3v12.evaluateValuationReconciliation({...combinedV12,sourceRebuildsByIndicationId:{C:replay54.sourceRebuildsByIndicationId.C}});
+ check(missingV12.analyticalReviewReady===false&&missingV12.blockers.includes('C3_SOURCE_INPUT_REPLAY_REQUIRED'),'missing source replay held');
+ console.log('V12_C3_TWO_APPROACH_DATE_EQUIVALENCE=PASS cases=11 synthetic=true externalAuthority=false');
