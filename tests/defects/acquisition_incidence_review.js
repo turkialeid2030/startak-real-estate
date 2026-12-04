@@ -1,0 +1,38 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {prepareAcquisitionIncidenceReview:prepare}=require('../../src/migrations/acquisition-incidence-review');
+const {calculateInvestmentCase,STUDY_TYPE}=require('../../src/engines');
+const {provenanceForInputs}=require('../../src/app/input-provenance');
+const evidence={sourceReference:'synthetic documented allocation',sourceDate:'2026-11-30',documentDigestSha256:'a'.repeat(64),location:'synthetic',reviewerRef:'synthetic-reviewer'};
+const ctx={evidenceByCost:{rett:evidence,brokerage:evidence},asOf:'2026-12-04',recordedAt:'2026-12-04T12:00:00Z'};
+let checks=0;
+const ok=(v,label)=>{assert.ok(v,label);checks++};
+const eq=(a,b)=>{assert.deepEqual(a,b);checks++};
+for(const mode of ['building','land']){
+ const fixture=require('../characterization/fixtures/'+(mode==='building'?'RE-GOLD-002-U':'RE-GOLD-001-U')+'.json');
+ const st=mode==='building'?STUDY_TYPE.EXISTING_BUILDING:STUDY_TYPE.LAND_DEVELOPMENT;
+ const tax=mode==='building'?'transferFeeRate':'landTransferFeeRate',broker=mode==='building'?'commissionRate':'landCommissionRate';
+ const record={id:'synthetic',name:'synthetic',mode,savedAt:'2026-12-04T12:00:00Z',inputs:{...fixture.input_set,rettRate:.05,rettEconomicBearer:'SELLER',brokerageRate:.025,brokeragePayer:'SHARED',brokerageBuyerShare:.4}};
+ const original=JSON.stringify(record),r=prepare({...ctx,record});
+ eq(JSON.stringify(record),original);eq(r.status,'REVIEW_REQUIRED');eq(r.proposedRecord.inputs[tax],0);ok(Math.abs(r.proposedRecord.inputs[broker]-.01)<1e-12);
+ eq(r.proposedRecord.id,record.id);ok(!r.transactionAuthorized&&!r.legalAuthorityVerified&&!r.automaticallyPersisted&&!r.sourceVerifiedIndependently);
+ const run=i=>calculateInvestmentCase({studyType:st,inputs:i,leverageEnabled:false,assumptionModelVersion:'LEGACY'});
+ const result=run(r.proposedRecord.inputs),expected=run({...fixture.input_set,[tax]:0,[broker]:.01});
+ eq(result,expected);
+ const restored=JSON.parse(JSON.stringify(r.proposedRecord));
+ eq(run(restored.inputs),result);
+ for(const f of [tax,broker]){const p=provenanceForInputs(mode,restored.inputs,restored.inputProvenance)[f];eq(p.status,'USER_SUPPLIED_UNVERIFIED');eq(p.authorityVerified,false);}
+ for(const [patch,code] of [
+  [{rettEconomicBearer:'UNKNOWN'},'INCIDENCE_BEARER_UNRESOLVED'],
+  [{rettEconomicBearer:'SHARED'},'INCIDENCE_BEARER_UNRESOLVED'],
+  [{rettAmount:1},'INCIDENCE_RATE_AMOUNT_CONFLICT'],
+  [{rettBuyerShare:1},'INCIDENCE_SHARE_CONFLICT'],
+  [{brokerageBuyerShare:1.01},'INCIDENCE_BEARER_UNRESOLVED'],
+  [{brokerageIncludedInAcquisitionBasis:false},'INCIDENCE_EXCLUDED_BUYER_COST_UNRESOLVED'],
+  [{rettRate:'0.05'},'INCIDENCE_AMOUNT_OR_RATE_REQUIRED'],
+  [{rettIncludedInAcquisitionBasis:'false'},'INCIDENCE_INCLUSION_INVALID']
+ ]){assert.throws(()=>prepare({...ctx,record:{...record,inputs:{...record.inputs,...patch}}}),{code});checks++;}
+ assert.throws(()=>prepare({...ctx,record,evidenceByCost:{rett:{...evidence,sourceDate:'2027-01-01'},brokerage:evidence}}),{code:'INCIDENCE_EVIDENCE_DATE_INVALID'});checks++;
+ assert.throws(()=>prepare({...ctx,record,evidenceByCost:{rett:{...evidence,documentDigestSha256:'bad'},brokerage:evidence}}),{code:'INCIDENCE_EVIDENCE_REQUIRED'});checks++;
+}
+console.log('ACQUISITION_INCIDENCE_REVIEW=PASS checks='+checks+' automaticMigration=false legalAuthority=false');
