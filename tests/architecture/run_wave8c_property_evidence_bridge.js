@@ -455,3 +455,45 @@ console.log(`WAVE_8C_PROPERTY_EVIDENCE_BRIDGE=PASS checks=${checks}`);
  ];
  for(const x of negativesV12){const o=c3iv12.evaluateC3IC2SGovernedReconciliation(x);check(o.analyticalReviewReady!==true&&o.analyticalValueIndicationSar===null&&o.decisionReady===false&&o.transactionAuthorized===false,'C3I rejects invalid evidence/replay');}
  console.log('V12_C3I_TWO_APPROACH_PROVENANCE=PASS checks=11 boundRecords=6 synthetic=true externalAuthority=false');
+
+ // V12 — same-scope three-approach source replay (synthetic, no authority).
+ {
+ const leaseV=require('../../src/market/lease-income-evidence');
+ const incomeV=require('../../src/income/professional-income-forecast');
+ const {calculateProfessionalNoi}=require('../../src/engines/valuation/professional-income-noi');
+ const {createProfessionalRateInput}=require('../../src/valuation/professional-method-input-provenance');
+ const {buildDirectCapitalizationInputPacket}=require('../../src/valuation/direct-capitalization-input');
+ const {calculateDirectCapitalizationIndication}=require('../../src/engines/valuation/direct-capitalization');
+ const vScope={caseId:CASE_ID,propertyRef:PROPERTY_REF,valuationDate:scope54.valuationDate};
+ const vLease=leaseV.createLeaseEvidenceRecord({...vScope,leaseId:'V12-LEASE',unitRef:'UNIT-V12',tenantRef:'TENANT-V12',leaseInterestRef:'INTEREST-V12',areaSqm:1000,baseAnnualRentSar:120000,contractedAnnualRentSarAsOfDate:120000,startDate:'2025-01-01',expiryDate:'2029-12-31',escalation:{type:leaseV.ESCALATION_TYPE.NONE},breakOptions:[],renewalOptions:[],incentives:[],recoveries:{type:leaseV.RECOVERY_TYPE.NONE},sourceClass:leaseV.LEASE_EVIDENCE_SOURCE.VERIFIED_EXECUTED_LEASE,sourceRef:'SYNTHETIC-LEASE',sourceDocumentHashSha256:'a'.repeat(64),verification:{status:leaseV.LEASE_VERIFICATION_STATUS.VERIFIED,verifiedByRef:'R',verifiedAt:'2026-09-06T10:00:00Z',evidenceRef:'SYNTHETIC-REVIEW'},capturedAt:'2026-09-06T09:00:00Z'});
+ const vRoll=leaseV.createVerifiedRentRollSnapshot({...vScope,snapshotId:'V12-ROLL',asOfDate:vScope.valuationDate,totalLettableAreaSqm:1000,occupiedAreaSqm:1000,annualContractRentSar:120000,activeLeaseCount:1,sourceRef:'SYNTHETIC-ROLL',sourceDocumentHashSha256:'b'.repeat(64),verification:{status:leaseV.LEASE_VERIFICATION_STATUS.VERIFIED,verifiedByRef:'R',verifiedAt:'2026-09-06T10:00:00Z',evidenceRef:'SYNTHETIC-REVIEW'},capturedAt:'2026-09-06T09:00:00Z'});
+ const vIncomeEvidence=leaseV.reconcileLeaseIncomeEvidence({...vScope,leaseRecords:[vLease],rentRollSnapshot:vRoll,asOfDate:vScope.valuationDate});
+ check(vIncomeEvidence.readyForIncomeAnalysisHandoff===true,JSON.stringify(vIncomeEvidence.blockers));
+ const vProv={caseId:CASE_ID,propertyRef:PROPERTY_REF,periodIndex:1,source:incomeV.INCOME_FORECAST_SOURCE.PROFESSIONAL_JUDGMENT,sourceRef:'SYNTHETIC-INCOME',rationale:'Synthetic test assumption',evidenceRefs:['SYNTHETIC'],asOfDate:'2026-09-06',preparedByRef:'V',preparedAt:'2026-09-07T08:00:00Z',reviewedByRef:'R',reviewedAt:'2026-09-07T08:15:00Z',reviewEvidenceRef:'SYNTHETIC-REVIEW'};
+ const vPeriod=incomeV.createIncomeForecastPeriod({caseId:CASE_ID,propertyRef:PROPERTY_REF,periodId:'V12-PERIOD',periodIndex:1,label:'Synthetic stabilized year',startDate:vScope.valuationDate,endDate:'2027-09-07T00:00:00Z',isStabilized:true,incomeLines:[incomeV.createIncomeForecastLine({...vProv,lineId:'V12-RENT',type:incomeV.INCOME_FORECAST_LINE_TYPE.CONTRACTUAL_RENT,source:incomeV.INCOME_FORECAST_SOURCE.VERIFIED_LEASE_EVIDENCE,amountSar:120000})],vacancyCollectionLoss:incomeV.createVacancyCollectionLossAssumption({...vProv,assumptionId:'V12-VAC',method:incomeV.NOI_CALCULATION_METHOD.AMOUNT_SAR,value:0}),operatingExpenseLines:[incomeV.createOperatingExpenseForecastLine({...vProv,expenseId:'V12-OPEX',category:incomeV.NOI_EXPENSE_CATEGORY.REPAIRS_MAINTENANCE,method:incomeV.NOI_CALCULATION_METHOD.AMOUNT_SAR,value:20000})],periodRationale:'Synthetic explicit inputs',preparedByRef:'V',preparedAt:'2026-09-07T08:30:00Z',reviewedByRef:'R',reviewedAt:'2026-09-07T08:45:00Z',reviewEvidenceRef:'SYNTHETIC-REVIEW'});
+ const vForecastDraft={...vScope,packetId:'V12-FORECAST',forecastPeriods:[vPeriod],noiConvention:incomeV.NOI_CONVENTION.BEFORE_REPLACEMENT_RESERVE,preparedByRef:'V',preparedAt:'2026-09-07T09:00:00Z',packetEvidenceRef:'SYNTHETIC-PACKET'};
+ const vForecast=incomeV.buildProfessionalIncomeForecastInput({...vForecastDraft,incomeEvidencePacket:vIncomeEvidence});
+ const vNoi=calculateProfessionalNoi(vForecast);
+ check(vNoi.stabilizedNoiSar===100000,JSON.stringify({status:vNoi.status,blockers:vNoi.blockers,forecast:vForecast.blockers}));
+ const vRate=createProfessionalRateInput({caseId:CASE_ID,propertyRef:PROPERTY_REF,rateId:'V12-CAP',type:'MARKET_CAP_RATE',value:0.05,source:'VERIFIED_MARKET_ANALYSIS',sourceLabel:null,rationale:'Synthetic assumption only',evidenceRefs:['SYNTHETIC'],asOfDate:'2026-09-01',preparedByRef:'V',preparedAt:'2026-09-05',reviewedByRef:'R',reviewedAt:'2026-09-06',reviewEvidenceRef:'SYNTHETIC-REVIEW',confidence:'HIGH'});
+ const vCapDraft={...vScope,packetId:'V12-CAP-PACKET',marketCapRateInput:vRate,maximumRateAgeDays:30,preparedByRef:'V',preparedAt:'2026-09-07T10:00:00Z',evidenceRef:'SYNTHETIC'};
+ const vCapPacket=buildDirectCapitalizationInputPacket({...vCapDraft,professionalNoiResult:vNoi});
+ const vCapResult=calculateDirectCapitalizationIndication(vCapPacket);
+ check(vCapResult.valueIndicationSar===2000000,JSON.stringify({status:vCapResult.status,blockers:vCapPacket.blockers}));
+ const vIncomeSource={methodInputDraft:vCapDraft,incomeSource:{leaseRecords:[vLease],rentRollSnapshot:vRoll,forecastDraft:vForecastDraft}};
+ const vThree={...boundV12,methodIndications:[...boundV12.methodIndications,{id:'I',sourceResult:vCapResult,verifiedBy:'R',verificationReference:'SYNTHETIC-INCOME-REVIEW',verifiedAt:'2026-09-07T11:00:00Z'}],methodInputPacketsByIndicationId:{...boundV12.methodInputPacketsByIndicationId,I:vCapPacket},sourceRebuildsByIndicationId:{...boundV12.sourceRebuildsByIndicationId,I:vIncomeSource},governedReconciliationPolicies:{'P-V12':{...boundV12.governedReconciliationPolicies['P-V12'],allowedModelVersions:[...boundV12.governedReconciliationPolicies['P-V12'].allowedModelVersions,'DIRECT_CAPITALIZATION_1.0'],requiredApproachFamilies:['COST','MARKET','INCOME'],minimumMethodIndications:3,minimumDistinctApproachFamilies:3}},reconciliationInstruction:{...boundV12.reconciliationInstruction,weightsByIndicationId:{C:0.4,W:0.3,I:0.3}}};
+ const vThreeResult=c3iv12.evaluateC3IC2SGovernedReconciliation(vThree);
+
+ check(vThreeResult.analyticalReviewReady===true&&vThreeResult.hypotheticalWeightedValueSar===2320000,JSON.stringify(vThreeResult.blockers));
+ check(vThreeResult.methodCoverage.eligibleMethodCount===3&&vThreeResult.methodCoverage.requiredFamilyCoverageRatio===1,'all three families covered');
+ check(vThreeResult.status==='HOLD_EVIDENCE'&&vThreeResult.decisionReady===false&&vThreeResult.analyticalValueIndicationSar===null&&vThreeResult.transactionAuthorized===false&&vThreeResult.sourceAuthenticityIndependentlyVerified===false,'independent authority not granted');
+ const vBad=[
+ {...vThree,methodIndications:vThree.methodIndications.filter(m=>m.id!=='I')},
+ {...vThree,sourceRebuildsByIndicationId:{C:vThree.sourceRebuildsByIndicationId.C,W:wd55}},
+ {...vThree,sourceRebuildsByIndicationId:{...vThree.sourceRebuildsByIndicationId,I:{...vIncomeSource,incomeSource:{...vIncomeSource.incomeSource,leaseRecords:[]}}}},
+ {...vThree,methodIndications:vThree.methodIndications.map(m=>m.id==='I'?{...m,sourceResult:{...m.sourceResult,valueIndicationSar:1}}:m)},
+ {...vThree,reconciliationInstruction:{...vThree.reconciliationInstruction,weightsByIndicationId:{C:0.4,W:0.3,I:0.4}}}
+ ];
+ for(const x of vBad){const o=c3iv12.evaluateC3IC2SGovernedReconciliation(x);check(o.analyticalReviewReady!==true&&o.analyticalValueIndicationSar===null&&o.decisionReady===false&&o.transactionAuthorized===false,'invalid three-method inputs held');}
+ console.log('V12_C3I_THREE_APPROACH_REPLAY=PASS checks=11 families=3 hypotheticalSar=2320000 synthetic=true externalAuthority=false');
+ }
