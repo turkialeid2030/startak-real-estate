@@ -431,3 +431,27 @@ console.log(`WAVE_8C_PROPERTY_EVIDENCE_BRIDGE=PASS checks=${checks}`);
  const missingV12=c3v12.evaluateValuationReconciliation({...combinedV12,sourceRebuildsByIndicationId:{C:replay54.sourceRebuildsByIndicationId.C}});
  check(missingV12.analyticalReviewReady===false&&missingV12.blockers.includes('C3_SOURCE_INPUT_REPLAY_REQUIRED'),'missing source replay held');
  console.log('V12_C3_TWO_APPROACH_DATE_EQUIVALENCE=PASS cases=11 synthetic=true externalAuthority=false');
+
+ // V12: positive structural C3I binding across all six source records.
+ const c3iv12=require('../../src/valuation-reconciliation/c3i-c2s-governed-reconciliation');
+ const provenanceV12=require('../../src/source-intelligence/source-provenance-governance');
+ const pairsV12=[...geoV12.evidenceRecords.map(e=>['GEOSPATIAL',e]),...combinedV12.marketEvidence.evidenceRecords.map(e=>['MARKET',e])];
+ const recordsV12=pairsV12.map(([domain,e],i)=>({caseId:CASE_ID,scopeRef:PROPERTY_REF,id:'SOURCE-V12-'+i,sourceProvider:e.sourceId,underlyingAuthority:e.sourceId==='REGA_REAL_ESTATE_INDICATORS'?'MINISTRY_OF_JUSTICE_REAL_ESTATE_TRANSACTIONS':e.sourceId,sourceTier:'A_OFFICIAL_AUTHORITATIVE',licensingStatus:'NOT_APPLICABLE_OFFICIAL',sourceUrl:e.sourceUrl,originalSourceReference:e.sourceReference,methodologyVersion:'SYNTHETIC-V12',retrievedAt:e.observedAt,effectiveAt:e.effectiveAt||e.observedAt,validUntil:e.validUntil,evidenceHashSha256:provenanceV12.hashValue(e),evidencePayload:e,provenanceVerified:true,provenanceVerifiedBy:'R',provenanceVerificationReference:'SYNTHETIC-REVIEW-'+i,provenanceVerifiedAt:'2026-09-07T08:00:00Z',corroboratedBy:[]}));
+ const boundV12={...combinedV12,sourceProvenance:{records:recordsV12,trustedProvenanceVerifierIds:['R']},sourceProvenanceBindings:pairsV12.map(([domain,e],i)=>({evidenceDomain:domain,evidenceRecordId:e.id,sourceRecordId:'SOURCE-V12-'+i})),wholePropertyMarketInputsByIndicationId:{W:wholeDraft55}};
+ const c3iResultV12=c3iv12.evaluateC3IC2SGovernedReconciliation(boundV12);
+
+ check(c3iResultV12.structuralSourceProvenanceReady===true&&c3iResultV12.sourceProvenanceBindingEvaluation.status==='READY'&&c3iResultV12.sourceProvenanceBindingEvaluation.boundEvidenceCount===6,'six exact source bindings');
+ check(c3iResultV12.wholePropertyMarketMethodEvaluation.status==='READY'&&c3iResultV12.wholePropertyMarketMethodEvaluation.verifiedMethodCount===1,'market result independently recomputed from supplied fixture');
+ check(c3iResultV12.analyticalReviewReady===true&&c3iResultV12.hypotheticalWeightedValueSar===2400000,'integrated arithmetic 2.4m');
+ check(c3iResultV12.status==='HOLD_EVIDENCE'&&c3iResultV12.sourceProvenanceReady===false&&c3iResultV12.decisionReady===false&&c3iResultV12.analyticalValueIndicationSar===null&&c3iResultV12.transactionAuthorized===false&&c3iResultV12.sourceAuthenticityIndependentlyVerified===false,'no independent or decision authority');
+ const negativesV12=[
+ {...boundV12,sourceProvenanceBindings:boundV12.sourceProvenanceBindings.slice(1)},
+ {...boundV12,sourceProvenanceBindings:[...boundV12.sourceProvenanceBindings,boundV12.sourceProvenanceBindings[0]]},
+ {...boundV12,sourceProvenance:{...boundV12.sourceProvenance,records:recordsV12.map((e,i)=>i===0?{...e,scopeRef:'OTHER'}:e)}},
+ {...boundV12,sourceProvenance:{...boundV12.sourceProvenance,records:recordsV12.map((e,i)=>i===0?{...e,evidenceHashSha256:'0'.repeat(64)}:e)}},
+ {...boundV12,wholePropertyMarketInputsByIndicationId:{}},
+ {...boundV12,methodIndications:boundV12.methodIndications.map(m=>m.id==='W'?{...m,sourceResult:{...m.sourceResult,valueIndicationSar:1}}:m)},
+ {...boundV12,sourceRebuildsByIndicationId:{W:wd55}}
+ ];
+ for(const x of negativesV12){const o=c3iv12.evaluateC3IC2SGovernedReconciliation(x);check(o.analyticalReviewReady!==true&&o.analyticalValueIndicationSar===null&&o.decisionReady===false&&o.transactionAuthorized===false,'C3I rejects invalid evidence/replay');}
+ console.log('V12_C3I_TWO_APPROACH_PROVENANCE=PASS checks=11 boundRecords=6 synthetic=true externalAuthority=false');
