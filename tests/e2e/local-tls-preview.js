@@ -8,12 +8,13 @@ async function localTlsPreview(base,{contentSecurityPolicy}={}){
   const key=dir+'/key.pem',cert=dir+'/cert.pem';
   require('node:child_process').execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN=localhost','-addext','subjectAltName=IP:127.0.0.1,DNS:localhost'],{stdio:'ignore'});
   // A loopback TLS bridge must not forward hop-by-hop connection metadata
-  // across independent HTTP/TLS connections. Disable socket reuse to make
-  // isolated browser contexts deterministic without bypassing asset failures.
+  // across independent HTTP/TLS connections. The upstream is short-lived;
+  // let Node manage downstream HTTPS persistence so parallel asset requests
+  // do not repeatedly reconnect while the browser is loading the document.
   const endToEndHeaders=source=>{const blocked=new Set(['connection','keep-alive','proxy-connection','proxy-authenticate','proxy-authorization','te','trailer','transfer-encoding','upgrade',...String(source.connection||'').toLowerCase().split(',').map(x=>x.trim()).filter(Boolean)]);return Object.fromEntries(Object.entries(source).filter(([name])=>!blocked.has(name.toLowerCase())));};
   server=require('node:https').createServer({key:await fs.readFile(key),cert:await fs.readFile(cert)},(req,res)=>{
    const request=require('node:http').request({hostname:upstream.hostname,port:upstream.port||80,path:req.url,method:req.method,agent:false,headers:{...endToEndHeaders(req.headers),host:upstream.host,connection:'close'}},response=>{
-    const headers={...endToEndHeaders(response.headers),connection:'close'};
+    const headers=endToEndHeaders(response.headers);
     if(contentSecurityPolicy&&!headers['content-security-policy'])headers['content-security-policy']=contentSecurityPolicy;
     res.writeHead(response.statusCode,headers);response.on('error',()=>res.destroy());response.pipe(res);
    });
