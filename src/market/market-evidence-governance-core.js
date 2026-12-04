@@ -327,6 +327,7 @@ function evaluateMarketEvidenceBundle({
   const policy = validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, governedMinimumCountPolicies);
 
   const decisionBlockers = [...policy.blockers];
+  if (requiredEvidenceTypes.length === 0) decisionBlockers.push('C2_REQUIRED_EVIDENCE_TYPES_EMPTY');
   const warnings = [];
   if (!contextId) decisionBlockers.push('C2_MARKET_CONTEXT_ID_REQUIRED');
   if (!geography) decisionBlockers.push('C2_GEOGRAPHY_KEY_REQUIRED');

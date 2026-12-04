@@ -210,6 +210,7 @@ function evaluateGeospatialEvidenceBundle({
     governedFreshnessPolicyIds: governedFreshnessPolicies,
   }));
   const decisionBlockers = [];
+  if (requiredEvidenceTypes.length === 0) decisionBlockers.push('C1_REQUIRED_EVIDENCE_TYPES_EMPTY');
   const warnings = [];
 
   if (!expectedSubjectId) decisionBlockers.push('C1_SUBJECT_ID_REQUIRED');
