@@ -233,6 +233,26 @@ async function acquirePublicArtifact({
   }
 }
 
+function validateArtifactLimit(maxBytes) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > DEFAULT_MAX_BYTES) {
+    throw new AcquisitionRuntimeError('C53_ACQUISITION_BOUNDS_INVALID');
+  }
+}
+function validateArtifactContentType(value, fallback) {
+  if (value != null && typeof value !== 'string') throw new AcquisitionRuntimeError('C53_CONTENT_TYPE_NOT_ALLOWED');
+  const type = normalizeContentType(value) || fallback;
+  if (!ALLOWED_CONTENT_TYPES.includes(type)) throw new AcquisitionRuntimeError('C53_CONTENT_TYPE_NOT_ALLOWED');
+  return type;
+}
+function boundedArtifactBytes(value, maxBytes) {
+  if (value == null) throw new AcquisitionRuntimeError('C53_EMPTY_ARTIFACT');
+  if (typeof value !== 'string' && !(value instanceof Uint8Array)) throw new AcquisitionRuntimeError('C53_ARTIFACT_BYTES_INVALID');
+  const length = typeof value === 'string' ? Buffer.byteLength(value, 'utf8') : value.byteLength;
+  if (!length) throw new AcquisitionRuntimeError('C53_EMPTY_ARTIFACT');
+  if (length > maxBytes) throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE', 'Artifact exceeds configured size.', { actual: length, maxBytes });
+  return Buffer.from(value);
+}
+
 async function acquireWithBrowserAdapter({
   sourceProvider,
   sourceUrl,
@@ -240,9 +260,12 @@ async function acquireWithBrowserAdapter({
   browserAdapter,
   userAuthorizedSession = false,
   maxBytes = DEFAULT_MAX_BYTES,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
   now = () => new Date().toISOString(),
 } = {}) {
   if (typeof browserAdapter !== 'function') throw new AcquisitionRuntimeError('C53_BROWSER_ADAPTER_REQUIRED');
+  validateArtifactLimit(maxBytes);
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 120000) throw new AcquisitionRuntimeError('C53_ACQUISITION_BOUNDS_INVALID');
   const method = accessMode === ACCESS_MODE.USER_AUTHENTICATED
     ? ACQUISITION_METHOD.USER_AUTHORIZED_BROWSER_SESSION
     : ACQUISITION_METHOD.PUBLIC_BROWSER_RENDER;
@@ -253,15 +276,20 @@ async function acquireWithBrowserAdapter({
   const safety = validateAcquisitionExecutionSafety({ accessMode, userAuthorizedSession });
   if (!safety.safe) throw new AcquisitionRuntimeError('C53_BROWSER_EXECUTION_UNSAFE', 'Browser acquisition safety contract failed.', { blockers: safety.blockers });
 
-  const result = await browserAdapter(Object.freeze({
-    sourceUrl,
-    sourceProvider,
-    userAuthorizedSession,
-    captchaBypassAllowed: false,
-    credentialBypassAllowed: false,
-    accessControlEvasionAllowed: false,
-    rateLimitEvasionAllowed: false,
-  }));
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const timer = setTimeout(() => controller.abort(new AcquisitionRuntimeError('C53_FETCH_TIMEOUT', 'Browser acquisition deadline exceeded.', { timeoutMs })), timeoutMs);
+  let result;
+  try {
+    result = await boundedAwait(() => browserAdapter(Object.freeze({
+      sourceUrl, sourceProvider, userAuthorizedSession, signal, timeoutMs, maxBytes,
+      captchaBypassAllowed: false, credentialBypassAllowed: false,
+      accessControlEvasionAllowed: false, rateLimitEvasionAllowed: false,
+    })), signal);
+    signal.throwIfAborted();
+  } finally {
+    clearTimeout(timer);
+  }
   if (!result || typeof result !== 'object') throw new AcquisitionRuntimeError('C53_BROWSER_RESULT_REQUIRED');
   const provider = getCanonicalSourceProvider(sourceProvider);
   const finalUrl = result.finalUrl || sourceUrl;
@@ -275,15 +303,15 @@ async function acquireWithBrowserAdapter({
     rateLimitEvasionUsed: result.rateLimitEvasionUsed === true,
   });
   if (!postSafety.safe) throw new AcquisitionRuntimeError('C53_BROWSER_RESULT_UNSAFE', 'Browser adapter reported a forbidden bypass/evasion.', { blockers: postSafety.blockers });
-  const bytes = Buffer.isBuffer(result.bytes) ? result.bytes : Buffer.from(String(result.html ?? result.text ?? ''), 'utf8');
-  if (bytes.length > maxBytes) throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE', 'Browser artifact exceeds configured size.', { actual: bytes.length, maxBytes });
+  const contentType = validateArtifactContentType(result.contentType, 'text/html');
+  const bytes = boundedArtifactBytes(result.bytes ?? result.html ?? result.text, maxBytes);
   return buildEvidence({
     plan,
     method,
     sourceUrl,
     finalUrl,
     bytes,
-    contentType: normalizeContentType(result.contentType) || 'text/html',
+    contentType,
     retrievedAt: now(),
     metadata: {
       browserRendered: true,
@@ -303,22 +331,22 @@ function acquireManualArtifact({
   now = () => new Date().toISOString(),
   maxBytes = DEFAULT_MAX_BYTES,
 } = {}) {
+  validateArtifactLimit(maxBytes);
   if (![ACQUISITION_METHOD.MANUAL_UPLOAD, ACQUISITION_METHOD.MANUAL_ASSISTED_CAPTURE, ACQUISITION_METHOD.USER_AUTHORIZED_EXPORT].includes(method)) {
     throw new AcquisitionRuntimeError('C53_MANUAL_METHOD_NOT_ALLOWED');
   }
   const accessMode = method === ACQUISITION_METHOD.USER_AUTHORIZED_EXPORT ? ACCESS_MODE.USER_AUTHENTICATED : ACCESS_MODE.DOCUMENT_OR_FILE;
   const plan = createPrivateAlphaAcquisitionPlan({ sourceProvider, sourceUrl, accessMode });
   if (!plan.ready || !plan.methods.includes(method)) throw new AcquisitionRuntimeError('C53_ACQUISITION_PLAN_NOT_READY', 'Manual acquisition plan rejected source/method.', { blockers: plan.blockers });
-  const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || '');
-  if (!buffer.length) throw new AcquisitionRuntimeError('C53_EMPTY_ARTIFACT');
-  if (buffer.length > maxBytes) throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE', 'Manual artifact exceeds configured size.', { actual: buffer.length, maxBytes });
+  const normalizedContentType = validateArtifactContentType(contentType, 'application/octet-stream');
+  const buffer = boundedArtifactBytes(bytes, maxBytes);
   return buildEvidence({
     plan,
     method,
     sourceUrl,
     finalUrl: sourceUrl,
     bytes: buffer,
-    contentType: normalizeContentType(contentType) || 'application/octet-stream',
+    contentType: normalizedContentType,
     retrievedAt: now(),
     metadata: { manualOrUserExport: true, apiUsed: false },
   });
