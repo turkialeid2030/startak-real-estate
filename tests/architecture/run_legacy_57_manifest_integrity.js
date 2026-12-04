@@ -13,7 +13,7 @@ const good=verifyLegacyManifest(source,{fileExists:exists});
 assert.equal(good.sourcePaths,57);
 assert.equal(good.uniqueSourcePaths,57);
 assert.equal(good.modernAnchorsPresent,46);
-assert.equal(good.restoredSourcePaths,22);
+assert.equal(good.restoredSourcePaths,23);
 assert.equal(good.oldStagingNotProduction,10);
 assert.equal(good.oldCryptoRequiresRetirement,1);
 assert.equal(good.equivalentFeaturesVerified,0);
@@ -43,4 +43,6 @@ const changedAnchor=auctionRow.replace(',"src/acquisition/governed-auction-acqui
 assert.notEqual(auctionRow,changedAnchor);
 rejects(source.replace(auctionRow,changedAnchor),'RESTORED_PATH_MISMATCH');
 assert.throws(()=>verifyLegacyManifest(source,{fileExists:p=>p!=='src/acquisition/governed-auction-acquisition.js'&&exists(p)}),/LEGACY_57_RESTORED_PATH_MISMATCH/);
-console.log('LEGACY_57_MANIFEST_INTEGRITY=PASS rows=57 modern_anchors=46 restored_unqualified=22 old_staging=10 safe_retire=1 parity_unverified=true synthetic_negatives=12');
+assert.throws(()=>verifyLegacyManifest(source,{fileExists:p=>p!=='src/regulation/governed-rental-regulation.js'&&exists(p)}),/LEGACY_57_RESTORED_PATH_MISMATCH/);
+rejects(source.replace('cd3efdad20d6893ff2362776eaf6054d37ce80ec','a'.repeat(40)),'RESTORED_SOURCE_BLOB_MISMATCH');
+console.log('LEGACY_57_MANIFEST_INTEGRITY=PASS rows=57 modern_anchors=46 restored_unqualified=23 old_staging=10 safe_retire=1 parity_unverified=true synthetic_negatives=14');
