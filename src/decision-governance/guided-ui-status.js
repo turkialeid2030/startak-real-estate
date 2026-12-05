@@ -7,7 +7,8 @@ function hasEvidence(valuationCase) {
   return Boolean(evidence && typeof evidence === 'object' && !Array.isArray(evidence) && Object.keys(evidence).length > 0);
 }
 
-function buildGuidedUiStatus({ runtime = null, valuationCase = null, financialResultPresent = true } = {}) {
+function buildGuidedUiStatus({ runtime = null, valuationCase = null, financialResultPresent = false } = {}) {
+  const hasFinancialResult = financialResultPresent === true;
   const stage = runtime && runtime.stage && typeof runtime.stage === 'object' ? runtime.stage : null;
   const evidenceComplete = Boolean(
     stage
@@ -17,19 +18,18 @@ function buildGuidedUiStatus({ runtime = null, valuationCase = null, financialRe
   );
 
   const flow = evaluateGuidedDecisionFlow({
-    // This helper is used only inside ValuationIntelligencePanel, which App.jsx
-    // renders after a financial result exists. These first six milestones mean
-    // "financial input boundary was successfully reached", not independent DD.
-    asset: { financialInputBoundaryReached: true },
-    price: { financialInputBoundaryReached: true },
-    income: { financialInputBoundaryReached: true },
-    expenses: { financialInputBoundaryReached: true },
-    assumptions: { financialInputBoundaryReached: true },
-    financing: { financialInputBoundaryReached: true },
+    // A caller must explicitly establish the financial input boundary.
+    // These milestones do not represent independent due diligence.
+    asset: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
+    price: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
+    income: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
+    expenses: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
+    assumptions: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
+    financing: hasFinancialResult ? { financialInputBoundaryReached: true } : null,
     valuation: stage && stage.readyForDecisionControl === true ? { status: stage.status } : null,
     evidence: evidenceComplete ? { evidenceCount: Object.keys(valuationCase.evidence).length } : null,
     risksReviewed: false,
-    financialResult: financialResultPresent ? { present: true } : null,
+    financialResult: hasFinancialResult ? { present: true } : null,
     dueDiligence: null,
     overallDecision: null,
   });
@@ -39,7 +39,7 @@ function buildGuidedUiStatus({ runtime = null, valuationCase = null, financialRe
     valuationStageStatus: stage ? stage.status || null : null,
     valuationReadyForDecisionControl: Boolean(stage && stage.readyForDecisionControl === true),
     evidenceComplete,
-    financialResultPresent: Boolean(financialResultPresent),
+    financialResultPresent: hasFinancialResult,
     semantics: 'Guided status is sequencing metadata only. It never grants investment approval or transaction authority.',
   });
 }

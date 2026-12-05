@@ -77,7 +77,7 @@ export default function LocalDocumentTablePanel({ record, sourceBuffer, sourcePr
     const text=await file.text();if(id!==revision.current)return;
     const next=restoreDocumentTable(record,text);setPage(String(next.page));setDirection(next.grid.direction);setResult(next);setImage(null);
   }catch(e){if(id===revision.current){invalidate();setError(e.code||'TABLE_RESTORE_INVALID');}}finally{if(fileRef.current)fileRef.current.value='';}}
-  return <section data-testid="document-tables" className="mt-4 space-y-3 rounded-xl border border-sky-700/60 p-3 text-xs text-slate-200">
+  return <section data-testid="document-tables" className="mt-4 min-w-0 max-w-full space-y-3 rounded-xl border border-sky-700/60 p-3 text-xs text-slate-200">
     <h3 className="text-sm font-semibold">{ar?'قراءة جدول من مواضع النص':'Read a table from text positions'}</h3>
     <p className="leading-6">{ar?'اقترح شبكة أو حدّد حدود الصفوف والأعمدة كنسب من الصفحة. قارنها بالأصل؛ لا تُستنتج العناوين والخلايا المدمجة أو معنى الأرقام. تبقى الخلية الفارغة فارغة، ويُمنع استخدام الجدول الملتبس في تأهيل الدليل.':'Propose a grid or set row and column boundaries as page percentages. Compare with the original. Headers, merged cells and numeric meaning are not inferred. Empty cells stay empty; an ambiguous grid cannot supply an evidence candidate.'}</p>
     <div className="grid gap-3 sm:grid-cols-2">
@@ -95,9 +95,9 @@ export default function LocalDocumentTablePanel({ record, sourceBuffer, sourcePr
       <input ref={fileRef} data-testid="table-restore-file" type="file" hidden aria-hidden="true" tabIndex={-1} accept=".json" onChange={e=>restore(e.target.files?.[0])}/>
     </div>
     {error&&<p role="alert" data-testid="table-error" data-code={error} className="text-rose-200">{messages[error]?.[ar?0:1]||(ar?'تعذرت معالجة الجدول أو معاينة الصفحة. راجع الأصل والحدود.':'Table processing or source preview failed. Review the source and boundaries.')}</p>}
-    {image&&source&&<figure data-testid="table-source-preview" className="mx-auto max-w-3xl overflow-hidden rounded bg-white text-slate-950">
+    {image&&source&&<figure data-testid="table-source-preview" className="mx-auto w-full min-w-0 max-w-3xl overflow-hidden rounded bg-white text-slate-950" style={{maxWidth:"min(100%, 48rem)",minWidth:0}}>
       <figcaption className="p-2">{ar?'الأصل مع حدود الشبكة الزرقاء — المواضع تقريبية وغير متحققة':'Original with blue grid boundaries — positions are approximate and unverified'}</figcaption>
-      <svg role="img" aria-label={ar?'الصفحة مع حدود الجدول':'Source page with table boundaries'} viewBox={`0 0 ${source.width} ${source.height}`} className="block w-full">
+      <svg role="img" aria-label={ar?'الصفحة مع حدود الجدول':'Source page with table boundaries'} viewBox={`0 0 ${source.width} ${source.height}`} width={source.width} height={source.height} className="block h-auto w-full min-w-0 max-w-full" style={{width:"100%",height:"auto",maxWidth:"100%",minWidth:0}}>
         <image href={image} width={source.width} height={source.height}/>
         {table&&<g fill="none" stroke="#0284c7" strokeWidth={source.width/350} opacity="0.85">
           {table.grid.rowEdges.map(y=><line key={'y'+y} x1={table.grid.columnEdges[0]} x2={table.grid.columnEdges.at(-1)} y1={y} y2={y}/>)}

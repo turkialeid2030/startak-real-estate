@@ -36,8 +36,25 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Fail early on known closure regressions
+        run: node tools/closure-preflight.js
+
       - name: Read-only workflow duplication census
         run: node tools/v7-ci-acceleration.js --workflow-census
 
-      - name: Run canonical release verification
-        run: npm run release:verify
+      - name: Run canonical release verification and bind diagnostic evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          npm run release:verify | tee "$log"
+          node tools/closure-release-evidence.js produce "$log" "$RUNNER_TEMP/closure-evidence/release.json"
+          node tools/closure-release-evidence.js compare "$log" "$RUNNER_TEMP/closure-evidence/release.json"
+
+      - name: Publish bounded diagnostic release evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: closure-release-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/closure-evidence/release.json
+          if-no-files-found: error

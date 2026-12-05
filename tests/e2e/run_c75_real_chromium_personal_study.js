@@ -14,6 +14,20 @@ async function download(page,selector){
  return {file,content};
 }
 
+async function configure(page,asset){
+ const panel=page.getByTestId('valuation-v1-panel');
+ await panel.getByTestId('valuation-v1-configure').click();
+ await panel.getByLabel('معرّف المشروع',{exact:true}).fill('PERSONAL-C75-'+asset);
+ await panel.getByRole('combobox',{name:'فئة الأصل',exact:true}).selectOption(asset);
+ await panel.getByRole('combobox',{name:'مرحلة دورة الحياة',exact:true}).selectOption('STABILIZED');
+ await panel.getByRole('combobox',{name:'الاستراتيجية الاستثمارية',exact:true}).selectOption('CORE_INCOME');
+ await panel.getByRole('combobox',{name:'نموذج الدخل',exact:true}).selectOption('LEASE_INCOME');
+ await panel.getByRole('combobox',{name:'معالجة المصروفات التشغيلية',exact:true}).selectOption('MARKET_ESTIMATE');
+ await panel.getByRole('combobox',{name:'أساس القيمة',exact:true}).selectOption('MARKET_VALUE');
+ await panel.getByLabel('العملة',{exact:true}).fill('SAR');
+ await panel.getByLabel('تاريخ التقييم',{exact:true}).fill('2026-10-09');
+ await panel.getByTestId('valuation-v1-apply').click();
+}
 (async()=>{
  const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
  const context=await browser.newContext({viewport:{width:1366,height:960},locale:'ar-SA',acceptDownloads:true});
@@ -65,6 +79,15 @@ async function download(page,selector){
   ok(second.purpose==='PERSONAL_INVESTMENT_RESEARCH',
    'repeat personal export works without enterprise approval');
   ok(second.preliminaryValue===null,'no fabricated value on repeated personal draft');
+  // Recover the historical configured-office journey using current labels.
+  await configure(page,'OFFICE');
+  await expect(panel).toBeVisible();
+  const configured=JSON.parse((await download(page,'c75-export-personal-json')).content);
+  ok(configured.assetClass==='OFFICE'&&configured.projectId==='PERSONAL-C75-OFFICE','configured office identity flows into downloaded report');
+  ok(configured.externalGoLiveGateRequiredForPersonalExport===false,'personal export remains independent of enterprise approval');
+  ok(configured.professionalAppraisalClaim===false&&configured.transactionAuthorityClaim===false,'no professional or transaction authority');
+  ok(/^[a-f0-9]{64}$/.test(configured.reportHashSha256),'report contains diagnostic SHA-256');
+  ok(configured.reportStatus==='INPUTS_REQUIRED'&&configured.preliminaryValue===null,'configuration alone never invents a valuation');
   ok(errors.length===0,'no React page exceptions occurred');
   console.log('C75_REAL_CHROMIUM_PERSONAL_EXPORT=PASS checks='+checks);
   console.log('C75_INITIAL_AND_REPEAT_JSON_PLUS_ARABIC_HTML_DOWNLOADED=TRUE');
