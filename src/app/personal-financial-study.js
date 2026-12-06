@@ -1,5 +1,6 @@
 'use strict';
 const { sha256Hex } = require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 const { calculateUiInvestmentState } = require('../assumptions/ui-integration-controller');
 const { buildPersonalResearchReport, verifyPersonalResearchReport } = require('./personal-investment-research-report');
 const { buildUserEnteredZakatLayer } = require('../zakat/user-entered-zakat');
@@ -182,13 +183,44 @@ function buildPersonalFinancialStudy({ mode, inputs, assumptionModelVersion, zak
     },
     valuationEditorDraft: snapshot(valuationEditorDraft),
   };
-  return freeze({ ...core, reportHashSha256: digest(core) });
+  // Hash the exact serializable export, rather than a different in-memory
+  // representation with undefined or nonfinite fields silently omitted.
+  const normalized=snapshot(core);
+  return freeze({ ...normalized, reportHashSha256: digest(normalized) });
 }
 function verifyPersonalFinancialStudy(report) {
+  try{assertPlainJson(report,{maxDepth:48,maxNodes:1000000});}catch{return false;}
   if (!report || report.version !== VERSION || report.purpose !== 'PERSONAL_INVESTMENT_RESEARCH'
       || report.professionalAppraisalClaim !== false || report.transactionAuthorityClaim !== false
       || report.financial?.usesPreviousValidResults !== false
       || !verifyPersonalResearchReport(report.valuationReport)) return false;
+  const f=report.financial, v=report.valuationReport;
+  if(!f||!['building','land'].includes(f.mode)||report.currency!=='SAR'||f.currency!=='SAR'||
+     !f.inputs||typeof f.inputs!=='object'||Array.isArray(f.inputs)||
+     !Array.isArray(f.annualCashflows)||!f.personalResearchIntegrity||
+     !/^[a-f0-9]{64}$/.test(report.reportHashSha256||'')||
+     !/^[a-f0-9]{64}$/.test(report.inputFingerprintSha256||''))return false;
+  // The report deliberately duplicates fields for the legacy renderer.
+  // Every duplicate must equal the verified nested valuation record, apart
+  // from the enclosing report's version and financial currency.
+  for(const key of Object.keys(v)){
+    if(['version','currency','reportHashSha256'].includes(key))continue;
+    if(!Object.hasOwn(report,key)||digest(report[key])!==digest(v[key]))return false;
+  }
+  if((v.preliminaryValue!==null||v.methods.some(m=>m.diagnosticValue!==null))&&
+     (f.mode!=='building'||v.currency!=='SAR'||f.results===null))return false;
+  const integrity=f.personalResearchIntegrity;
+  for(const key of ['independentlyVerifiedMarketAccuracy','realDataSourceVerified',
+    'financialDecisionAuthorized','professionalValuationCertified','commercialProductionAuthorized']){
+    if(integrity[key]!==false)return false;
+  }
+  if(integrity.externalReviewRequiredBeforeIrreversibleDecision!==true)return false;
+  if(f.results===null&&(f.governance!==null||f.payback!==null||f.annualCashflows.length||
+    f.experiments!==null||f.timingBasis!==null))return false;
+  if(f.results?.financialModelStatus==='VALID'){
+    const replay=evaluatePersonalResearchReadiness({mode:f.mode,inputs:f.inputs,results:f.results,validationError:f.error});
+    if(digest(replay)!==digest(integrity))return false;
+  }
   const { reportHashSha256, ...core } = report;
   return digest(core) === reportHashSha256;
 }

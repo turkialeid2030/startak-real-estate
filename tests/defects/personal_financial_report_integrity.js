@@ -42,3 +42,29 @@ mutation.financial.personalResearchIntegrity.reasonCodes.push('MANUAL_OVERRIDE')
 assert.equal(verifyPersonalFinancialStudy(mutation),false);
 checks++;
 console.log('PERSONAL_REPORT_ARITHMETIC_SAFETY=PASS checks='+checks);
+
+
+// An attacker can recompute an unkeyed digest. Verify the duplicate fields
+// rendered by the combined financial report, not just the inner C75 hash.
+const {digest}=require('../../src/app/personal-financial-study');
+const rehash=patch=>{const r={...JSON.parse(JSON.stringify(report)),...patch};delete r.reportHashSha256;return {...r,reportHashSha256:digest(r)};};
+for(const patch of [
+ {preliminaryValue:987654321},{methods:[{method:'MARKET_COMPARABLE',state:'AVAILABLE',diagnosticValue:987654321}]},
+ {reportLabelAr:'تقييم عقاري معتمد'},{reportLabelEn:'Certified appraisal'},
+ {warnings:['VERIFIED']},{reportStatus:'PRELIMINARY_VALUE_CALCULATED'},{caseId:'OTHER-CASE'},
+ {currency:'USD'},{financial:{...report.financial,currency:'USD'}},
+ {financial:{...report.financial,personalResearchIntegrity:{...report.financial.personalResearchIntegrity,financialDecisionAuthorized:true}}},
+ {financial:{...report.financial,personalResearchIntegrity:{...report.financial.personalResearchIntegrity,reasonCodes:['MANUAL_OVERRIDE']}}},
+ {financial:{...report.financial,results:{...report.financial.results,NOI:report.financial.results.NOI+100000}}},
+ {financial:{...report.financial,results:null}}
+]){
+ const forged=rehash(patch);
+ assert.equal(verifyPersonalFinancialStudy(forged),false);
+ assert.throws(()=>htmlFinancialStudy(forged),/PERSONAL_FINANCIAL_DIGEST_INVALID/);
+}
+let reads=0;
+const getter=Object.defineProperty({...report},'financial',{enumerable:true,get(){reads++;return report.financial;}});
+assert.equal(verifyPersonalFinancialStudy(getter),false);
+assert.equal(reads,0);
+assert.equal(verifyPersonalFinancialStudy(JSON.parse(JSON.stringify(report))),true);
+console.log('PERSONAL_FINANCIAL_REPORT_MIRROR_AND_AUTHORITY=PASS negative=14 positive=1');
