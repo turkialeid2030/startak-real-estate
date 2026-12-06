@@ -1,4 +1,5 @@
 'use strict';
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 // Unapplied editor data is never an input to a valuation/financial engine.
 const VERSION = 'VALUATION_EDITOR_DRAFT_V1';
 const STATUS = 'UNAPPLIED_NOT_VERIFIED';
@@ -21,6 +22,7 @@ function safeJson(value, depth = 0) {
   }
 }
 function validateValuationEditorDraft(draft) {
+  try{assertPlainJson(draft,{maxDepth:16,maxNodes:100000});}catch{fail();}
   if (!draft || typeof draft !== 'object' || Array.isArray(draft)
       || draft.version !== VERSION || draft.status !== STATUS
       || Object.keys(draft).some(key => !['version', 'status', ...GROUPS].includes(key))) fail();
