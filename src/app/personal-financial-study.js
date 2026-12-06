@@ -186,6 +186,13 @@ function buildPersonalFinancialStudy({ mode, inputs, assumptionModelVersion, zak
   // Hash the exact serializable export, rather than a different in-memory
   // representation with undefined or nonfinite fields silently omitted.
   const normalized=snapshot(core);
+  // Keep the canonical current-result reference shared by both report paths.
+  // JSON roundtrips preserve equality (not identity); the verifier separately
+  // checks the mirrored value. Do not clone the two aliases independently.
+  if(normalized.financial.mode==='building'&&normalized.financial.results&&
+     Object.hasOwn(normalized.financial.results,'purchaseAlternative')){
+    normalized.financial.purchaseAlternative=normalized.financial.results.purchaseAlternative;
+  }
   return freeze({ ...normalized, reportHashSha256: digest(normalized) });
 }
 function verifyPersonalFinancialStudy(report) {
@@ -209,6 +216,8 @@ function verifyPersonalFinancialStudy(report) {
   }
   if((v.preliminaryValue!==null||v.methods.some(m=>m.diagnosticValue!==null))&&
      (f.mode!=='building'||v.currency!=='SAR'||f.results===null))return false;
+  const expectedAlternative=f.mode==='building'&&f.results?f.results.purchaseAlternative??null:null;
+  if(digest(f.purchaseAlternative)!==digest(expectedAlternative))return false;
   const integrity=f.personalResearchIntegrity;
   for(const key of ['independentlyVerifiedMarketAccuracy','realDataSourceVerified',
     'financialDecisionAuthorized','professionalValuationCertified','commercialProductionAuthorized']){

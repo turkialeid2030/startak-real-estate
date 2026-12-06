@@ -68,3 +68,15 @@ assert.equal(verifyPersonalFinancialStudy(getter),false);
 assert.equal(reads,0);
 assert.equal(verifyPersonalFinancialStudy(JSON.parse(JSON.stringify(report))),true);
 console.log('PERSONAL_FINANCIAL_REPORT_MIRROR_AND_AUTHORITY=PASS negative=14 positive=1');
+
+
+const lowerPrice=buildPersonalFinancialStudy({mode:'building',inputs:{...source('RE-GOLD-002-U'),discountRate:.5},assumptionModelVersion:'LEGACY',generatedAt:at});
+assert.strictEqual(lowerPrice.financial.purchaseAlternative,lowerPrice.financial.results.purchaseAlternative);
+assert.equal(verifyPersonalFinancialStudy(lowerPrice),true);
+const altered=JSON.parse(JSON.stringify(lowerPrice));
+altered.financial.purchaseAlternative={...altered.financial.purchaseAlternative,transactionAuthorized:true};
+delete altered.reportHashSha256;
+altered.reportHashSha256=digest(altered);
+assert.equal(verifyPersonalFinancialStudy(altered),false);
+assert.equal(verifyPersonalFinancialStudy(JSON.parse(JSON.stringify(lowerPrice))),true);
+console.log('PERSONAL_FINANCIAL_CANONICAL_PURCHASE_ALIAS=PASS');
