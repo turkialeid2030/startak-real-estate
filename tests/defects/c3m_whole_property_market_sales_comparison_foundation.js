@@ -500,3 +500,164 @@ for(const [name,mutate,blocker] of c3iNegativeCases){
 }
 assert.equal(c3iEvaluate(c3iBase).wholePropertyMarketMethodEvaluation.status,'READY');
 console.log('C3I_MARKET_PROVENANCE_CANONICAL_REPLAY=PASS positive=1 negative='+c3iNegativeCases.length+' synthetic=true source_rebuild=HOLD authority=false');
+
+// Three-approach arithmetic replay on one synthetic case. The income and
+// cost fixtures derive from the established Wave12B and Wave11A suites.
+// Their supplied packets are not original-source authentication.
+{
+  const {RATE_INPUT_TYPE,createProfessionalRateInput}=require('../../src/valuation/professional-method-input-provenance');
+  const {PROFESSIONAL_NOI_MODEL_VERSION,PROFESSIONAL_NOI_RESULT_STATUS}=require('../../src/engines/valuation/professional-income-noi');
+  const {DIRECT_CAP_NOI_BASIS,buildDirectCapitalizationInputPacket}=require('../../src/valuation/direct-capitalization-input');
+  const {calculateDirectCapitalizationIndication}=require('../../src/engines/valuation/direct-capitalization');
+  const {COST_BASIS,COST_COMPONENT_CLASS,COST_SOURCE_CLASS,COST_VERIFICATION_STATUS,LAND_VALUE_METHOD_REFERENCE,DEPRECIATION_TYPE,DEPRECIATION_METHOD,createCostComponentRecord,createProfessionalLandValueInput,createDepreciationRecord,buildCostApproachInputPacket}=require('../../src/cost');
+  const {calculateCostApproachIndication}=require('../../src/engines/valuation/cost-approach');
+  const caseId=CASE_ID,propertyRef=PROPERTY_REF,valuationDate=VALUATION_DATE,inputPreparedAt='2026-09-29T19:10:00.000Z';
+  const propertyPacket=propertyEvidencePacket();
+function makeNoiResult(stabilizedNoiSar = 800000, overrides = {}) {
+  const periodResults = [{
+    periodId: 'STABILIZED', periodIndex: 1, label: 'Stabilized', startDate: valuationDate,
+    endDate: '2027-09-29T00:00:00.000Z', isStabilized: true,
+    potentialGrossIncomeSar: 1000000, vacancyCollectionLossSar: 50000, effectiveGrossIncomeSar: 950000,
+    operatingExpensesBeforeReserveSar: 950000-stabilizedNoiSar, replacementReserveSar: 20000,
+    noiBeforeReplacementReserveSar: stabilizedNoiSar, noiAfterReplacementReserveSar: stabilizedNoiSar - 20000,
+    selectedNoiConvention: 'BEFORE_REPLACEMENT_RESERVE', selectedNoiSar: stabilizedNoiSar,
+    incomeTrace:[{lineId:'INCOME-'+'STABILIZED',type:'OTHER_PROPERTY_INCOME',amountSar:1000000,source:'PROFESSIONAL_JUDGMENT',evidenceRefs:['SYNTHETIC-INCOME'],incomeForecastLineHashSha256:'a'.repeat(64)}],
+    vacancyCollectionLossTrace:{assumptionId:'LOSS-'+'STABILIZED',method:'AMOUNT_SAR',inputValue:50000,calculatedAmountSar:50000,source:'PROFESSIONAL_JUDGMENT',evidenceRefs:['SYNTHETIC-LOSS'],vacancyCollectionLossHashSha256:'b'.repeat(64)},
+    operatingExpenseTrace:[{expenseId:'OPEX-'+'STABILIZED',category:'OTHER_OPERATING_EXPENSE',method:'AMOUNT_SAR',inputValue:950000-stabilizedNoiSar,calculatedAmountSar:950000-stabilizedNoiSar,source:'PROFESSIONAL_JUDGMENT',evidenceRefs:['SYNTHETIC-OPEX'],operatingExpenseLineHashSha256:'c'.repeat(64)},{expenseId:'RESERVE-'+'STABILIZED',category:'REPLACEMENT_RESERVE',method:'AMOUNT_SAR',inputValue:20000,calculatedAmountSar:20000,source:'PROFESSIONAL_JUDGMENT',evidenceRefs:['SYNTHETIC-RESERVE'],operatingExpenseLineHashSha256:'d'.repeat(64)}],
+    reviewFlags:[...(stabilizedNoiSar<=0?['NON_POSITIVE_NOI_REVIEW_REQUIRED']:[]),...(stabilizedNoiSar<0?['OPERATING_EXPENSES_EXCEED_EGI_REVIEW_REQUIRED']:[])], annualizedAmounts: true,
+    automaticLeaseOptionExercise: false, automaticMarketRentApplied: false,
+  }];
+  const core = {
+    schemaVersion: 1,
+    modelVersion: PROFESSIONAL_NOI_MODEL_VERSION,
+    caseId,
+    propertyRef,
+    valuationDate,
+    inputPacketHashSha256: 'a'.repeat(64),
+    incomeEvidencePacketHashSha256: 'b'.repeat(64),
+    noiConvention: 'BEFORE_REPLACEMENT_RESERVE',
+    baselineAnnualContractRentSar: 900000,
+    baselineOccupiedAreaSqm: 1000,
+    baselineActiveLeaseCount: 3,
+    periodResults,
+    firstForecastPeriodNoiSar: stabilizedNoiSar,
+    stabilizedPeriodIndex: 1,
+    stabilizedNoiSar,
+    ...overrides,
+  };
+  return {
+    ...core,
+    calculationHashSha256: sha256(core),
+    status: PROFESSIONAL_NOI_RESULT_STATUS.PROFESSIONAL_NOI_READY,
+    canonicalCalculationEngine: true,
+    finalValuationConclusionEstablished: false,
+    certifiedValuationEstablished: false,
+    transactionAuthorized: false,
+  };
+}
+
+function makeRate({ id = 'CAP-001', type = RATE_INPUT_TYPE.MARKET_CAP_RATE, value = 0.08, asOfDate = '2026-09-20T00:00:00.000Z', preparedAt = '2026-09-25T09:00:00.000Z', reviewedAt = '2026-09-26T10:00:00.000Z' } = {}) {
+  return createProfessionalRateInput({
+    rateId: id, caseId, propertyRef, type, value,
+    source: 'VERIFIED_MARKET_ANALYSIS', sourceLabel: null,
+    rationale: `Reviewed market capitalization rate ${id}`,
+    evidenceRefs: [`EVID-${id}`], asOfDate,
+    preparedByRef: 'VALUER-001', preparedAt,
+    reviewedByRef: 'REVIEWER-001', reviewedAt,
+    reviewEvidenceRef: `REVIEW-${id}`, confidence: 'HIGH',
+  });
+}
+
+function build(noi, rate, maxAge = 20, preparedAt = inputPreparedAt, id = 'DIRECT-CAP-INPUT-001') {
+  return buildDirectCapitalizationInputPacket({
+    packetId: id, caseId, propertyRef, valuationDate,
+    professionalNoiResult: noi, marketCapRateInput: rate,
+    maximumRateAgeDays: maxAge, selectedNoiBasis: DIRECT_CAP_NOI_BASIS.STABILIZED_NOI,
+    preparedByRef: 'VALUATION-TEAM', preparedAt, evidenceRef: `EVID-${id}`,
+  });
+}
+function component(id, componentClass, quantity, unit, unitCostSar, overrides = {}) {
+  return createCostComponentRecord({
+    componentId: id, caseId: overrides.caseId || CASE_ID, propertyRef: PROPERTY_REF,
+    componentClass, description: `Synthetic ${id}`, quantity, unit, unitCostSar,
+    costBasis: overrides.costBasis || COST_BASIS.REPLACEMENT_COST_NEW,
+    sourceClass: overrides.sourceClass || COST_SOURCE_CLASS.VERIFIED_QUANTITY_SURVEY,
+    sourceName: 'SYNTHETIC COST SOURCE', sourceRef: `source://${id}`,
+    sourceDate: overrides.sourceDate || '2026-08-01T00:00:00Z',
+    verification: overrides.verified === false
+      ? { status: COST_VERIFICATION_STATUS.NOT_VERIFIED }
+      : { status: COST_VERIFICATION_STATUS.VERIFIED, verifiedByRef: 'USER:COST-REVIEWER', verifiedAt: '2026-08-03T10:00:00Z', verificationEvidenceRef: `review://${id}` },
+    capturedAt: '2026-08-03T09:00:00Z',
+  });
+}
+function land(overrides = {}) {
+  return createProfessionalLandValueInput({
+    landValueId: overrides.landValueId || 'LAND-001', caseId: CASE_ID, propertyRef: PROPERTY_REF,
+    valueSar: overrides.valueSar || 10000000, methodReference: LAND_VALUE_METHOD_REFERENCE.SALES_COMPARISON,
+    rationale: 'Synthetic reviewed land-value indication.', evidenceRefs: ['market://land-analysis'],
+    valuationDate: overrides.valuationDate || VALUATION_DATE,
+    preparedByRef: 'USER:LAND-ANALYST', preparedAt: '2026-09-29T15:00:00Z',
+    reviewedByRef: 'USER:LAND-REVIEWER', reviewedAt: '2026-09-29T16:00:00Z', reviewEvidenceRef: 'review://land',
+  });
+}
+function dep(id, type, method, magnitude) {
+  return createDepreciationRecord({
+    depreciationId: id, caseId: CASE_ID, propertyRef: PROPERTY_REF, type, method, magnitude,
+    rationale: `Synthetic ${type} judgment`, evidenceRefs: [`evidence://${id}`],
+    preparedByRef: 'USER:COST-ANALYST', preparedAt: '2026-09-29T15:00:00Z',
+    reviewedByRef: 'USER:COST-REVIEWER', reviewedAt: '2026-09-29T16:00:00Z', reviewEvidenceRef: `review://${id}`,
+  });
+}
+function packet(overrides = {}) {
+  return buildCostApproachInputPacket({
+    packetId: overrides.packetId || 'PACKET-001', caseId: CASE_ID, propertyRef: PROPERTY_REF, valuationDate: VALUATION_DATE,
+    propertyEvidencePacket: overrides.propertyEvidencePacket || propertyPacket,
+    costComponents: overrides.costComponents || components,
+    landValueInput: overrides.landValueInput || landValue,
+    depreciationRecords: overrides.depreciationRecords === undefined ? depreciationRecords : overrides.depreciationRecords,
+    allowedCostSourceClasses: overrides.allowedCostSourceClasses || [COST_SOURCE_CLASS.OFFICIAL_COST_INDEX, COST_SOURCE_CLASS.VERIFIED_QUANTITY_SURVEY, COST_SOURCE_CLASS.VERIFIED_CONTRACTOR_QUOTE],
+    maxCostSourceAgeDays: overrides.maxCostSourceAgeDays === undefined ? 365 : overrides.maxCostSourceAgeDays,
+    preparedByRef: 'USER:COST-VALUER', preparedAt: '2026-09-29T19:10:00Z', packetEvidenceRef: `packet://${overrides.packetId || '001'}`,
+  });
+}
+
+const components = [
+  component('STRUCTURE', COST_COMPONENT_CLASS.STRUCTURE, 1000, 'sqm', 5000),
+  component('MEP', COST_COMPONENT_CLASS.MEP, 1000, 'sqm', 1000),
+  component('SITE', COST_COMPONENT_CLASS.SITE_IMPROVEMENT, 1, 'lump_sum', 500000),
+];
+const landValue = land();
+const depreciationRecords = [
+  dep('DEP-PHYSICAL', DEPRECIATION_TYPE.PHYSICAL_INCURABLE, DEPRECIATION_METHOD.PERCENT_OF_IMPROVEMENT_COST_NEW, 0.05),
+  dep('DEP-EXTERNAL', DEPRECIATION_TYPE.EXTERNAL_OBSOLESCENCE, DEPRECIATION_METHOD.AMOUNT_SAR, 100000),
+];
+
+  const incomePacket=build(makeNoiResult(),makeRate());
+  const incomeResult=calculateDirectCapitalizationIndication(incomePacket);
+  assert.equal(incomeResult.status,'DIRECT_CAPITALIZATION_VALUE_INDICATION_READY',JSON.stringify(incomePacket.blockers));
+  assert.equal(incomeResult.valueIndicationSar,10000000);
+  const costPacket=packet();
+  const costResult=calculateCostApproachIndication(costPacket);
+  assert.equal(costResult.status,'VALUE_INDICATION_READY_FOR_RECONCILIATION',JSON.stringify(costPacket.blockers));
+  assert.equal(costResult.costApproachValueIndicationSar,16075000);
+  const all={...c3iBase,methodIndications:[
+    ...c3iBase.methodIndications,{id:'INCOME',sourceResult:incomeResult},{id:'COST',sourceResult:costResult}],
+    methodInputPacketsByIndicationId:{...c3iBase.methodInputPacketsByIndicationId,INCOME:incomePacket,COST:costPacket}};
+  const replay=c3iArithmetic(all);
+  assert.equal(replay.status,'READY_FOR_ARITHMETIC_REPLAY_REVIEW',JSON.stringify(replay.blockers));
+  assert.deepEqual(replay.traces.map(t=>[t.indicationId,t.valueSar]),[['MARKET',12605000],['INCOME',10000000],['COST',16075000]]);
+  const held=c3iEvaluate(all);
+  assert.equal(held.methodReplay.status,'READY_FOR_ARITHMETIC_REPLAY_REVIEW');
+  assert.equal(held.methodReplay.traces.length,3);
+  assert.ok(held.blockers.includes('C3_SOURCE_INPUT_REPLAY_REQUIRED'));
+  c3iHeld(held);
+  let rejected=0;
+  for(const [id,valueKey] of [['MARKET','valueIndicationSar'],['INCOME','valueIndicationSar'],['COST','costApproachValueIndicationSar']]){
+    for(const patch of [{[valueKey]:1},{propertyRef:'SYNTH-OTHER'},{caseId:'SYNTH-OTHER'},{valuationDate:'2026-09-28T00:00:00Z'},{transactionAuthorized:true}]){
+      const altered=c3iClone(all);Object.assign(altered.methodIndications.find(m=>m.id===id).sourceResult,patch);
+      const out=c3iArithmetic(altered);assert.equal(out.status,'HOLD_METHOD_REPLAY',id+': '+JSON.stringify(patch));assert.deepEqual(out.traces,[]);c3iHeld(c3iEvaluate(altered));rejected++;
+    }
+    const missing=c3iClone(all);delete missing.methodInputPacketsByIndicationId[id];assert.equal(c3iArithmetic(missing).status,'HOLD_METHOD_REPLAY');c3iHeld(c3iEvaluate(missing));rejected++;
+  }
+  console.log('C3I_THREE_APPROACH_ARITHMETIC_REPLAY=PASS methods=3 negative='+rejected+' synthetic=true source_rebuild=HOLD authority=false');
+}
