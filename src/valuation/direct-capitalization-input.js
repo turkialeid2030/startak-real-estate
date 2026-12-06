@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {
   RATE_INPUT_TYPE,
   verifyProfessionalRateInputIntegrity,
@@ -27,7 +29,7 @@ function nonEmpty(value) { return typeof value === 'string' && value.trim().leng
 function assertNonEmpty(value, field) { if (!nonEmpty(value)) throw new TypeError(`${field} must be a non-empty string`); }
 function iso(value, field) {
   assertNonEmpty(value, field);
-  const date = new Date(value);
+  const date = new Date(strictCalendarDateMs(value));
   if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
   return date.toISOString();
 }
@@ -66,6 +68,7 @@ function professionalNoiResultCore(result) {
 }
 
 function verifyProfessionalNoiResultIntegrity(result) {
+  try { assertPlainJson(result,{maxNodes:500000}); } catch (_) { return false; }
   if (!result || typeof result !== 'object') return false;
   if (result.status !== PROFESSIONAL_NOI_RESULT_STATUS.PROFESSIONAL_NOI_READY) return false;
   if (result.modelVersion !== PROFESSIONAL_NOI_MODEL_VERSION) return false;
@@ -79,11 +82,12 @@ function verifyProfessionalNoiResultIntegrity(result) {
       !['finalValuationConclusionEstablished','certifiedValuationEstablished','transactionAuthorized'].every(k=>result[k]===false)||
       ['capitalizationPerformed','dcfPerformed','financingIncluded','debtServiceIncluded','depreciationIncluded','capitalExpenditureIncluded','incomeTaxCalculated'].some(k=>Object.hasOwn(result,k)&&result[k]!==false))return false;
     if(![result.baselineAnnualContractRentSar,result.baselineOccupiedAreaSqm].every(nonnegative)||!Number.isSafeInteger(result.baselineActiveLeaseCount)||result.baselineActiveLeaseCount<0||result.periodResults.length===0)return false;
-    const ids=new Set(),incomeIds=new Set(),expenseIds=new Set(),lossIds=new Set();let lastEnd=null,stabilized=null;
+    const ids=new Set(),incomeIds=new Set(),expenseIds=new Set(),lossIds=new Set();let lastEnd=strictCalendarDateMs(result.valuationDate),stabilized=null;
+    if(!Number.isFinite(lastEnd))return false;
     const evidence=row=>Object.values(INCOME_FORECAST_SOURCE).includes(row.source)&&Array.isArray(row.evidenceRefs)&&row.evidenceRefs.length>0&&row.evidenceRefs.every(nonEmpty);
     for(const [i,p] of result.periodResults.entries()){
       if(!p||!nonEmpty(p.periodId)||ids.has(p.periodId)||p.periodIndex!==i+1||typeof p.isStabilized!=='boolean'||p.selectedNoiConvention!==result.noiConvention||p.annualizedAmounts!==true||p.automaticLeaseOptionExercise!==false||p.automaticMarketRentApplied!==false)return false;
-      const start=Date.parse(p.startDate),end=Date.parse(p.endDate);
+      const start=strictCalendarDateMs(p.startDate),end=strictCalendarDateMs(p.endDate);
       if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||(lastEnd!==null&&start<lastEnd))return false;
       lastEnd=end;ids.add(p.periodId);
       const {potentialGrossIncomeSar:g,vacancyCollectionLossSar:l,operatingExpensesBeforeReserveSar:o,replacementReserveSar:r}=p;
@@ -254,12 +258,14 @@ function buildDirectCapitalizationInputPacket({
 }
 
 function verifyDirectCapitalizationInputIntegrity(packet) {
+  try { assertPlainJson(packet,{maxNodes:500000}); } catch (_) { return false; }
   if (!packet || !validSha(packet.directCapitalizationInputHashSha256)) return false;
   try {
   if(packet.schemaVersion!==1||packet.status!==DIRECT_CAP_INPUT_STATUS.READY_FOR_CANONICAL_DIRECT_CAPITALIZATION||packet.readyForCanonicalDirectCapitalization!==true||!Array.isArray(packet.blockers)||packet.blockers.length||['automaticMethodSelection','automaticRateDerivation','capitalizationPerformed','reconciliationPerformed','valuationConclusionProduced','certifiedValuationEstablished','transactionAuthorized'].some(k=>packet[k]!==false))return false;
   if(packet.selectedNoiBasis!==DIRECT_CAP_NOI_BASIS.STABILIZED_NOI||!['BEFORE_REPLACEMENT_RESERVE','AFTER_REPLACEMENT_RESERVE'].includes(packet.noiConvention)||!Number.isSafeInteger(packet.stabilizedPeriodIndex)||packet.stabilizedPeriodIndex<1||!validSha(packet.professionalNoiCalculationHashSha256)||!validSha(packet.professionalNoiInputPacketHashSha256))return false;
   const provenance=packet.marketCapRateProvenance,valuation=iso(packet.valuationDate,'valuationDate'),prepared=iso(packet.preparedAt,'preparedAt');
   if(!provenance||!validSha(provenance.rateInputHashSha256)||!Number.isSafeInteger(provenance.maximumAgeDays)||provenance.maximumAgeDays<0||!Number.isSafeInteger(provenance.ageDays)||provenance.ageDays<0||provenance.ageDays>provenance.maximumAgeDays||provenance.ageDays!==daysBetween(iso(provenance.asOfDate,'asOfDate'),valuation)||Date.parse(provenance.asOfDate)>Date.parse(valuation)||Date.parse(iso(provenance.reviewedAt,'reviewedAt'))>Date.parse(prepared)||Date.parse(prepared)<Date.parse(valuation))return false;
+  if(!['packetId','caseId','propertyRef','preparedByRef','evidenceRef'].every(k=>nonEmpty(packet[k]))||!['rateId','source','rationale','reviewedByRef','reviewEvidenceRef','confidence'].every(k=>nonEmpty(provenance[k]))||!Array.isArray(provenance.evidenceRefs)||!provenance.evidenceRefs.length||!provenance.evidenceRefs.every(nonEmpty)||strictCalendarDateMs(provenance.reviewedAt)<strictCalendarDateMs(provenance.asOfDate)||typeof packet.selectedNoiSar!=='number'||!Number.isFinite(packet.selectedNoiSar)||packet.selectedNoiSar<=0||typeof packet.marketCapRate!=='number'||!Number.isFinite(packet.marketCapRate)||packet.marketCapRate<=0||packet.marketCapRate>1)return false;
   const core = { ...packet };
   [
     'directCapitalizationInputHashSha256', 'status', 'blockers', 'readyForCanonicalDirectCapitalization',

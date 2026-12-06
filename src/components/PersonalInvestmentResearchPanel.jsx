@@ -11,8 +11,9 @@ const {financialAndValuationLabels}=require('../app/personal-study-status-clarit
 const {
   buildPersonalResearchReport,
   htmlReport,
+  verifyPersonalResearchReport,
 }=require('../app/personal-investment-research-report');
-const {buildPersonalFinancialStudy,htmlFinancialStudy}=require('../app/personal-financial-study');
+const {buildPersonalFinancialStudy,htmlFinancialStudy,verifyPersonalFinancialStudy}=require('../app/personal-financial-study');
 
 function locallyDownload(content,mime,name){
   const blob=new Blob([content],{type:mime});
@@ -70,6 +71,7 @@ export default function PersonalInvestmentResearchPanel({
       const current=financialContext
         ? buildPersonalFinancialStudy({...financialContext,valuationCase,runtime,generatedAt:new Date()})
         : buildPersonalResearchReport({valuationCase,runtime,generatedAt:new Date()});
+      if(!(financialContext?verifyPersonalFinancialStudy(current):verifyPersonalResearchReport(current)))throw new Error('INVALID_REPORT');
       const prefix='startak-personal-'+smallName(current.caseId||current.projectId)+
         '-'+current.generatedAt.slice(0,10);
       if(format==='html')locallyDownload(financialContext?htmlFinancialStudy(current,{locale}):htmlReport(current,{locale}),
@@ -117,7 +119,7 @@ export default function PersonalInvestmentResearchPanel({
           <div className="rounded-xl border border-slate-700 p-3">
             <div className="text-[11px] text-slate-400">{ar?'القيمة الحسابية الأولية':'Preliminary computed value'}</div>
             <div data-testid="c75-personal-value" className="mt-1 text-sm text-slate-100">
-              {reportExportGate.blocked?'—':amount(draft.preliminaryValue,draft.currency,locale)}
+              {reportExportGate.blocked?'—':amount(draft.preliminaryValue,draft.valuationReport?.currency||draft.currency,locale)}
             </div>
           </div>
           <div className="rounded-xl border border-slate-700 p-3">
@@ -142,7 +144,7 @@ export default function PersonalInvestmentResearchPanel({
               <tbody>{draft.methods.map((m,i)=><tr key={m.method+'-'+i} className="border-b border-slate-800">
                 <td className="py-2"><DiagnosticText locale={locale} code={m.method}/></td>
                 <td className="py-2"><DiagnosticText locale={locale} code={m.state}/></td>
-                <td className="py-2">{amount(m.diagnosticValue,draft.currency,locale)}</td>
+                <td className="py-2">{amount(m.diagnosticValue,draft.valuationReport?.currency||draft.currency,locale)}</td>
               </tr>)}</tbody>
             </table>
           </div>

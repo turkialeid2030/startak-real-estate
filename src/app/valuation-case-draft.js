@@ -1,4 +1,6 @@
 'use strict';
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const {
   VALUATION_CASE_SCHEMA_VERSION,
@@ -69,9 +71,17 @@ function clone(value) {
 
 function draftFromValuationCase(valuationCase) {
   if (!valuationCase) return emptyValuationCaseDraft();
+  try{assertPlainJson(valuationCase,{maxNodes:500000});}catch{throw new ValuationCaseDraftError('INVALID_JSON','valuationCase');}
   const draft = emptyValuationCaseDraft();
   draft.projectId = valuationCase.projectId || '';
-  draft.classification = { ...draft.classification, ...(valuationCase.classification || {}) };
+  for(const key of Object.keys(draft.classification)){
+    if(Object.hasOwn(valuationCase.classification||{},key))draft.classification[key]=valuationCase.classification[key];
+  }
+  // Jurisdiction is not an editable base control. Preserve it separately so
+  // the fixed editor shape remains valid and the market adapter keeps the city.
+  if(Object.hasOwn(valuationCase.classification||{},'jurisdiction')){
+    draft.preservedAdvanced.classificationJurisdiction=clone(valuationCase.classification.jurisdiction);
+  }
   draft.incomePolicy = { ...draft.incomePolicy, ...(valuationCase.incomePolicy || {}) };
   draft.incomePolicy.valuationDate = valuationCase.incomePolicy?.valuationDate || '';
   if (valuationCase.evidencePolicy) {
@@ -146,6 +156,7 @@ function copyPreservedAdvanced(draft, valuationCase) {
 }
 
 function buildValuationCaseFromDraft(draft) {
+  try{assertPlainJson(draft,{maxNodes:500000});}catch{throw new ValuationCaseDraftError('INVALID_JSON','draft');}
   if (!draft || typeof draft !== 'object' || Array.isArray(draft)) throw new ValuationCaseDraftError('INVALID_DRAFT', 'draft');
   const classification = draft.classification || {};
   const incomePolicy = draft.incomePolicy || {};
@@ -168,6 +179,14 @@ function buildValuationCaseFromDraft(draft) {
   };
 
   copyPreservedAdvanced(draft, valuationCase);
+  if(Object.hasOwn(draft.preservedAdvanced||{},'classificationJurisdiction')||Object.hasOwn(classification,'jurisdiction')){
+    const j=Object.hasOwn(draft.preservedAdvanced||{},'classificationJurisdiction')
+      ?draft.preservedAdvanced.classificationJurisdiction:classification.jurisdiction;
+    if(j!==null&&(typeof j!=='object'||Array.isArray(j)))throw new ValuationCaseDraftError('INVALID_DRAFT','classification.jurisdiction');
+    valuationCase.classification.jurisdiction=clone(j);
+  }
+  if(valuationCase.incomePolicy.valuationDate!==null&&!Number.isFinite(strictCalendarDateMs(valuationCase.incomePolicy.valuationDate)))
+    throw new ValuationCaseDraftError('INVALID_DATE','incomePolicy.valuationDate');
   const evidencePolicy = validateEvidencePolicyDraft(draft.evidencePolicy);
   if (evidencePolicy) valuationCase.evidencePolicy = evidencePolicy;
   else delete valuationCase.evidencePolicy;
