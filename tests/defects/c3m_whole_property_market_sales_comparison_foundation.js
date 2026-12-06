@@ -234,8 +234,8 @@ function policy(overrides = {}) {
   };
 }
 
-function build(overrides = {}) {
-  return buildWholePropertySalesComparisonInputPacket({
+function buildDraft(overrides = {}) {
+  return {
     packetId: 'c3m-input-001',
     caseId: CASE_ID,
     propertyRef: PROPERTY_REF,
@@ -274,7 +274,10 @@ function build(overrides = {}) {
     reconciledAt: '2026-09-29T18:00:00.000Z',
     trustedReconcilerIds: [RECONCILER],
     ...overrides,
-  });
+  };
+}
+function build(overrides = {}) {
+  return buildWholePropertySalesComparisonInputPacket(buildDraft(overrides));
 }
 
 const readyPacket = build();
@@ -417,3 +420,83 @@ let reads57=0;const getter57=Object.defineProperty({},'packetId',{enumerable:tru
 assert.ok(buildWholePropertySalesComparisonInputPacket(getter57).blockers.includes('C3M_INPUT_JSON_INVALID'));assert.equal(reads57,0);
 assert.equal(verifyWholePropertySalesComparisonInputIntegrity(getter57),false);assert.equal(reads57,0);
 console.log('C3M_WHOLE_PROPERTY_MARKET_SALES_COMPARISON_FOUNDATION=PASS');
+
+// C3I: reuse the existing synthetic market fixture to exercise the actual
+// C2S -> evidence binding -> C3M canonical replay -> C3 source-replay boundary.
+// This is not a complete three-approach fixture or independent source approval.
+const {hashValue: c3iHash}=require('../../src/source-intelligence/source-provenance-governance');
+const {evaluateC3IC2SGovernedReconciliation: c3iEvaluate}=require('../../src/valuation-reconciliation/c3i-c2s-governed-reconciliation');
+const {evaluateCanonicalMethodReplay: c3iArithmetic}=require('../../src/valuation-reconciliation/canonical-method-replay');
+const c3iMarket=marketEvidence();
+const c3iRecords=c3iMarket.evidenceRecords.map(record=>({
+  id:'SYNTH-C3I-'+record.id,caseId:CASE_ID,scopeRef:PROPERTY_REF,
+  sourceProvider:record.sourceId,sourceTier:'A_OFFICIAL_AUTHORITATIVE',
+  licensingStatus:'NOT_APPLICABLE_OFFICIAL',sourceUrl:record.sourceUrl,
+  originalSourceReference:record.sourceReference,methodologyVersion:'SYNTH-C3I-V1',
+  retrievedAt:record.observedAt,effectiveAt:record.effectiveAt,validUntil:record.validUntil,
+  underlyingAuthority:record.sourceId,provenanceVerified:true,
+  provenanceVerifiedBy:'SYNTH-C3I-REVIEWER',provenanceVerificationReference:'SYNTH-REVIEW-'+record.id,
+  provenanceVerifiedAt:'2026-09-29T17:10:00.000Z',corroboratedBy:[],
+  evidencePayload:record,evidenceHashSha256:c3iHash(record),
+}));
+const c3iBindings=c3iMarket.evidenceRecords.map(record=>({
+  evidenceDomain:'MARKET',evidenceRecordId:record.id,sourceRecordId:'SYNTH-C3I-'+record.id,
+}));
+const c3iBase={
+  caseId:CASE_ID,propertyRef:PROPERTY_REF,valuationDate:VALUATION_DATE,asOf:AS_OF,
+  valuationScope:'WHOLE_PROPERTY',
+  geospatialEvidence:{evidenceRecords:[]},marketEvidence:c3iMarket,
+  marketContextBinding:marketContextBinding(),trustedMarketContextBinderIds:[MARKET_BINDER],
+  sourceProvenance:{records:c3iRecords,trustedProvenanceVerifierIds:['SYNTH-C3I-REVIEWER']},
+  sourceProvenanceBindings:c3iBindings,
+  methodIndications:[{id:'MARKET',sourceResult:result}],
+  methodInputPacketsByIndicationId:{MARKET:readyPacket},
+  wholePropertyMarketInputsByIndicationId:{MARKET:buildDraft()},
+};
+const c3iClone=x=>JSON.parse(JSON.stringify(x));
+function c3iHeld(out) {
+  assert.equal(out.decisionReady,false);
+  assert.equal(out.transactionAuthorized,false);
+  assert.equal(out.certifiedValuationEstablished,false);
+  assert.equal(out.publicAiAuthorized,false);
+  assert.equal(out.sourceAuthenticityIndependentlyVerified,false);
+  assert.equal(out.originalSourceInputsIndependentlyRebuilt,false);
+  assert.equal(out.analyticalValueIndicationSar,null);
+  assert.equal(out.candidateWeightedValueSar,null);
+  assert.equal(out.hypotheticalWeightedValueSar??null,null);
+}
+const c3iReplay=c3iArithmetic(c3iBase);
+assert.equal(c3iReplay.status,'READY_FOR_ARITHMETIC_REPLAY_REVIEW',JSON.stringify(c3iReplay.blockers));
+assert.equal(c3iReplay.traces.length,1);
+assert.equal(c3iReplay.traces[0].valueSar,12605000);
+const c3iPositive=c3iEvaluate(c3iBase);
+assert.equal(c3iPositive.structuralSourceProvenanceReady,true,JSON.stringify(c3iPositive.blockers));
+assert.equal(c3iPositive.sourceProvenanceBindingEvaluation.status,'READY');
+assert.equal(c3iPositive.sourceProvenanceBindingEvaluation.boundEvidenceCount,3);
+assert.equal(c3iPositive.wholePropertyMarketMethodEvaluation.status,'READY');
+assert.equal(c3iPositive.wholePropertyMarketMethodEvaluation.verifiedMethodCount,1);
+assert.equal(c3iPositive.wholePropertyMarketMethodEvaluation.traces[0].valueIndicationSar,12605000);
+assert.equal(c3iPositive.methodReplay.status,'READY_FOR_ARITHMETIC_REPLAY_REVIEW');
+assert.equal(c3iPositive.status,'HOLD_EVIDENCE');
+assert.ok(c3iPositive.blockers.includes('C3_SOURCE_INPUT_REPLAY_REQUIRED'));
+assert.equal(c3iPositive.sourceProvenanceReady,false);
+c3iHeld(c3iPositive);
+const c3iNegativeCases=[
+  ['wrong case',x=>{x.caseId='SYNTH-OTHER'},'C3I_C2S_SOURCE_PROVENANCE_NOT_READY'],
+  ['missing evidence binding',x=>{x.sourceProvenanceBindings.pop()},'C3I_C2S_SOURCE_PROVENANCE_BINDING_NOT_READY'],
+  ['duplicate evidence binding',x=>{x.sourceProvenanceBindings.push(x.sourceProvenanceBindings[0])},'C3I_C2S_SOURCE_PROVENANCE_BINDING_NOT_READY'],
+  ['reused provenance',x=>{x.sourceProvenanceBindings[1].sourceRecordId=x.sourceProvenanceBindings[0].sourceRecordId},'C3I_C2S_SOURCE_PROVENANCE_BINDING_NOT_READY'],
+  ['changed market fact',x=>{x.marketEvidence.evidenceRecords[0].normalizedValue.amountSar+=1000},'C3I_C2S_SOURCE_PROVENANCE_BINDING_NOT_READY'],
+  ['changed claimed provenance digest',x=>{x.sourceProvenance.records[0].evidenceHashSha256='0'.repeat(64)},'C3I_C2S_SOURCE_PROVENANCE_NOT_READY'],
+  ['changed market result',x=>{x.methodIndications[0].sourceResult.valueIndicationSar+=1},'C3I_C2S_C3M_METHOD_BINDING_NOT_READY'],
+  ['orphan draft',x=>{x.wholePropertyMarketInputsByIndicationId.ORPHAN={}},'C3I_C2S_C3M_METHOD_BINDING_NOT_READY'],
+  ['changed canonical packet',x=>{x.methodInputPacketsByIndicationId.MARKET.indications[0].adjustedUnitValueSar+=1},'C3_CANONICAL_METHOD_REPLAY_REQUIRED'],
+];
+for(const [name,mutate,blocker] of c3iNegativeCases){
+  const input=c3iClone(c3iBase);mutate(input);
+  const out=c3iEvaluate(input);
+  c3iHeld(out);
+  assert.ok(out.blockers.includes(blocker),name+': '+JSON.stringify(out.blockers));
+}
+assert.equal(c3iEvaluate(c3iBase).wholePropertyMarketMethodEvaluation.status,'READY');
+console.log('C3I_MARKET_PROVENANCE_CANONICAL_REPLAY=PASS positive=1 negative='+c3iNegativeCases.length+' synthetic=true source_rebuild=HOLD authority=false');
