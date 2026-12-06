@@ -9,6 +9,9 @@ const {
 } = require('./dated-returns');
 const { CAP_RATE_GOVERNANCE_STATUS, evaluateEntryExitCapRateGovernance } = require('./cap-rate-governance');
 
+
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 const GOVERNED_DCF_VERSION = 'GOVERNED_DCF_V2';
 const GOVERNED_DCF_STATUS = Object.freeze({ QUALIFIED: 'QUALIFIED', REVIEW_REQUIRED: 'REVIEW_REQUIRED', HOLD: 'HOLD' });
 
@@ -31,8 +34,11 @@ function strictIsoDate(value) {
 
 function evidence(field, descriptor) {
   if (!descriptor || typeof descriptor !== 'object') return { record: null, blocker: `${field.toUpperCase()}_EVIDENCE_REQUIRED` };
+  try { assertPlainJson(descriptor); }
+  catch (_) { return {record:null,blocker:`${field.toUpperCase()}_EVIDENCE_JSON_INVALID`}; }
+  if (descriptor.observedAt != null && !Number.isFinite(strictCalendarDateMs(descriptor.observedAt))) return {record:null,blocker:`${field.toUpperCase()}_EVIDENCE_DATE_INVALID`};
   if (!Object.values(EVIDENCE_GRADE).includes(descriptor.grade)) return { record: null, blocker: `${field.toUpperCase()}_EVIDENCE_GRADE_INVALID` };
-  const status = descriptor.status || INPUT_STATUS.OBSERVED;
+  const status = descriptor.status ?? INPUT_STATUS.OBSERVED;
   if (!Object.values(INPUT_STATUS).includes(status)) return { record: null, blocker: `${field.toUpperCase()}_EVIDENCE_STATUS_INVALID` };
   if (!nonEmpty(descriptor.sourceType) || !nonEmpty(descriptor.sourceRef)) return { record: null, blocker: `${field.toUpperCase()}_PROVENANCE_REQUIRED` };
   try {
@@ -84,6 +90,11 @@ function calculateGovernedDcf({
 
   const terminalValueSar = terminalNoiSar / exitCapRate;
   const netTerminalValueSar = terminalValueSar * (1 - terminalSellingCostsRate);
+  if (![terminalValueSar,netTerminalValueSar].every(Number.isFinite)) return deepFreeze({
+    version:GOVERNED_DCF_VERSION,status:GOVERNED_DCF_STATUS.HOLD,valuationIndicationSar:null,
+    terminalValueSar:null,netTerminalValueSar:null,xirr:null,xirrDiagnostics:null,capRateGovernance,
+    blockers:['TERMINAL_VALUE_NON_FINITE'],warnings
+  });
   const dated = [...normalizedOperatingCashflows, { amount: netTerminalValueSar, date: terminalDateIso }];
   const normalizedDated = normalizeCashflows(dated);
   if (!normalizedDated) {
@@ -104,6 +115,8 @@ function calculateGovernedDcf({
     version: GOVERNED_DCF_VERSION,
     status,
     valuationIndicationSar: blockers.length ? null : valuationIndicationSar,
+    valuationBaseDate: normalizedDated[0].date,
+    initialNetCashflowSar: normalizedOperatingCashflows[0].amount,
     terminalNoiSar,
     terminalValueSar,
     terminalSellingCostsRate,
