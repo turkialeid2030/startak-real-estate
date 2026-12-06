@@ -121,6 +121,8 @@ function validObservedDate(value) {
 function assessMarketComparableDecisionReadiness({ comparables, basis, valuationDate }) {
   const blockers = [];
   assertComparableInputs(comparables);
+  if (![BASIS_OF_VALUE.MARKET_VALUE, BASIS_OF_VALUE.FAIR_VALUE, BASIS_OF_VALUE.MARKET_RENT].includes(basis))
+    throw new TypeError('MARKET_COMPARABLE_DECISION_BASIS_INVALID');
   const requiredStatus = basis === BASIS_OF_VALUE.MARKET_RENT
     ? TRANSACTION_STATUS.EXECUTED_LEASE
     : TRANSACTION_STATUS.EXECUTED_SALE;
