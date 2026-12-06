@@ -148,3 +148,31 @@ console.log('C75_OFFICIAL_APPRAISAL_CLAIM=FALSE');
  assert.equal(valid.preliminaryValue,1000000);
  console.log('C75_REPORT_SCOPE_AND_SEMANTICS=PASS negative=15 positive=1');
 })();
+
+
+(function canonicalMethodScopeDoesNotInheritIncomePolicy(){
+ const indication={value:2000000,basis:'FAIR_VALUE',currency:'USD',valuationDate:'2026-10-08'};
+ const method={method:'COST_DEPRECIATED_REPLACEMENT',state:'AVAILABLE',indication};
+ const runtime={caseId:'SCOPE-METHOD',projectId:config.projectId,stage:{status:'READY_FOR_DECISION_CONTROL',readyForDecisionControl:true,finalValue:2000000,methods:[method]}};
+ const r=report(runtime);
+ assert.equal(r.currency,'USD');assert.equal(r.basis,'FAIR_VALUE');assert.equal(r.valuationDate,'2026-10-08');
+ assert.equal(r.preliminaryValue,2000000);assert.equal(verifyPersonalResearchReport(r),true);
+ assert.ok(htmlReport(r,{locale:'en'}).includes('2,000,000 USD'));
+ const mix=(second)=>report({...runtime,stage:{...runtime.stage,methods:[method,second]}});
+ const other={method:'MARKET_COMPARABLE',state:'AVAILABLE',indication:{...indication}};
+ for(const patch of [{currency:'SAR'},{basis:'MARKET_VALUE'},{valuationDate:'2026-10-09'},{valuationDate:'2026-02-30'},{currency:undefined}]){
+  const mixed=mix({...other,indication:{...indication,...patch}});
+  assert.equal(mixed.preliminaryValue,null);assert.equal(mixed.methods.every(m=>m.diagnosticValue===null),true);
+  assert.ok(mixed.warnings.includes('C75_METHOD_SCOPE_MISMATCH'));
+  assert.equal(verifyPersonalResearchReport(mixed),true);
+ }
+ const partial=mix({...other,indication:{value:1000000}});
+ assert.equal(partial.preliminaryValue,null);assert.equal(partial.currency,null);
+ const same=mix(other);assert.equal(same.currency,'USD');assert.equal(verifyPersonalResearchReport(same),true);
+ const {digest,buildPersonalFinancialStudy,verifyPersonalFinancialStudy,htmlFinancialStudy}=require('../../src/app/personal-financial-study');
+ const combined=buildPersonalFinancialStudy({mode:'building',inputs:legacyInput,assumptionModelVersion:'LEGACY',valuationCase:config,runtime,generatedAt:stamp});
+ assert.equal(combined.currency,'SAR');assert.equal(combined.valuationReport.currency,'USD');
+ assert.equal(verifyPersonalFinancialStudy(combined),true);
+ assert.ok(htmlFinancialStudy(combined,{locale:'en'}).includes('2,000,000 USD'));
+ console.log('C75_CANONICAL_METHOD_SCOPE=PASS mixed_and_partial_scope_rejected=true separate_financial_currency=true');
+})();

@@ -215,7 +215,7 @@ function verifyPersonalFinancialStudy(report) {
     if(!Object.hasOwn(report,key)||digest(report[key])!==digest(v[key]))return false;
   }
   if((v.preliminaryValue!==null||v.methods.some(m=>m.diagnosticValue!==null))&&
-     (f.mode!=='building'||v.currency!=='SAR'||f.results===null))return false;
+     (f.mode!=='building'||typeof v.currency!=='string'||!/^[A-Z]{3}$/.test(v.currency)||f.results===null))return false;
   const expectedAlternative=f.mode==='building'&&f.results?f.results.purchaseAlternative??null:null;
   if(digest(f.purchaseAlternative)!==digest(expectedAlternative))return false;
   const integrity=f.personalResearchIntegrity;
@@ -352,7 +352,8 @@ function htmlFinancialStudy(report, { locale = 'ar-SA' } = {}) {
   const scenarios = (f.experiments?.scenarios || []).map(item => '<tr><td>' + h(scenarioNames[item.name]) + '</td><td>' + h(percent(item.metrics.irr)) + '</td><td>' + h(money(item.metrics.npv)) + '</td><td>' + h(changesText(item.appliedChanges)) + (item.error ? '<br>' + diagnostic(item.error.code) : '') + '</td></tr>').join('');
   const blockers = [...new Set([...(r.incompleteInputs || []), ...(r.failedHardGates || []), ...report.warnings])];
   const error = f.error ? '<p>' + h(ar ? f.error.messageAr : f.error.messageEn) + ' ' + diagnostic(f.error.code) + ' <code>' + h(f.error.field) + '</code></p>' : '';
-  const stageRows = report.methods.map(m => '<tr><td>' + h(m.method) + '</td><td>' + diagnostic(m.state) + '</td><td>' + h(money(m.diagnosticValue)) + '</td></tr>').join('');
+  const valuationMoney=value=>finite(value)===null?number(value):number(value)+' '+report.valuationReport.currency;
+  const stageRows = report.methods.map(m => '<tr><td>' + h(m.method) + '</td><td>' + diagnostic(m.state) + '</td><td>' + h(valuationMoney(m.diagnosticValue)) + '</td></tr>').join('');
   const z = f.zakat.layer;
   const zakatRows = z ? rows([
     [words('الزكاة السنوية المدخلة', 'User-entered annual Zakat'), money(z.annualZakatAmount)],

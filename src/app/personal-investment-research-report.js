@@ -5,6 +5,7 @@
 const {sha256Hex}=require('../crypto/sha256');
 const {assertPlainJson}=require('../validation/plain-json-boundary');
 const {strictCalendarDateMs,strictEvidenceAsOfMs}=require('../validation/strict-calendar-instant');
+const {BASIS_OF_VALUE,VALUATION_METHOD}=require('../valuation-intelligence/contracts');
 const VERSION='C75_PERSONAL_RESEARCH_REPORT_V1';
 const PURPOSE='PERSONAL_INVESTMENT_RESEARCH';
 const STATE=Object.freeze({
@@ -38,6 +39,18 @@ function canonical(x){
  return x;
 }
 function coreHash(x){return sha256Hex(JSON.stringify(canonical(x)));}
+function methodScope(indication){
+ if(!indication||!['basis','currency','valuationDate'].some(k=>Object.hasOwn(indication,k)))return null;
+ if(!Object.values(BASIS_OF_VALUE).includes(indication.basis)||
+   typeof indication.currency!=='string'||!/^[A-Z]{3}$/.test(indication.currency)||
+   (indication.valuationDate!==null&&!Number.isFinite(strictCalendarDateMs(indication.valuationDate))))return false;
+ return {basis:indication.basis,currency:indication.currency,valuationDate:indication.valuationDate};
+}
+function sameScope(a,b){
+ return a.basis===b.basis&&a.currency===b.currency&&
+ (a.valuationDate===null||b.valuationDate===null?a.valuationDate===b.valuationDate:
+ strictCalendarDateMs(a.valuationDate)===strictCalendarDateMs(b.valuationDate));
+}
 function methodFromStage(m){
  if(!m||typeof m!=='object'||typeof m.method!=='string')return null;
  const value=finite(m.indication?.value);
@@ -51,6 +64,7 @@ function methodFromStage(m){
   reasonCode:text(m.reasonCode,120)||null,
   evidenceGaps:codes(m.evidenceGaps),
   weakestEvidenceGrade:text(m.indication?.weakestEvidenceGrade,80)||null,
+  scope:methodScope(m.indication)||null,
  };
 }
 function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedAt=new Date()}={}){
@@ -66,10 +80,28 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
  if(stage!=null&&(!Array.isArray(stage.methods)||typeof stage.status!=='string'))
   err('C75_STAGE_INVALID');
  const methods=stage?stage.methods.map(methodFromStage).filter(Boolean):[];
+ const scopedCandidates=(stage?.methods||[]).filter(m=>m?.state==='AVAILABLE'&&finite(m.indication?.value)!==null);
+ const scopes=scopedCandidates.map(m=>methodScope(m.indication));
+ // Legacy diagnostic callers may omit all indication metadata. Never let
+ // a partially scoped or mixed canonical result inherit the income policy.
+ const hasCanonicalScope=scopes.some(x=>x!==null);
+ const scopeConflict=hasCanonicalScope&&(!scopes.every(x=>x&&sameScope(x,scopes[0])));
+ const verifiedScope=hasCanonicalScope&&!scopeConflict?scopes[0]:null;
+ if(scopeConflict){
+  for(const method of methods)if(method.diagnosticValue!==null){
+   method.diagnosticValue=null;
+   method.reasonCode='C75_METHOD_SCOPE_MISMATCH';
+  }
+ }
+ const headerScope=verifiedScope||(!scopeConflict?{
+  basis:text(valuationCase?.incomePolicy?.basis,100)||null,
+  currency:text(valuationCase?.incomePolicy?.currency,30)||null,
+  valuationDate:text(valuationCase?.incomePolicy?.valuationDate,60)||null,
+ }: {basis:null,currency:null,valuationDate:null});
  const classification=text(valuationCase?.classification?.assetClass,80)||null;
  const specialist=Boolean(runtime?.specialistRoute)||
   ['HOSPITALITY','INDUSTRIAL_LOGISTICS'].includes(classification);
- const final=stage?.readyForDecisionControl===true&&
+ const final=!scopeConflict&&stage?.readyForDecisionControl===true&&
   stage?.status==='READY_FOR_DECISION_CONTROL'&&methods.some(m=>m.diagnosticValue!==null)?
   finite(stage.finalValue):null;
  const state=final!==null?STATE.PRELIMINARY_VALUE:
@@ -84,6 +116,8 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
   ...codes(runtime?.specialistRoute?.blockers),
  ];
  if(runtime?.institutionalDecision?.readyForInstitutionalDecision===false)warnings.push('C62_INSTITUTIONAL_APPROVAL_AND_OFFICIAL_EXPORT_WITHHELD');
+ if(scopeConflict)warnings.push('C75_METHOD_SCOPE_MISMATCH');
+ if(scopedCandidates.length&&!hasCanonicalScope)warnings.push('C75_LEGACY_METHOD_SCOPE_NOT_BOUND');
  if(!stage)warnings.push('NO_QUALIFIED_VALUATION_STAGE');
  if(!valuationCase)warnings.push('PERSONAL_VALUATION_CONFIGURATION_REQUIRED');
  const core={
@@ -93,9 +127,9 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
   caseId:text(runtime?.caseId,160)||null,
   projectId:text(runtime?.projectId,160)||text(valuationCase?.projectId,160)||null,
   assetClass:classification,
-  basis:text(valuationCase?.incomePolicy?.basis,100)||null,
-  currency:text(valuationCase?.incomePolicy?.currency,30)||null,
-  valuationDate:text(valuationCase?.incomePolicy?.valuationDate,60)||null,
+  basis:headerScope.basis,
+  currency:headerScope.currency,
+  valuationDate:headerScope.valuationDate,
   stageStatus:text(stage?.status,120)||null,
   preliminaryValue,
   methods,
@@ -129,7 +163,16 @@ function verifyPersonalResearchReport(r){
   !r.warnings.every(w=>typeof w==='string')||
   !r.methods.every(m=>m&&typeof m.method==='string'&&m.method.trim()&&typeof m.state==='string'&&
     (m.diagnosticValue===null||(m.state==='AVAILABLE'&&finite(m.diagnosticValue)!==null))))return false;
- const anyMethod=r.methods.some(m=>m.diagnosticValue!==null);
+ const visible=r.methods.filter(m=>m.diagnosticValue!==null);
+ const anyMethod=visible.length>0;
+ if(anyMethod){
+  const withScope=visible.filter(m=>m.scope!=null);
+  if(withScope.length&&(withScope.length!==visible.length||withScope.some(m=>{
+   const scope=methodScope(m.scope);
+   return !scope||!sameScope(scope,{basis:r.basis,currency:r.currency,valuationDate:r.valuationDate});
+  })))return false;
+  if(!withScope.length&&!r.warnings.includes('C75_LEGACY_METHOD_SCOPE_NOT_BOUND'))return false;
+ }
  if(r.reportStatus===STATE.PRELIMINARY_VALUE){
   if(r.stageStatus!=='READY_FOR_DECISION_CONTROL'||finite(r.preliminaryValue)===null||!anyMethod)return false;
  }else if(r.preliminaryValue!==null||(r.reportStatus===STATE.METHOD_INDICATIONS)!==anyMethod)return false;
