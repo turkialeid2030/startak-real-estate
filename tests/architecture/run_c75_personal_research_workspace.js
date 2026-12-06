@@ -125,3 +125,26 @@ const report=(runtime,valuationCase=config)=>buildPersonalResearchReport(options
 console.log('C75_PERSONAL_ANALYTICAL_DRAFT_EXPORT=PASS checks='+checks);
 console.log('C75_PERSONAL_CAN_EXPORT_WITHOUT_ENTERPRISE_P0_APPROVAL=TRUE');
 console.log('C75_OFFICIAL_APPRAISAL_CLAIM=FALSE');
+
+
+(function reportScopeAndSemanticIntegrity(){
+ const rt={caseId:'SCOPE-C75',projectId:config.projectId,stage:{status:'READY_FOR_DECISION_CONTROL',readyForDecisionControl:true,finalValue:1000000,methods:[{method:'MARKET_COMPARABLE',state:'AVAILABLE',indication:{value:1000000}}]}};
+ const valid=report(rt);
+ const hash=require('node:crypto').createHash;
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ function rehash(patch){const changed={...valid,...patch};delete changed.reportHashSha256;changed.reportHashSha256=hash('sha256').update(JSON.stringify(canonical(changed))).digest('hex');return changed;}
+ for(const patch of [{reportLabelAr:'تقييم معتمد'},{reportLabelEn:'Certified appraisal'},{evidenceVerificationStatus:'VERIFIED'},{preliminaryValue:'1000000'},{stageStatus:'HOLD_POLICY'},{methods:[]},{methods:[{...valid.methods[0],state:'HOLD'}]},{generatedAt:'2026-02-30'},{valuationDate:'2026-10-09T00:00:00'}]){
+  assert.equal(verifyPersonalResearchReport(rehash(patch)),false);
+ }
+ assert.throws(()=>report({...rt,projectId:'OTHER'}),/C75_REPORT_SCOPE_MISMATCH/);
+ assert.throws(()=>report({...rt,stage:{...rt.stage,caseId:'OTHER'}}),/C75_REPORT_SCOPE_MISMATCH/);
+ assert.throws(()=>report(rt,{...config,incomePolicy:{...config.incomePolicy,valuationDate:'2026-02-30'}}),/C75_VALUATION_DATE_INVALID/);
+ assert.throws(()=>buildPersonalResearchReport({...options(rt),generatedAt:'2026-10-09T00:00:00'}),/C75_GENERATED_DATE_INVALID/);
+ assert.equal(report({...rt,stage:{...rt.stage,methods:[]}}).preliminaryValue,null);
+ let reads=0;
+ const bad=Object.defineProperty({...valid},'reportHashSha256',{enumerable:true,get(){reads++;return valid.reportHashSha256;}});
+ assert.equal(verifyPersonalResearchReport(bad),false);assert.equal(reads,0);
+ assert.equal(verifyPersonalResearchReport(JSON.parse(JSON.stringify(valid))),true);
+ assert.equal(valid.preliminaryValue,1000000);
+ console.log('C75_REPORT_SCOPE_AND_SEMANTICS=PASS negative=15 positive=1');
+})();

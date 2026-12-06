@@ -3,6 +3,8 @@
 // regulated/public valuation authority. Exports diagnostic values already
 // computed by the canonical existing-building valuation engine only.
 const {sha256Hex}=require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs,strictEvidenceAsOfMs}=require('../validation/strict-calendar-instant');
 const VERSION='C75_PERSONAL_RESEARCH_REPORT_V1';
 const PURPOSE='PERSONAL_INVESTMENT_RESEARCH';
 const STATE=Object.freeze({
@@ -18,9 +20,9 @@ function text(x,max=200){
 function finite(x){return typeof x==='number'&&Number.isFinite(x)?x:null;}
 function codes(x){return Array.isArray(x)?[...new Set(x.filter(y=>typeof y==='string'&&y.length<=120))].slice(0,80):[];}
 function iso(x){
- const d=x instanceof Date?x:new Date(x);
- if(!Number.isFinite(d.getTime()))err('C75_GENERATED_DATE_INVALID');
- return d.toISOString();
+ const ms=strictEvidenceAsOfMs(x);
+ if(!Number.isFinite(ms))err('C75_GENERATED_DATE_INVALID');
+ return new Date(ms).toISOString();
 }
 function freeze(o){
  if(o&&typeof o==='object'&&!Object.isFrozen(o)){
@@ -58,6 +60,9 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
  if(valuationCase!==null&&(typeof valuationCase!=='object'||Array.isArray(valuationCase)))
   err('C75_VALUATION_CASE_INVALID');
  const stage=runtime?.stage;
+ if(runtime?.projectId&&valuationCase?.projectId&&runtime.projectId!==valuationCase.projectId)err('C75_REPORT_SCOPE_MISMATCH');
+ if(stage&&((stage.caseId!=null&&stage.caseId!==runtime.caseId)||(stage.projectId!=null&&stage.projectId!==runtime.projectId)))err('C75_REPORT_SCOPE_MISMATCH');
+ if(valuationCase?.incomePolicy?.valuationDate!=null&&!Number.isFinite(strictCalendarDateMs(valuationCase.incomePolicy.valuationDate)))err('C75_VALUATION_DATE_INVALID');
  if(stage!=null&&(!Array.isArray(stage.methods)||typeof stage.status!=='string'))
   err('C75_STAGE_INVALID');
  const methods=stage?stage.methods.map(methodFromStage).filter(Boolean):[];
@@ -65,7 +70,7 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
  const specialist=Boolean(runtime?.specialistRoute)||
   ['HOSPITALITY','INDUSTRIAL_LOGISTICS'].includes(classification);
  const final=stage?.readyForDecisionControl===true&&
-  stage?.status==='READY_FOR_DECISION_CONTROL'?
+  stage?.status==='READY_FOR_DECISION_CONTROL'&&methods.some(m=>m.diagnosticValue!==null)?
   finite(stage.finalValue):null;
  const state=final!==null?STATE.PRELIMINARY_VALUE:
   methods.some(x=>x.diagnosticValue!==null)?STATE.METHOD_INDICATIONS:
@@ -106,6 +111,7 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
  return freeze({...core,reportHashSha256:coreHash(core)});
 }
 function verifyPersonalResearchReport(r){
+ try{assertPlainJson(r,{maxNodes:500000});}catch{return false;}
  if(!r||typeof r!=='object'||Array.isArray(r))return false;
  const {reportHashSha256,...core}=r;
  if(r.version!==VERSION||r.purpose!==PURPOSE||
@@ -115,7 +121,18 @@ function verifyPersonalResearchReport(r){
   r.externalGoLiveGateRequiredForPersonalExport!==false||
   !Array.isArray(r.warnings)||!Array.isArray(r.methods)||
   !/^[a-f0-9]{64}$/.test(reportHashSha256||''))return false;
- if(r.reportStatus!==STATE.PRELIMINARY_VALUE&&r.preliminaryValue!==null)return false;
+ if(r.reportLabelAr!=='دراسة تحليلية شخصية أولية — غير معتمدة'||
+  r.reportLabelEn!=='Personal preliminary analytical study — not a certified appraisal'||
+  r.evidenceVerificationStatus!=='USER_SUPPLIED_OR_ENGINE_DIAGNOSTIC_NOT_INDEPENDENTLY_VERIFIED'||
+  !Number.isFinite(strictCalendarDateMs(r.generatedAt))||
+  (r.valuationDate!==null&&!Number.isFinite(strictCalendarDateMs(r.valuationDate)))||
+  !r.warnings.every(w=>typeof w==='string')||
+  !r.methods.every(m=>m&&typeof m.method==='string'&&m.method.trim()&&typeof m.state==='string'&&
+    (m.diagnosticValue===null||(m.state==='AVAILABLE'&&finite(m.diagnosticValue)!==null))))return false;
+ const anyMethod=r.methods.some(m=>m.diagnosticValue!==null);
+ if(r.reportStatus===STATE.PRELIMINARY_VALUE){
+  if(r.stageStatus!=='READY_FOR_DECISION_CONTROL'||finite(r.preliminaryValue)===null||!anyMethod)return false;
+ }else if(r.preliminaryValue!==null||(r.reportStatus===STATE.METHOD_INDICATIONS)!==anyMethod)return false;
  try{return coreHash(core)===reportHashSha256;}catch{return false;}
 }
 function escapeHtml(x){
