@@ -125,3 +125,70 @@ const report=(runtime,valuationCase=config)=>buildPersonalResearchReport(options
 console.log('C75_PERSONAL_ANALYTICAL_DRAFT_EXPORT=PASS checks='+checks);
 console.log('C75_PERSONAL_CAN_EXPORT_WITHOUT_ENTERPRISE_P0_APPROVAL=TRUE');
 console.log('C75_OFFICIAL_APPRAISAL_CLAIM=FALSE');
+
+
+(function reportScopeAndSemanticIntegrity(){
+ const rt={caseId:'SCOPE-C75',projectId:config.projectId,stage:{status:'READY_FOR_DECISION_CONTROL',readyForDecisionControl:true,finalValue:1000000,methods:[{method:'MARKET_COMPARABLE',state:'AVAILABLE',indication:{value:1000000}}]}};
+ const valid=report(rt);
+ const hash=require('node:crypto').createHash;
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ function rehash(patch){const changed={...valid,...patch};delete changed.reportHashSha256;changed.reportHashSha256=hash('sha256').update(JSON.stringify(canonical(changed))).digest('hex');return changed;}
+ for(const patch of [{reportLabelAr:'تقييم معتمد'},{reportLabelEn:'Certified appraisal'},{evidenceVerificationStatus:'VERIFIED'},{preliminaryValue:'1000000'},{stageStatus:'HOLD_POLICY'},{methods:[]},{methods:[{...valid.methods[0],state:'HOLD'}]},{generatedAt:'2026-02-30'},{valuationDate:'2026-10-09T00:00:00'}]){
+  assert.equal(verifyPersonalResearchReport(rehash(patch)),false);
+ }
+ assert.throws(()=>report({...rt,projectId:'OTHER'}),/C75_REPORT_SCOPE_MISMATCH/);
+ assert.throws(()=>report({...rt,stage:{...rt.stage,caseId:'OTHER'}}),/C75_REPORT_SCOPE_MISMATCH/);
+ assert.throws(()=>report(rt,{...config,incomePolicy:{...config.incomePolicy,valuationDate:'2026-02-30'}}),/C75_VALUATION_DATE_INVALID/);
+ assert.throws(()=>buildPersonalResearchReport({...options(rt),generatedAt:'2026-10-09T00:00:00'}),/C75_GENERATED_DATE_INVALID/);
+ assert.equal(report({...rt,stage:{...rt.stage,methods:[]}}).preliminaryValue,null);
+ let reads=0;
+ const bad=Object.defineProperty({...valid},'reportHashSha256',{enumerable:true,get(){reads++;return valid.reportHashSha256;}});
+ assert.equal(verifyPersonalResearchReport(bad),false);assert.equal(reads,0);
+ assert.equal(verifyPersonalResearchReport(JSON.parse(JSON.stringify(valid))),true);
+ assert.equal(valid.preliminaryValue,1000000);
+ console.log('C75_REPORT_SCOPE_AND_SEMANTICS=PASS negative=15 positive=1');
+})();
+
+
+(function canonicalMethodScopeDoesNotInheritIncomePolicy(){
+ const indication={value:2000000,basis:'FAIR_VALUE',currency:'USD',valuationDate:'2026-10-08'};
+ const method={method:'COST_DEPRECIATED_REPLACEMENT',state:'AVAILABLE',indication};
+ const runtime={caseId:'SCOPE-METHOD',projectId:config.projectId,stage:{status:'READY_FOR_DECISION_CONTROL',readyForDecisionControl:true,finalValue:2000000,methods:[method]}};
+ const r=report(runtime);
+ assert.equal(r.currency,'USD');assert.equal(r.basis,'FAIR_VALUE');assert.equal(r.valuationDate,'2026-10-08');
+ assert.equal(r.preliminaryValue,2000000);assert.equal(verifyPersonalResearchReport(r),true);
+ assert.ok(htmlReport(r,{locale:'en'}).includes('2,000,000 USD'));
+ const mix=(second)=>report({...runtime,stage:{...runtime.stage,methods:[method,second]}});
+ const other={method:'MARKET_COMPARABLE',state:'AVAILABLE',indication:{...indication}};
+ for(const patch of [{currency:'SAR'},{basis:'MARKET_VALUE'},{valuationDate:'2026-10-09'},{valuationDate:'2026-02-30'},{currency:undefined}]){
+  const mixed=mix({...other,indication:{...indication,...patch}});
+  assert.equal(mixed.preliminaryValue,null);assert.equal(mixed.methods.every(m=>m.diagnosticValue===null),true);
+  assert.ok(mixed.warnings.includes('C75_METHOD_SCOPE_MISMATCH'));
+  assert.equal(verifyPersonalResearchReport(mixed),true);
+ }
+ // B10: an explicitly missing canonical valuation date cannot inherit the case date.
+ for(const valuationDate of [null,undefined,'','2026-02-30']){
+  const undated={...method,indication:{...indication,valuationDate}};
+  if(valuationDate===undefined)delete undated.indication.valuationDate;
+  for(const methods of [[undated],[undated,{...other,indication:{...undated.indication}}],[method,undated]]){
+   const blocked=report({...runtime,stage:{...runtime.stage,methods}});
+   assert.equal(blocked.preliminaryValue,null);
+   assert.equal(blocked.valuationDate,null);
+   assert.equal(blocked.currency,null);
+   assert.ok(blocked.methods.every(m=>m.diagnosticValue===null));
+   assert.ok(blocked.warnings.includes('C75_METHOD_SCOPE_MISMATCH'));
+   assert.equal(verifyPersonalResearchReport(JSON.parse(JSON.stringify(blocked))),true);
+   assert.ok(!htmlReport(blocked,{locale:'en'}).includes('2,000,000'));
+  }
+ }
+ console.log('B10_UNDATED_CANONICAL_SCOPE=PASS scenarios=12');
+ const partial=mix({...other,indication:{value:1000000}});
+ assert.equal(partial.preliminaryValue,null);assert.equal(partial.currency,null);
+ const same=mix(other);assert.equal(same.currency,'USD');assert.equal(verifyPersonalResearchReport(same),true);
+ const {digest,buildPersonalFinancialStudy,verifyPersonalFinancialStudy,htmlFinancialStudy}=require('../../src/app/personal-financial-study');
+ const combined=buildPersonalFinancialStudy({mode:'building',inputs:legacyInput,assumptionModelVersion:'LEGACY',valuationCase:config,runtime,generatedAt:stamp});
+ assert.equal(combined.currency,'SAR');assert.equal(combined.valuationReport.currency,'USD');
+ assert.equal(verifyPersonalFinancialStudy(combined),true);
+ assert.ok(htmlFinancialStudy(combined,{locale:'en'}).includes('2,000,000 USD'));
+ console.log('C75_CANONICAL_METHOD_SCOPE=PASS mixed_and_partial_scope_rejected=true separate_financial_currency=true');
+})();

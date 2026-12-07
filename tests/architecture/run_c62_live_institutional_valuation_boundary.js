@@ -178,3 +178,22 @@ console.log('C62_RESTORED_INPUT_BOUNDARY=PASS checks='+restoredBoundaryChecks+' 
 console.log('C62_ACTUAL_EXISTING_BUILDING_RUNTIME_BOUNDARY=PASS');
 console.log('C62_REAL_EXTERNAL_SOURCE_AUTHENTICATION=FALSE');
 console.log('C62_FULL_REAL_BROWSER_UAT_OR_OFFICIAL_EXPORT=FALSE');
+
+
+// C62 stage/claim scope and precise timestamp matching; no promotion to authority.
+for(const patch of [{caseId:'OTHER'},{projectId:'OTHER'}]){
+ const held=assessInstitutionalValuationDecisionBoundary({request,stage:{...stage,...patch}});
+ assert.equal(held.arithmeticPreliminaryValueSar,null);
+ assert.equal(held.transactionAuthorized,false);
+}
+let c62Reads=0;
+const unsafeClaim=Object.defineProperty({},'specialist',{enumerable:true,get(){c62Reads++;return {};}});
+assert.equal(assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence:unsafeClaim}).arithmeticPreliminaryValueSar,null);
+assert.equal(c62Reads,0);
+for(const valuationDate of ['2026-09-05T01:00:00Z','2026-09-05T00:00:00','2026-02-30']){
+ const held=assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence:{specialist:{caseId:request.caseId,assetType:'HOTEL_FULL_SERVICE',valuationDate}}});
+ assert(held.blockers.includes('C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH'));
+}
+const mixed=assessInstitutionalValuationDecisionBoundary({request:{...request,projectProfile:{...request.projectProfile,assetClasses:['HOSPITALITY','INDUSTRIAL_LOGISTICS']}},stage,institutionalEvidence:{specialist:{caseId:request.caseId,assetType:'HOTEL_FULL_SERVICE',valuationDate:'2026-09-05'}}});
+assert(mixed.blockers.includes('C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH'));
+console.log('C62_REPORT_HANDOFF_SCOPE=PASS negative=7');

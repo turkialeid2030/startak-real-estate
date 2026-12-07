@@ -135,3 +135,48 @@ assert.equal(blockedStage.readyForDecisionControl, false);
 assert.equal(blockedStage.finalValue, null);
 
 console.log('C54_MARKET_COMPARABLE_DECISION_GATE=PASS');
+
+
+// Direct JSON callers and saved requests must not be able to override
+// adjusted value, net adjustment or explicit weights after factory creation.
+const canonicalRows=[comparable('INTEGRITY-A'),comparable('INTEGRITY-B')];
+const copy=x=>JSON.parse(JSON.stringify(x));
+assert.equal(indication(copy(canonicalRows)).value,1000000);
+const explicitRows=canonicalRows.map(x=>({...x,weight:0.5}));
+assert.equal(calculateMarketComparableIndication({comparables:explicitRows,subjectArea:100,basis:BASIS_OF_VALUE.MARKET_VALUE,valuationDate:date,weightingPolicy:WEIGHTING_POLICY.EXPLICIT}).value,1000000);
+const forgedPatches=[
+  {adjustedUnitValue:100000000},
+  {adjustedUnitValue:-1},
+  {netAdjustment:0.5},
+  {unitValue:1},
+  {adjustments:[{factor:'SIZE',percent:0.5}]},
+  {weight:-0.5},
+  {weight:1.5},
+  {weight:'0.5'},
+  {comparableId:' INTEGRITY-A '},
+];
+for(const patch of forgedPatches){
+  const rows=copy(canonicalRows);
+  Object.assign(rows[0],patch);
+  assert.throws(()=>indication(rows),TypeError);
+  assert.throws(()=>assessMarketComparableDecisionReadiness({comparables:rows,basis:BASIS_OF_VALUE.MARKET_VALUE,valuationDate:date}),TypeError);
+  const req=createValuationRequest({
+    ...blockedRequest,methodInputs:{
+      [VALUATION_METHOD.MARKET_COMPARABLE]:{
+        comparables:rows,subjectArea:100,basis:BASIS_OF_VALUE.MARKET_VALUE,
+        valuationDate:date,currency:'SAR',weightingPolicy:WEIGHTING_POLICY.EQUAL,
+      }
+    },
+  });
+  const stage=orchestrateValuationStage(req);
+  const method=stage.methods.find(x=>x.method===VALUATION_METHOD.MARKET_COMPARABLE);
+  assert.equal(method.state,METHOD_STATE.HOLD);
+  assert.equal(stage.readyForDecisionControl,false);
+  assert.equal(stage.finalValue,null);
+}
+let accessorReads=0;
+const accessorRows=copy(canonicalRows);
+Object.defineProperty(accessorRows[0],'adjustedUnitValue',{enumerable:true,get(){accessorReads++;return 1;}});
+assert.throws(()=>indication(accessorRows),/MARKET_COMPARABLE_INPUT_JSON_INVALID/);
+assert.equal(accessorReads,0);
+console.log('C54_MARKET_COMPARABLE_DERIVED_INTEGRITY=PASS negative=10 positive=2 synthetic=true');

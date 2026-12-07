@@ -86,6 +86,28 @@ const MARKET_COMPARABLE_DECISION_STATUS = Object.freeze({
 });
 
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+
+// Reconstruct the derived values at the trust boundary. A caller can pass
+// a JSON object directly (including through the valuation orchestrator),
+// so factory freezing is not a substitute for input integrity.
+function assertComparableInputs(comparables) {
+  try { assertPlainJson(comparables, {maxNodes:500000}); }
+  catch (_) { throw new TypeError('MARKET_COMPARABLE_INPUT_JSON_INVALID'); }
+  if (!Array.isArray(comparables)) throw new TypeError('MARKET_COMPARABLE_INPUT_ARRAY_REQUIRED');
+  for (const item of comparables) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new TypeError('MARKET_COMPARABLE_RECORD_INVALID');
+    }
+    const rebuilt = createComparable(item);
+    if (!Number.isFinite(rebuilt.adjustedUnitValue) || rebuilt.adjustedUnitValue <= 0
+      || ['comparableId','unitValue','netAdjustment','adjustedUnitValue','weight','transactionDate','sourceRef']
+        .some(key => item[key] !== rebuilt[key])) {
+      throw new TypeError('MARKET_COMPARABLE_DERIVED_INPUT_MISMATCH');
+    }
+  }
+}
+
 
 function validObservedDate(value) {
   return Number.isFinite(strictCalendarDateMs(value));
@@ -98,6 +120,9 @@ function validObservedDate(value) {
  */
 function assessMarketComparableDecisionReadiness({ comparables, basis, valuationDate }) {
   const blockers = [];
+  assertComparableInputs(comparables);
+  if (![BASIS_OF_VALUE.MARKET_VALUE, BASIS_OF_VALUE.FAIR_VALUE, BASIS_OF_VALUE.MARKET_RENT].includes(basis))
+    throw new TypeError('MARKET_COMPARABLE_DECISION_BASIS_INVALID');
   const requiredStatus = basis === BASIS_OF_VALUE.MARKET_RENT
     ? TRANSACTION_STATUS.EXECUTED_LEASE
     : TRANSACTION_STATUS.EXECUTED_SALE;
@@ -157,6 +182,7 @@ function calculateMarketComparableIndication({
   currency = 'SAR',
 }) {
   if (!Array.isArray(comparables) || comparables.length < 2) throw new TypeError('at least two comparables are required');
+  assertComparableInputs(comparables);
   requirePositive(subjectArea, 'subjectArea');
   if (![BASIS_OF_VALUE.MARKET_VALUE, BASIS_OF_VALUE.FAIR_VALUE, BASIS_OF_VALUE.MARKET_RENT].includes(basis)) {
     throw new TypeError('market comparable approach supports MARKET_VALUE, FAIR_VALUE, or MARKET_RENT');

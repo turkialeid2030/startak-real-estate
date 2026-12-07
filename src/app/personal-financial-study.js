@@ -1,5 +1,6 @@
 'use strict';
 const { sha256Hex } = require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 const { calculateUiInvestmentState } = require('../assumptions/ui-integration-controller');
 const { buildPersonalResearchReport, verifyPersonalResearchReport } = require('./personal-investment-research-report');
 const { buildUserEnteredZakatLayer } = require('../zakat/user-entered-zakat');
@@ -182,13 +183,53 @@ function buildPersonalFinancialStudy({ mode, inputs, assumptionModelVersion, zak
     },
     valuationEditorDraft: snapshot(valuationEditorDraft),
   };
-  return freeze({ ...core, reportHashSha256: digest(core) });
+  // Hash the exact serializable export, rather than a different in-memory
+  // representation with undefined or nonfinite fields silently omitted.
+  const normalized=snapshot(core);
+  // Keep the canonical current-result reference shared by both report paths.
+  // JSON roundtrips preserve equality (not identity); the verifier separately
+  // checks the mirrored value. Do not clone the two aliases independently.
+  if(normalized.financial.mode==='building'&&normalized.financial.results&&
+     Object.hasOwn(normalized.financial.results,'purchaseAlternative')){
+    normalized.financial.purchaseAlternative=normalized.financial.results.purchaseAlternative;
+  }
+  return freeze({ ...normalized, reportHashSha256: digest(normalized) });
 }
 function verifyPersonalFinancialStudy(report) {
+  try{assertPlainJson(report,{maxDepth:48,maxNodes:1000000});}catch{return false;}
   if (!report || report.version !== VERSION || report.purpose !== 'PERSONAL_INVESTMENT_RESEARCH'
       || report.professionalAppraisalClaim !== false || report.transactionAuthorityClaim !== false
       || report.financial?.usesPreviousValidResults !== false
       || !verifyPersonalResearchReport(report.valuationReport)) return false;
+  const f=report.financial, v=report.valuationReport;
+  if(!f||!['building','land'].includes(f.mode)||report.currency!=='SAR'||f.currency!=='SAR'||
+     !f.inputs||typeof f.inputs!=='object'||Array.isArray(f.inputs)||
+     !Array.isArray(f.annualCashflows)||!f.personalResearchIntegrity||
+     !/^[a-f0-9]{64}$/.test(report.reportHashSha256||'')||
+     !/^[a-f0-9]{64}$/.test(report.inputFingerprintSha256||''))return false;
+  // The report deliberately duplicates fields for the legacy renderer.
+  // Every duplicate must equal the verified nested valuation record, apart
+  // from the enclosing report's version and financial currency.
+  for(const key of Object.keys(v)){
+    if(['version','currency','reportHashSha256'].includes(key))continue;
+    if(!Object.hasOwn(report,key)||digest(report[key])!==digest(v[key]))return false;
+  }
+  if((v.preliminaryValue!==null||v.methods.some(m=>m.diagnosticValue!==null))&&
+     (f.mode!=='building'||typeof v.currency!=='string'||!/^[A-Z]{3}$/.test(v.currency)||f.results===null))return false;
+  const expectedAlternative=f.mode==='building'&&f.results?f.results.purchaseAlternative??null:null;
+  if(digest(f.purchaseAlternative)!==digest(expectedAlternative))return false;
+  const integrity=f.personalResearchIntegrity;
+  for(const key of ['independentlyVerifiedMarketAccuracy','realDataSourceVerified',
+    'financialDecisionAuthorized','professionalValuationCertified','commercialProductionAuthorized']){
+    if(integrity[key]!==false)return false;
+  }
+  if(integrity.externalReviewRequiredBeforeIrreversibleDecision!==true)return false;
+  if(f.results===null&&(f.governance!==null||f.payback!==null||f.annualCashflows.length||
+    f.experiments!==null||f.timingBasis!==null))return false;
+  if(f.results?.financialModelStatus==='VALID'){
+    const replay=evaluatePersonalResearchReadiness({mode:f.mode,inputs:f.inputs,results:f.results,validationError:f.error});
+    if(digest(replay)!==digest(integrity))return false;
+  }
   const { reportHashSha256, ...core } = report;
   return digest(core) === reportHashSha256;
 }
@@ -311,7 +352,8 @@ function htmlFinancialStudy(report, { locale = 'ar-SA' } = {}) {
   const scenarios = (f.experiments?.scenarios || []).map(item => '<tr><td>' + h(scenarioNames[item.name]) + '</td><td>' + h(percent(item.metrics.irr)) + '</td><td>' + h(money(item.metrics.npv)) + '</td><td>' + h(changesText(item.appliedChanges)) + (item.error ? '<br>' + diagnostic(item.error.code) : '') + '</td></tr>').join('');
   const blockers = [...new Set([...(r.incompleteInputs || []), ...(r.failedHardGates || []), ...report.warnings])];
   const error = f.error ? '<p>' + h(ar ? f.error.messageAr : f.error.messageEn) + ' ' + diagnostic(f.error.code) + ' <code>' + h(f.error.field) + '</code></p>' : '';
-  const stageRows = report.methods.map(m => '<tr><td>' + h(m.method) + '</td><td>' + diagnostic(m.state) + '</td><td>' + h(money(m.diagnosticValue)) + '</td></tr>').join('');
+  const valuationMoney=value=>finite(value)===null?number(value):number(value)+' '+report.valuationReport.currency;
+  const stageRows = report.methods.map(m => '<tr><td>' + h(m.method) + '</td><td>' + diagnostic(m.state) + '</td><td>' + h(valuationMoney(m.diagnosticValue)) + '</td></tr>').join('');
   const z = f.zakat.layer;
   const zakatRows = z ? rows([
     [words('الزكاة السنوية المدخلة', 'User-entered annual Zakat'), money(z.annualZakatAmount)],

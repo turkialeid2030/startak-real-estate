@@ -132,6 +132,22 @@ function mockProvider(store) {
   assert.strictEqual(valuationPlan.toWrite.length, 1);
   assert.deepStrictEqual(valuationPlan.toWrite[0].record.valuationCase, extended.valuationCase);
 
+  // Restore must retain jurisdiction and reject accessor/cyclic/ambiguous
+  // extensions before they can be copied into trusted runtime state.
+  const {draftFromValuationCase,buildValuationCaseFromDraft}=require('../../src/app/valuation-case-draft');
+  const {updateValuationEditorDraft}=require('../../src/app/valuation-editor-draft');
+  const editor=updateValuationEditorDraft(null,'base',draftFromValuationCase(extended.valuationCase));
+  const withDraft={...extended,valuationEditorDraft:editor,id:'with-jurisdiction-draft'};
+  const restoredWithDraft=planRestore({format:BACKUP_FORMAT,backupVersion:3,deals:[withDraft]},[],new Map()).toWrite[0].record;
+  assert.deepStrictEqual(buildValuationCaseFromDraft(restoredWithDraft.valuationEditorDraft.base),extended.valuationCase);
+  let reads=0;
+  const getter=Object.defineProperty({...extended.valuationCase},'institutionalEvidence',{enumerable:true,get(){reads++;return {};}});
+  const cycle={...extended.valuationCase};cycle.institutionalEvidence=cycle;
+  for(const x of [getter,cycle,{...extended.valuationCase,institutionalEvidence:{a:undefined}},{...extended.valuationCase,institutionalEvidence:JSON.parse('{"__proto__":{"approved":true}}')}]) {
+    assert.throws(()=>validateSavedDealRecord({...extended,valuationCase:x}),err=>err.reasonCode==='INVALID_VALUATION_CASE');
+  }
+  assert.equal(reads,0);
+  console.log('VALUATION_RESTORE_JURISDICTION_AND_JSON_BOUNDARY=PASS positive=1 negative=4');
   console.log('VALUATION_CASE_SAVED_DEAL_COMPATIBILITY_V1=PASS');
 })().catch((error) => {
   console.error(error);

@@ -76,3 +76,28 @@ assert.strictEqual(invalidCost.status, WORKFLOW_RECONCILIATION_STATUS.HOLD);
 assert.ok(invalidCost.blockers.some((item) => item.startsWith('TRANSACTION_COSTS_INVALID:')));
 
 console.log('financial_integrity_p5_workflow_reconciliation: PASS');
+
+
+// P5 must not qualify a net investment NPV as a comparable gross property
+// value, nor compare different dates/currencies or unsafe transaction costs.
+assert.strictEqual(qualified.status,WORKFLOW_RECONCILIATION_STATUS.REVIEW_REQUIRED);
+assert.ok(qualified.warnings.includes('DCF_INITIAL_OUTFLOW_VALUE_BASIS_REVIEW_REQUIRED'));
+assert.strictEqual(qualified.readyForDecisionControl,false);
+for(const valuationDate of [null,'2026-09-26','2026-02-30','2026-09-25T00:00:00']){
+ const result=reconcileGovernedAcquisitionValuation({directCapInput:{...directCapInput,valuationDate},dcfInput,materialVarianceThreshold:0.5});
+ assert.strictEqual(result.status,WORKFLOW_RECONCILIATION_STATUS.HOLD);
+ assert.strictEqual(result.reconciliation,null);
+ assert.ok(result.blockers.includes('METHOD_VALUATION_DATE_MISMATCH'));
+}
+const currencyHold=reconcileGovernedAcquisitionValuation({directCapInput:{...directCapInput,currency:'USD'},dcfInput,materialVarianceThreshold:0.5});
+assert.strictEqual(currencyHold.status,WORKFLOW_RECONCILIATION_STATUS.HOLD);
+assert.ok(currencyHold.blockers.includes('METHOD_CURRENCY_MISMATCH'));
+let costReads=0;
+const unsafeCosts=Object.defineProperty({},'rettSar',{enumerable:true,get(){costReads++;return 100;}});
+assert.throws(()=>normalizeTransactionCosts(unsafeCosts));
+assert.strictEqual(costReads,0);
+assert.throws(()=>normalizeTransactionCosts({rettSar:1e308,vatSar:1e308}));
+const equivalentDate=reconcileGovernedAcquisitionValuation({directCapInput:{...directCapInput,valuationDate:'2026-09-25T03:00:00+03:00'},dcfInput,materialVarianceThreshold:0.5});
+assert.strictEqual(equivalentDate.status,WORKFLOW_RECONCILIATION_STATUS.REVIEW_REQUIRED);
+assert.strictEqual(equivalentDate.reconciliation.directCapValueSar,10000000);
+console.log('P5_METHOD_SCOPE_AND_TRANSACTION_COST_INTEGRITY=PASS negative=8 positive=1');

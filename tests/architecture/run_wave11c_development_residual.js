@@ -260,3 +260,34 @@ check(engineSource.includes('totalGdvSar - totalDevelopmentCostsSar - totalFinan
 check(engineSource.includes('discountingApplied: false'), 'no hidden discounting must be encoded');
 
 console.log(`WAVE_11C_DEVELOPMENT_RESIDUAL=PASS checks=${checks}`);
+
+
+const {verifyEconomicComponentIntegrity,verifyRequiredDeveloperReturnIntegrity}=require('../../src/development/development-property');
+function rehashDevRecord(record,key,patch){
+ const x={...record,...patch};delete x[key];x[key]=sha256(x);return x;
+}
+const first=packet.gdvComponents[0];
+check(!verifyEconomicComponentIntegrity(rehashDevRecord(first,'componentHashSha256',{componentType:'INVALID'})),'unsupported economic type');
+check(!verifyEconomicComponentIntegrity(rehashDevRecord(first,'componentHashSha256',{month:-1})),'invalid component month');
+check(!verifyRequiredDeveloperReturnIntegrity(rehashDevRecord(packet.requiredDeveloperReturn,'developerReturnHashSha256',{automaticDeveloperReturnEstimated:true})),'no auto-return authority');
+const wrongGroup=baseComponents();wrongGroup.gdv=[wrongGroup.costs[0]];wrongGroup.costs=[wrongGroup.costs[1]];
+equal(buildPacket({components:wrongGroup}).status,DEVELOPMENT_RESIDUAL_INPUT_STATUS.HOLD_INTEGRITY,'cost cannot be treated as revenue');
+function rehashDevPacket(patch){
+ const x={...packet,...patch};
+ const excluded=['developmentResidualInputHashSha256','status','blockers','readyForCanonicalResidualCalculation','automaticGdvEstimated','automaticCostEstimated','automaticFinanceCostEstimated','automaticDeveloperReturnEstimated','automaticLandValueSelection','canonicalEngineInputsWritten','finalValuationConclusionEstablished','certifiedValuationEstablished','transactionAuthorized','semantics'];
+ x.developmentResidualInputHashSha256=sha256(Object.fromEntries(Object.entries(x).filter(([key])=>!excluded.includes(key))));
+ return x;
+}
+for(const patch of [
+ {transactionAuthorized:true},{terminalMonth:1},
+ {gdvComponents:[packet.developmentCostComponents[0]]},
+ {gdvComponents:[first,first]},
+ {gdvComponents:[rehashDevRecord(first,'componentHashSha256',{caseId:'OTHER-CASE'})]},
+ {valuationDate:'2026-02-30'},
+]){
+ const x=rehashDevPacket(patch);
+ check(!verifyDevelopmentResidualInputIntegrity(x),'invalid rehashed residual packet');
+ equal(calculateDevelopmentResidualLandValue(x).status,DEVELOPMENT_RESIDUAL_RESULT_STATUS.INVALID_INPUT_PACKET);
+}
+equal(calculateDevelopmentResidualLandValue(JSON.parse(JSON.stringify(packet))).residualLandValueSar,9000000,'valid JSON roundtrip unchanged');
+console.log('DEVELOPMENT_CANONICAL_GROUP_AND_PACKET_BATCH=PASS negative=10 positive=1');
