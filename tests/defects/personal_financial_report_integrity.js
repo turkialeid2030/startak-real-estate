@@ -80,3 +80,34 @@ altered.reportHashSha256=digest(altered);
 assert.equal(verifyPersonalFinancialStudy(altered),false);
 assert.equal(verifyPersonalFinancialStudy(JSON.parse(JSON.stringify(lowerPrice))),true);
 console.log('PERSONAL_FINANCIAL_CANONICAL_PURCHASE_ALIAS=PASS');
+
+
+// B15: the combined report's derived financial displays must agree with
+// canonical results and inputs even after its unkeyed digest is recomputed.
+{
+ let cases=0;
+ for(const [mode,name] of [['building','RE-GOLD-002-U'],['land','RE-GOLD-001-U']]){
+  const clean=buildPersonalFinancialStudy({mode,inputs:source(name),assumptionModelVersion:'LEGACY',generatedAt:at});
+  assert.equal(verifyPersonalFinancialStudy(JSON.parse(JSON.stringify(clean))),true);
+  const mutations=[
+   f=>{f.annualCashflows[1].unleveredCashflow=987654321.12;},
+   f=>{f.annualCashflows[1].year=99;},
+   f=>{f.annualCashflows=[];},
+   f=>{f.timingBasis={synthetic:'incorrect'};},
+   f=>{f.modelScope={synthetic:'incorrect'};},
+   f=>{f.payback={synthetic:'incorrect'};},
+   f=>{f.geometryReview={synthetic:'incorrect'};},
+   f=>{f.status='CERTIFIED';},
+  ];
+  for(const mutate of mutations){
+   const changed=JSON.parse(JSON.stringify(clean));
+   mutate(changed.financial);
+   delete changed.reportHashSha256;
+   changed.reportHashSha256=digest(changed);
+   assert.equal(verifyPersonalFinancialStudy(changed),false);
+   assert.throws(()=>htmlFinancialStudy(changed),/PERSONAL_FINANCIAL_DIGEST_INVALID/);
+   cases++;
+  }
+ }
+ console.log('B15_FINANCIAL_DERIVED_MIRRORS=PASS negative='+cases+' positive=2');
+}
