@@ -43,7 +43,7 @@ function methodScope(indication){
  if(!indication||!['basis','currency','valuationDate'].some(k=>Object.hasOwn(indication,k)))return null;
  if(!Object.values(BASIS_OF_VALUE).includes(indication.basis)||
    typeof indication.currency!=='string'||!/^[A-Z]{3}$/.test(indication.currency)||
-   (indication.valuationDate!==null&&!Number.isFinite(strictCalendarDateMs(indication.valuationDate))))return false;
+   !Number.isFinite(strictCalendarDateMs(indication.valuationDate)))return false;
  return {basis:indication.basis,currency:indication.currency,valuationDate:indication.valuationDate};
 }
 function sameScope(a,b){

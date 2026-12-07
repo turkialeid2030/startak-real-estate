@@ -166,6 +166,22 @@ console.log('C75_OFFICIAL_APPRAISAL_CLAIM=FALSE');
   assert.ok(mixed.warnings.includes('C75_METHOD_SCOPE_MISMATCH'));
   assert.equal(verifyPersonalResearchReport(mixed),true);
  }
+ // B10: an explicitly missing canonical valuation date cannot inherit the case date.
+ for(const valuationDate of [null,undefined,'','2026-02-30']){
+  const undated={...method,indication:{...indication,valuationDate}};
+  if(valuationDate===undefined)delete undated.indication.valuationDate;
+  for(const methods of [[undated],[undated,{...other,indication:{...undated.indication}}],[method,undated]]){
+   const blocked=report({...runtime,stage:{...runtime.stage,methods}});
+   assert.equal(blocked.preliminaryValue,null);
+   assert.equal(blocked.valuationDate,null);
+   assert.equal(blocked.currency,null);
+   assert.ok(blocked.methods.every(m=>m.diagnosticValue===null));
+   assert.ok(blocked.warnings.includes('C75_METHOD_SCOPE_MISMATCH'));
+   assert.equal(verifyPersonalResearchReport(JSON.parse(JSON.stringify(blocked))),true);
+   assert.ok(!htmlReport(blocked,{locale:'en'}).includes('2,000,000'));
+  }
+ }
+ console.log('B10_UNDATED_CANONICAL_SCOPE=PASS scenarios=12');
  const partial=mix({...other,indication:{value:1000000}});
  assert.equal(partial.preliminaryValue,null);assert.equal(partial.currency,null);
  const same=mix(other);assert.equal(same.currency,'USD');assert.equal(verifyPersonalResearchReport(same),true);
