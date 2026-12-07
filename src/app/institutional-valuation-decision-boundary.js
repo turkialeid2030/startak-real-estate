@@ -77,8 +77,10 @@ function check(method,request,claims,assetClass){
 function assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence=null}={}){
  const isRecord=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
  let validEvidence=true;
- try{assertPlainJson(institutionalEvidence,{maxNodes:500000});}catch{validEvidence=false;}
- const classes=request?.projectProfile?.assetClasses;
+ try{
+   for(const value of [request,stage,institutionalEvidence])assertPlainJson(value,{maxNodes:500000});
+ }catch{validEvidence=false;}
+ const classes=validEvidence?request?.projectProfile?.assetClasses:null;
  if(!validEvidence||!isRecord(request)||!isRecord(stage)||!isRecord(request.projectProfile)||
    typeof request.caseId!=='string'||!request.caseId.trim()||typeof request.projectId!=='string'||!request.projectId.trim()||
    (Object.hasOwn(stage,'caseId')&&stage.caseId!==request.caseId)||
@@ -89,6 +91,8 @@ function assessInstitutionalValuationDecisionBoundary({request,stage,institution
    !Array.isArray(stage.methods)||Array.from(stage.methods).some(m=>!isRecord(m)||
       !Object.values(VALUATION_METHOD).includes(m.method)||!Object.values(METHOD_STATE).includes(m.state))||
    new Set(stage.methods.map(m=>m.method)).size!==stage.methods.length||
+   stage.methods.some(m=>m.state===METHOD_STATE.AVAILABLE&&(!isRecord(request.methodInputs)||
+      !Object.hasOwn(request.methodInputs,m.method)||!isRecord(request.methodInputs[m.method])))||
    (institutionalEvidence!==null&&!isRecord(institutionalEvidence))){
    const invalid={version:VERSION,status:STATUS.HOLD,blockers:['C62_LIVE_RUNTIME_INPUT_REQUIRED'],
      arithmeticPreliminaryValueSar:null,methodChecks:[],specialistStatus:null,
