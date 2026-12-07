@@ -659,5 +659,36 @@ const depreciationRecords = [
     }
     const missing=c3iClone(all);delete missing.methodInputPacketsByIndicationId[id];assert.equal(c3iArithmetic(missing).status,'HOLD_METHOD_REPLAY');c3iHeld(c3iEvaluate(missing));rejected++;
   }
+  // B12: a complete arithmetic replay never substitutes for the original source drafts.
+  const {evaluateSourceInputReplay}=require('../../src/valuation-reconciliation/source-input-replay');
+  const sourceScope={caseId:CASE_ID,propertyRef:PROPERTY_REF,valuationDate:VALUATION_DATE};
+  let sourceCases=0;
+  const requireSourceHold=(drafts,expected)=>{
+    const supplied={...all,sourceRebuildsByIndicationId:drafts};
+    const source=evaluateSourceInputReplay(supplied);
+    assert.equal(source.status,'HOLD_SOURCE_INPUT_REPLAY',JSON.stringify(source.blockers));
+    assert.ok(source.blockers.includes(expected),JSON.stringify(source.blockers));
+    assert.deepEqual(source.traces,[]);
+    for(const key of ['suppliedSourceInputsRebuilt','originalSourceInputsIndependentlyRebuilt','sourceAuthenticityIndependentlyVerified','sourceRightsIndependentlyAuthenticated','decisionReady','transactionAuthorized','certifiedValuationEstablished']) assert.equal(source[key],false,key);
+    c3iHeld(c3iEvaluate(supplied));
+    sourceCases++;
+  };
+  const freshDrafts=()=>Object.fromEntries(['MARKET','INCOME','COST'].map(id=>[id,{methodInputDraft:{...sourceScope}}]));
+  for(const id of ['MARKET','INCOME','COST']){
+    const missing=freshDrafts();delete missing[id];
+    requireSourceHold(missing,'SOURCE_REPLAY:'+id+':SOURCE_REBUILD_REQUIRED');
+    for(const patch of [{caseId:'SYNTH-WRONG-CASE'},{propertyRef:'SYNTH-WRONG-PROPERTY'},{valuationDate:'2026-09-28T00:00:00Z'}]){
+      const scoped=freshDrafts();Object.assign(scoped[id].methodInputDraft,patch);
+      requireSourceHold(scoped,'SOURCE_REPLAY:'+id+':SOURCE_DRAFT_SCOPE_INVALID');
+    }
+  }
+  const injected=freshDrafts();injected.INCOME.methodInputDraft.professionalNoiResult={};
+  requireSourceHold(injected,'SOURCE_REPLAY:INCOME:SOURCE_DRAFT_MUST_NOT_SUPPLY_DERIVED_NOI');
+  requireSourceHold(freshDrafts(),'SOURCE_REPLAY:MARKET:MARKET_DRAFT_AS_OF_MISMATCH');
+  requireSourceHold(freshDrafts(),'SOURCE_REPLAY:INCOME:INCOME_LEASE_RECORDS_REQUIRED');
+  requireSourceHold(freshDrafts(),'SOURCE_REPLAY:COST:COST_PREPARATION_WINDOW_INVALID');
+  const orphan=freshDrafts();orphan.ORPHAN={methodInputDraft:sourceScope};
+  requireSourceHold(orphan,'SOURCE_REPLAY_ORPHANED_DRAFT');
+  console.log('B12_THREE_APPROACH_SOURCE_REPLAY_FAIL_CLOSED=PASS negative='+sourceCases+' synthetic=true independent_source_authentication=false');
   console.log('C3I_THREE_APPROACH_ARITHMETIC_REPLAY=PASS methods=3 negative='+rejected+' synthetic=true source_rebuild=HOLD authority=false');
 }
