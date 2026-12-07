@@ -73,7 +73,11 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
   err('C75_RUNTIME_INVALID');
  if(valuationCase!==null&&(typeof valuationCase!=='object'||Array.isArray(valuationCase)))
   err('C75_VALUATION_CASE_INVALID');
- const stage=runtime?.stage;
+ // A malformed C62 request/stage is an invalid calculation boundary, not
+ // merely an external professional-approval HOLD. Never replay its values.
+ const boundaryRejected=Array.isArray(runtime?.institutionalDecision?.blockers)&&
+  runtime.institutionalDecision.blockers.includes('C62_LIVE_RUNTIME_INPUT_REQUIRED');
+ const stage=boundaryRejected?null:runtime?.stage;
  if(runtime?.projectId&&valuationCase?.projectId&&runtime.projectId!==valuationCase.projectId)err('C75_REPORT_SCOPE_MISMATCH');
  if(stage&&((stage.caseId!=null&&stage.caseId!==runtime.caseId)||(stage.projectId!=null&&stage.projectId!==runtime.projectId)))err('C75_REPORT_SCOPE_MISMATCH');
  if(valuationCase?.incomePolicy?.valuationDate!=null&&!Number.isFinite(strictCalendarDateMs(valuationCase.incomePolicy.valuationDate)))err('C75_VALUATION_DATE_INVALID');
@@ -116,6 +120,7 @@ function buildPersonalResearchReport({runtime=null,valuationCase=null,generatedA
   ...codes(runtime?.specialistRoute?.blockers),
  ];
  if(runtime?.institutionalDecision?.readyForInstitutionalDecision===false)warnings.push('C62_INSTITUTIONAL_APPROVAL_AND_OFFICIAL_EXPORT_WITHHELD');
+ if(boundaryRejected)warnings.push('C75_C62_INVALID_RUNTIME_WITHHELD');
  if(scopeConflict)warnings.push('C75_METHOD_SCOPE_MISMATCH');
  if(scopedCandidates.length&&!hasCanonicalScope)warnings.push('C75_LEGACY_METHOD_SCOPE_NOT_BOUND');
  if(!stage)warnings.push('NO_QUALIFIED_VALUATION_STAGE');
@@ -163,6 +168,8 @@ function verifyPersonalResearchReport(r){
   !r.warnings.every(w=>typeof w==='string')||
   !r.methods.every(m=>m&&typeof m.method==='string'&&m.method.trim()&&typeof m.state==='string'&&
     (m.diagnosticValue===null||(m.state==='AVAILABLE'&&finite(m.diagnosticValue)!==null))))return false;
+ if(r.warnings.includes('C75_C62_INVALID_RUNTIME_WITHHELD')&&
+  (r.stageStatus!==null||r.methods.length!==0||r.preliminaryValue!==null))return false;
  const visible=r.methods.filter(m=>m.diagnosticValue!==null);
  const anyMethod=visible.length>0;
  if(anyMethod){

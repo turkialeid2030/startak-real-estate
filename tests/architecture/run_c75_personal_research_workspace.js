@@ -192,3 +192,38 @@ console.log('C75_OFFICIAL_APPRAISAL_CLAIM=FALSE');
  assert.ok(htmlFinancialStudy(combined,{locale:'en'}).includes('2,000,000 USD'));
  console.log('C75_CANONICAL_METHOD_SCOPE=PASS mixed_and_partial_scope_rejected=true separate_financial_currency=true');
 })();
+
+
+(function invalidC62BoundaryCannotReplayPersonalReportValues(){
+ const {assessInstitutionalValuationDecisionBoundary}=require('../../src/app/institutional-valuation-decision-boundary');
+ const method='INCOME_DIRECT_CAPITALIZATION';
+ const stage={caseId:'SYNTH-B14',projectId:config.projectId,status:'READY_FOR_DECISION_CONTROL',readyForDecisionControl:true,finalValue:1000000,
+  methods:[{method,state:'AVAILABLE',indication:{value:1000000,basis:'MARKET_VALUE',currency:'SAR',valuationDate:'2026-10-09'}}]};
+ const request={caseId:stage.caseId,projectId:stage.projectId,projectProfile:{assetClasses:['OFFICE'],jurisdiction:{city:'Riyadh'}},
+  methodInputs:{[method]:{valuationDate:'2026-10-09',capitalizationRate:0.08}}};
+ const make=(req,evidence=null)=>report({caseId:stage.caseId,projectId:stage.projectId,stage,
+  institutionalDecision:assessInstitutionalValuationDecisionBoundary({request:req,stage,institutionalEvidence:evidence})});
+ const malformed=[[{...request,methodInputs:{}}],[{...request,methodInputs:{[method]:null}}],
+  [{...request,methodInputs:{[method]:'invalid'}}],[{...request,caseId:'OTHER'}],[request,[]]];
+ for(const [req,evidence] of malformed){
+  const blocked=make(req,evidence);
+  assert.equal(blocked.preliminaryValue,null);
+  assert.deepEqual(blocked.methods,[]);
+  assert.equal(blocked.stageStatus,null);
+  assert.equal(blocked.reportStatus,STATE.INPUTS_REQUIRED);
+  assert.ok(blocked.warnings.includes('C75_C62_INVALID_RUNTIME_WITHHELD'));
+  assert.equal(verifyPersonalResearchReport(JSON.parse(JSON.stringify(blocked))),true);
+  assert.ok(!htmlReport(blocked,{locale:'en'}).includes('1,000,000'));
+ }
+ const valid=make(request);
+ assert.equal(valid.preliminaryValue,1000000);
+ assert.equal(valid.professionalAppraisalClaim,false);
+ assert.ok(valid.warnings.includes('C62_INSTITUTIONAL_APPROVAL_AND_OFFICIAL_EXPORT_WITHHELD'));
+ assert.equal(verifyPersonalResearchReport(valid),true);
+ const forged={...valid,warnings:[...valid.warnings,'C75_C62_INVALID_RUNTIME_WITHHELD']};
+ delete forged.reportHashSha256;
+ const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+ forged.reportHashSha256=require('node:crypto').createHash('sha256').update(JSON.stringify(canonical(forged))).digest('hex');
+ assert.equal(verifyPersonalResearchReport(forged),false);
+ console.log('B14_C62_C75_INVALID_RUNTIME_HANDOFF=PASS negative=5 positive=1 semantic_forgery=1');
+})();
