@@ -216,6 +216,16 @@ function verifyPersonalFinancialStudy(report) {
   }
   if((v.preliminaryValue!==null||v.methods.some(m=>m.diagnosticValue!==null))&&
      (f.mode!=='building'||typeof v.currency!=='string'||!/^[A-Z]{3}$/.test(v.currency)||f.results===null))return false;
+  // Verify the displayed financial mirrors against their canonical inputs/results.
+  // A self-recomputed unkeyed report digest is not proof of this consistency.
+  try {
+    if(digest(f.modelScope)!==digest(financialModelScope(f.mode))||
+       digest(f.geometryReview)!==digest(geometryReview(f.mode,f.inputs))||
+       digest(f.annualCashflows)!==digest(annualRows(f.mode,f.results,f.inputs))||
+       digest(f.timingBasis)!==digest(f.results?.timingBasis||null)||
+       digest(f.payback)!==digest(f.results?paybackDisclosure(f.mode,f.results):null)||
+       (f.results!==null&&f.status!==(f.results.financialModelStatus||'CALCULATED')))return false;
+  }catch{return false;}
   const expectedAlternative=f.mode==='building'&&f.results?f.results.purchaseAlternative??null:null;
   if(digest(f.purchaseAlternative)!==digest(expectedAlternative))return false;
   const integrity=f.personalResearchIntegrity;
