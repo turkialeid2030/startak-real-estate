@@ -13,3 +13,4 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 integrations/zovo/re_fin_reference.py
+      - run: node tests/architecture/run_wave12a_professional_income_noi.js
