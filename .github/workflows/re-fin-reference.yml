@@ -1,0 +1,15 @@
+name: RE-FIN reference qualification
+on:
+  pull_request:
+    paths:
+      - 'integrations/zovo/**'
+      - '.github/workflows/re-fin-reference.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 integrations/zovo/re_fin_reference.py
