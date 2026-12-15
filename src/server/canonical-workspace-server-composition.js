@@ -95,7 +95,15 @@ function normalizeConfig(config = {}) {
   if (config.enableOperationsInspection !== undefined && typeof config.enableOperationsInspection !== 'boolean') {
     throw new TypeError('config.enableOperationsInspection must be boolean');
   }
+  // REVA-enabled hosts must explicitly opt in on a pinned tenant.
+  if (config.requireAppraisalEvidence !== undefined && typeof config.requireAppraisalEvidence !== 'boolean') {
+    throw new TypeError('config.requireAppraisalEvidence must be boolean');
+  }
+  if (config.requireAppraisalEvidence === true && tenantRoutingMode !== TENANT_ROUTING_MODE.PINNED_TENANT) {
+    throw new TypeError('requireAppraisalEvidence requires PINNED_TENANT');
+  }
   const normalized = {
+    requireAppraisalEvidence: config.requireAppraisalEvidence === true,
     enableOperationsInspection: config.enableOperationsInspection === true,
     issuer: requiredString(config.issuer, 'config.issuer'),
     audience: requiredString(config.audience, 'config.audience'),
@@ -145,8 +153,17 @@ function createCanonicalWorkspaceServerRuntime({
   pool,
   fetchImpl = globalThis.fetch,
   requestIdFactory,
+  appraisalEvidenceResolver = null,
 } = {}) {
   const normalizedConfig = normalizeConfig(config);
+  // Server-only injection: never silently fall back to legacy QA on an opted-in host.
+  if (normalizedConfig.requireAppraisalEvidence &&
+      (!appraisalEvidenceResolver || typeof appraisalEvidenceResolver.readForReport !== 'function')) {
+    throw new TypeError('REVA_APPRAISAL_RESOLVER_REQUIRED');
+  }
+  if (!normalizedConfig.requireAppraisalEvidence && appraisalEvidenceResolver !== null) {
+    throw new TypeError('REVA_APPRAISAL_RESOLVER_REQUIRES_EXPLICIT_OPT_IN');
+  }
   const postgresPool = assertPool(pool);
 
   const jwksProvider = createRemoteJwksProvider({
@@ -182,7 +199,11 @@ function createCanonicalWorkspaceServerRuntime({
   // committee votes are not exposed as HTTP operations by this composition.
   const shared = {authenticator, workspaceService: service, requiredTenantId: normalizedConfig.requiredTenantId || undefined};
   const decisionIntelligenceService = createAuthenticatedDecisionIntelligenceService({workspaceService: service});
-  const reportingService = createAuthenticatedReportingService({...shared, standardsHashFn: value => createHash('sha256').update(String(value)).digest('hex')});
+  const reportingService = createAuthenticatedReportingService({
+    ...shared,
+    appraisalEvidenceResolver,
+    standardsHashFn: value => createHash('sha256').update(String(value)).digest('hex'),
+  });
   const investmentCommitteeService = createAuthenticatedInvestmentCommitteeService({...shared, decisionIntelligenceService});
   const operationsService = createAuthenticatedOperationsService({...shared, persistenceCapabilities: storageProvider.capabilities});
   const services = Object.freeze({decisionIntelligenceService, reportingService, investmentCommitteeService, operationsService});
@@ -249,6 +270,7 @@ function createCanonicalWorkspaceServerRuntime({
       allowedOrigins: normalizedConfig.allowedOrigins,
       maxBodyBytes: normalizedConfig.maxBodyBytes,
       enableOperationsInspection: normalizedConfig.enableOperationsInspection,
+      requireAppraisalEvidence: normalizedConfig.requireAppraisalEvidence,
       postgres: normalizedConfig.postgres,
     }),
     authority: AUTHORITY,
