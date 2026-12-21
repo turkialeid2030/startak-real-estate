@@ -18,6 +18,7 @@ const LocalMarketIndicatorPanel=lazy(()=>import('./components/LocalMarketIndicat
 const LocalPolicyShockReviewPanel=lazy(()=>import('./components/LocalPolicyShockReviewPanel.jsx'));
 const LocalUrbanGrowthReviewPanel=lazy(()=>import('./components/LocalUrbanGrowthReviewPanel.jsx'));
 const LocalAssetEfficiencyPanel=lazy(()=>import('./components/LocalAssetEfficiencyPanel.jsx'));
+const ProjectReviewPanel=lazy(()=>import('./components/ProjectReviewPanel.jsx'));
 const LocalSupplementalResearchPanel=lazy(()=>import('./components/LocalSupplementalResearchPanel.jsx'));
 import StrictArabicSurfaceGuard from './components/StrictArabicSurfaceGuard.jsx';
 const { LocaleProvider } = require('./i18n/LocaleContext.js');
@@ -40,7 +41,7 @@ installGlobalHandlers(); // privacy-minimized live Sentry provider
 // and learning remain disabled until they receive an equivalent controlled path.
 function OwnerApplication(){
   // Once opened, preserve mounted workspaces and unsaved drafts across view
-  // switches. A simple-only session does not fetch these ten lazy modules.
+  // switches. A simple-only session does not fetch these deferred modules.
   const [advancedOpened,setAdvancedOpened]=React.useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced');
   return (
     <LocaleProvider defaultLocale="ar-SA">
@@ -103,6 +104,9 @@ function OwnerApplication(){
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
           <div className="mx-auto w-full max-w-7xl px-4"><LocalSupplementalResearchPanel /></div>
         </Suspense>
+      </WorkspaceErrorBoundary>
+      <WorkspaceErrorBoundary surface="project-review">
+        <Suspense fallback={null}><ProjectReviewPanel /></Suspense>
       </WorkspaceErrorBoundary>
       <WorkspaceErrorBoundary surface="canonical">
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">جارٍ تحميل مساحة الحالة…</p>}>

@@ -27,3 +27,13 @@ JSON
 ```
 
 Supply independently prepared labels SUPPORTED, CONTRADICTED or ABSTAIN. Confidence is the stated probability that the selected answer is correct. The binary Brier score averages squared confidence error against actual correctness. Cost per observation is supplied in USD micros. Shortlist takes a JSON object with runs (an array of score inputs), maxCostMicros per run, minimumAccuracy and maximumBrier. It requires identical case labels, reference ID and task for comparison. An answer when abstention was required excludes the run. Self-reported labels and costs cannot establish actual model quality. Research rankings never select a live provider.
+
+## Advanced owner workspace
+
+Open the advanced owner view. Contracts and monthly cash flows uses SAR with up to two decimals. It accepts Western or Arabic-Indic digits. The price and identifier apply to all months. Enter movements separately for each month, including zero for no activity. Limits are 12 contracts and 60 contiguous months. The display recalculates all periods and suppresses results on invalid entries.
+
+Use the encrypted file section to download a validated draft. Reopening it requires the same case reference and passphrase of at least 12 characters. The file holds only the inputs. There is no automatic sync or password recovery. A linked case supplies its reference. Changing the linked case clears inputs. A reference scopes a draft but does not establish identity, ownership or professional review.
+
+Offline model response review accepts up to 100 labelled synthetic observations. Choose a research ID and a listed task, then enter the expected answer, reported answer, confidence percentage and cost in USD micros. Changing the ID or task clears the comparison. No model is contacted. These observations do not qualify a provider or update a financial result.
+
+Run the browser test against the built preview with STARTAK_E2E_URL set to the origin and node tests/e2e/run_project_review.js. It covers Arabic and English on narrow and wide screens and checks a local file round trip.
