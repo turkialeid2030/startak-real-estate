@@ -73,4 +73,3 @@ jobs:
           run_browser webkit || RESULT=1
           exit "$RESULT"
       # Canonical release regression remains independently mandatory via Release Verify.
-

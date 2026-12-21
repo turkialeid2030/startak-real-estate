@@ -6,7 +6,7 @@
 
 Status: **Phase-0 engineering foundation only**
 
-Roadmap: #464  
+Roadmap: #464
 Tracking issue: #470
 
 ## Purpose
