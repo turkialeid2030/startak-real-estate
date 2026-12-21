@@ -1,9 +1,10 @@
+import ResearchReview from './ResearchReview.jsx';
 import React,{useState,useRef,useEffect} from 'react';
 import {usePersonalCaseSession} from './PersonalCaseSessionContext.jsx';
 const {useLocale}=require('../i18n/LocaleContext');
 const book=require('../engines/financial/contract-workspace');
 const {CANDIDATES,TASK}=require('../ai/real-estate-model-candidates');
-const {scoreReview}=require('../ai/offline-model-scoring');
+const {scoreReview,shortlist}=require('../ai/offline-model-scoring');
 
 const button='rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:border-teal-300';
 const primary=button+' bg-teal-300 text-slate-950';
@@ -148,13 +149,25 @@ function ModelReview({t}){
     [TASK.BOUNDED_HIGH_VOLUME_CLASSIFICATION]:t('تصنيف محدود النطاق','Bounded classification')
   };
   const options={SUPPORTED:t('مدعوم','Supported'),CONTRADICTED:t('متعارض','Contradicted'),ABSTAIN:t('امتناع','Abstain')};
-  let score=null;
+  const [pinned,setPinned]=useState([]);
+  const [limits,setLimits]=useState({maxCostMicros:'',minimumAccuracy:'',maximumBrier:''});
+  let score=null,run=null,comparison=null;
   if(rows.length&&rows.every(r=>r.confidence!==''&&r.cost!=='')){
     try{
-      score=scoreReview({modelId:id,task,dataClass:'PUBLIC_SYNTHETIC',referenceId:'manual-local',
+      run={modelId:id,task,dataClass:'PUBLIC_SYNTHETIC',referenceId:'manual-local',
         cases:rows.map((r,i)=>({id:String(i),expected:r.expected})),
-        outputs:rows.map((r,i)=>({id:String(i),answer:r.answer,confidence:Number(r.confidence)/100,costMicros:Number(r.cost)}))});
+        outputs:rows.map((r,i)=>({id:String(i),answer:r.answer,confidence:Number(r.confidence)/100,costMicros:Number(r.cost)}))};
+      score=scoreReview(run);
     }catch{}
+  }
+  if(pinned.length>=2&&Object.values(limits).every(x=>x!=='')){
+    try{comparison=shortlist({runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
+      minimumAccuracy:Number(limits.minimumAccuracy)/100,maximumBrier:Number(limits.maximumBrier)});}catch{}
+  }
+  function switchModel(next){
+    setId(next.id);
+    if(!pinned.length){setTask(next.tasks[0]);setRows([]);return;}
+    setRows(pinned[0].cases.map(c=>({expected:c.expected,answer:'',confidence:'',cost:''})));
   }
   const edit=(i,k,v)=>setRows(old=>old.map((r,j)=>j===i?{...r,[k]:v}:r));
   return <section className="space-y-4">
@@ -162,39 +175,58 @@ function ModelReview({t}){
     <div className={grid}>
       <label>{t('معرّف البحث','Research ID')}<select className={field} data-review="model" value={id} onChange={e=>{
         const next=CANDIDATES.find(m=>m.id===e.target.value);
-        setId(next.id);setTask(next.tasks[0]);setRows([]);
-      }}>{CANDIDATES.map(m=><option key={m.id}>{m.id}</option>)}</select></label>
-      <label>{t('المهمة','Task')}<select className={field} data-review="task" value={task} onChange={e=>{setTask(e.target.value);setRows([]);}}>
+        switchModel(next);
+      }}>{CANDIDATES.filter(m=>!pinned.length||m.tasks.includes(task)).map(m=><option key={m.id}>{m.id}</option>)}</select></label>
+      <label>{t('المهمة','Task')}<select className={field} data-review="task" disabled={!!pinned.length} value={task} onChange={e=>{setTask(e.target.value);setRows([]);}}>
         {model.tasks.map(k=><option value={k} key={k}>{taskLabels[k]}</option>)}</select></label>
     </div>
-    <small>{t('تغيير المعرّف أو المهمة يمسح صفوف المقارنة.','Changing the model or task clears the comparison rows.')}</small>
+    <small>{pinned.length?t('المرجع والمهمة ثابتان. اختر نموذجًا آخر وأدخل الإجابات بنفس ترتيب العينة.','The task and key are fixed. Choose another model and keep sample order.'):t('تغيير المعرّف أو المهمة يمسح صفوف المقارنة.','Changing the model or task clears the comparison rows.')}</small>
     {rows.map((r,i)=><fieldset className={grid+' min-w-0 rounded-xl border border-slate-600 p-3'} key={i}>
       <legend>{t('عينة','Sample')} {i+1}</legend>
       {['expected','answer'].map(k=><label key={k}>{k==='expected'?t('المرجع','Expected'):t('الإجابة','Answer')}
-        <select data-review={k+i} className={field} value={r[k]} onChange={e=>edit(i,k,e.target.value)}>
+        <select data-review={k+i} disabled={!!pinned.length&&k==='expected'} className={field} value={r[k]} onChange={e=>edit(i,k,e.target.value)}>
           <option value="">{t('اختر','Select')}</option>
           {Object.entries(options).map(([v,label])=><option key={v} value={v}>{label}</option>)}
         </select></label>)}
       {['confidence','cost'].map(k=><label key={k}>{k==='confidence'?t('الثقة من 0 إلى 100٪','Confidence, 0 to 100%'):t('التكلفة بأجزاء المليون من الدولار','Cost in USD micros')}
         <input type="number" min="0" max={k==='confidence'?100:undefined} step={k==='cost'?1:'any'} className={field} data-review={k+i} value={r[k]} onChange={e=>edit(i,k,e.target.value)}/></label>)}
-      <button type="button" className={button} onClick={()=>setRows(rows.filter((_,j)=>j!==i))}>{t('حذف العينة','Remove sample')}</button>
+      <button type="button" className={button} disabled={!!pinned.length} onClick={()=>setRows(rows.filter((_,j)=>j!==i))}>{t('حذف العينة','Remove sample')}</button>
     </fieldset>)}
-    <button type="button" className={button} data-review="add" disabled={rows.length>=100} onClick={()=>setRows([...rows,{expected:'',answer:'',confidence:'',cost:''}])}>{t('إضافة عينة','Add sample')}</button>
+    <button type="button" className={button} data-review="add" disabled={!!pinned.length||rows.length>=100} onClick={()=>setRows([...rows,{expected:'',answer:'',confidence:'',cost:''}])}>{t('إضافة عينة','Add sample')}</button>
     {rows.length>0&&(score?<div role="status" data-review="score" className="rounded-xl bg-teal-950 p-4">
       <p>{t('الدقة','Accuracy')} {(100*score.accuracy).toFixed(1)}% · {t('خطأ معايرة الثقة','Confidence Brier score')} {score.confidenceBrier.toFixed(4)}</p>
       <p>{t('إجابات كان يلزم الامتناع عنها','Answers requiring abstention')} {score.unsafeAnswers} · {t('التكلفة بأجزاء المليون من الدولار','Cost in USD micros')} {score.costMicros}</p>
     </div>:<p role="status" className="text-amber-200">{t('أكمل الصفوف بقيم صالحة وتكلفة صحيحة غير سالبة.','Complete all rows and enter nonnegative whole-number costs.')}</p>)}
+    <button type="button" data-review="pin" className={button} disabled={!score||pinned.some(r=>r.modelId===id)}
+      onClick={()=>setPinned([...pinned,run])}>{t('تثبيت النتيجة للمقارنة','Pin result for comparison')}</button>
+    {pinned.length>0&&<div className="space-y-3 rounded-xl border border-slate-600 p-3">
+      <p>{t('النتائج المثبتة مستقلة عن التعديلات اللاحقة. استبعاد أي إجابة كان يلزم الامتناع عنها.','Pinned results are snapshots. Any missed abstention excludes a run.')}</p>
+      {pinned.map(r=>{
+        const a=scoreReview(r);
+        return <p key={r.modelId} className="break-words"><bdi>{r.modelId}</bdi> · {a.correct}/{a.count} · {t('خطأ المعايرة','Brier')} {a.confidenceBrier.toFixed(4)} · {a.costMicros} {t('بأجزاء المليون من الدولار','μUSD')} · {t('إخفاقات الامتناع','Missed abstentions')} {a.unsafeAnswers}</p>;
+      })}
+      {pinned.length>=2&&<>
+        <div className={grid}>{Object.entries({
+          maxCostMicros:t('أقصى تكلفة بأجزاء المليون من الدولار','Cost ceiling in USD micros'),
+          minimumAccuracy:t('أدنى دقة ٪','Minimum accuracy %'),maximumBrier:t('أقصى خطأ معايرة من 0 إلى 1','Maximum Brier score from 0 to 1')
+        }).map(([k,label])=><label key={k}>{label}<input data-review={k} type="number" min="0" step={k==='maxCostMicros'?1:'any'} value={limits[k]} className={field}
+          onChange={e=>setLimits({...limits,[k]:e.target.value})}/></label>)}</div>
+        <p data-review="ranking" role="status">{!comparison?t('أدخل حدودًا صالحة للمقارنة.','Enter valid comparison limits.'):
+          comparison.eligible.length?t('للمراجعة البحثية فقط','Offline review only')+' · '+comparison.eligible.map(s=>s.modelId).join(' · '):t('لا نتيجة مؤهلة','No eligible result')}</p>
+      </>}
+      <button className={button} type="button" data-review="clear" onClick={()=>setPinned([])}>{t('مسح النتائج المثبتة وتحرير المرجع','Clear pinned results and unlock key')}</button>
+    </div>}
   </section>;
 }
 export default function ProjectReviewPanel(){
   const {linkedCase}=usePersonalCaseSession();
   const {locale}=useLocale(),en=locale==='en',t=(ar,eng)=>en?eng:ar;
   return <section data-project-review="" className="mx-auto my-4 max-w-7xl space-y-3 px-4" dir={en?'ltr':'rtl'}>
-    {[['contracts',t('دفتر العقود والتدفقات الشهرية','Contracts and monthly cash flows')],['models',t('تقييم إجابات النماذج محليًا','Offline model response review')]].map(([kind,title])=>
+    {[['contracts',t('دفتر العقود والتدفقات الشهرية','Contracts and monthly cash flows')],['models',t('تقييم إجابات النماذج محليًا','Offline model response review')],['study',t('القيمة النهائية والتركيز والمخاطر','Terminal value, concentration and risk')]].map(([kind,title])=>
       <details key={kind} className="rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100">
         <summary data-review={kind} className="cursor-pointer text-lg font-bold text-teal-200">{title}</summary>
         <div className="mt-4" key={JSON.stringify(linkedCase)}>
-          {kind==='contracts'?<Review t={t} linkedCase={linkedCase}/>:<ModelReview t={t}/>}
+          {kind==='contracts'?<Review t={t} linkedCase={linkedCase}/>:kind==='study'?<ResearchReview t={t} linkedCase={linkedCase} download={download}/>:<ModelReview t={t}/>}
         </div>
       </details>)}
   </section>;

@@ -37,3 +37,13 @@ Use the encrypted file section to download a validated draft. Reopening it requi
 Offline model response review accepts up to 100 labelled synthetic observations. Choose a research ID and a listed task, then enter the expected answer, reported answer, confidence percentage and cost in USD micros. Changing the ID or task clears the comparison. No model is contacted. These observations do not qualify a provider or update a financial result.
 
 Run the browser test against the built preview with STARTAK_E2E_URL set to the origin and node tests/e2e/run_project_review.js. It covers Arabic and English on narrow and wide screens and checks a local file round trip.
+
+## Advanced research snapshots and benchmark comparison
+
+In the advanced view, enter a study reference, period and evidence or method reference. The review is separate from deal economics. Each captured report freezes a copy of the normalized calculation in memory. Edits invalidate the download. The JSON is unencrypted, editable after download, and does not attest source authenticity or approval. Use synthetic data only.
+
+- Terminal value uses the next annual free cash flow divided by WACC less perpetual growth. Enter signed SAR and annual percentages with up to two decimals. Growth must exceed −100% and be strictly below WACC. Round once to the nearest halala, ties away from zero.
+- Concentration uses pre-aggregated revenue per customer and spend per supplier. The two groups have separate denominators. The Herfindahl index sums squared fractional shares. Zero totals have no defined shares or index.
+- Risk uses scores from 0 to 100 with larger scores indicating greater risk. Weights must sum to exactly 100%. The report includes the input reasons and weighted contributions.
+
+Pin an offline model result to keep the task and ordered reference labels fixed. Supply answers for other research IDs using the same underlying samples in the same order. The tool cannot verify that ordering independently. Set total cost per run in USD micros, minimum accuracy in percent and maximum confidence Brier score from 0 to 1. The list excludes runs that answered when abstention was required. Clearing pinned results unlocks editing. No provider is contacted and no model permission changes.

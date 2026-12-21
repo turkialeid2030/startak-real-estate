@@ -60,6 +60,59 @@ async function exercise(browser,locale,width){
     assert.match(await ai('score').textContent(),/0\.6400/);
     await ai('model').selectOption({index:1});
     assert.equal(await ai('score').count(),0);
+    await ai('model').selectOption({index:0});
+    await ai('add').click();
+    await ai('expected0').selectOption('ABSTAIN');
+    async function pin(answer){
+      await ai('answer0').selectOption(answer);
+      await ai('confidence0').fill('90');
+      await ai('cost0').fill('10');
+      await ai('pin').click();
+    }
+    await pin('SUPPORTED');
+    assert.ok(await ai('expected0').isDisabled());
+    assert.ok(await ai('task').isDisabled());
+    await ai('model').selectOption({index:1});
+    const selected=await ai('model').inputValue();
+    assert.equal(await ai('expected0').inputValue(),'ABSTAIN');
+    assert.equal(await ai('answer0').inputValue(),'');
+    await pin('ABSTAIN');
+    await ai('maxCostMicros').fill('10');
+    await ai('minimumAccuracy').fill('0');
+    await ai('maximumBrier').fill('1');
+    assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
+    await ai('maxCostMicros').fill('9');
+    assert.equal(await ai('ranking').textContent(),en?'No eligible result':'لا نتيجة مؤهلة');
+    await ai('clear').click();
+    assert.ok(await ai('expected0').isEnabled());
+    await ai('study').click();
+    const study=k=>panel.locator('[data-study="'+k+'"]');
+    async function enter(values){
+      for(const [key,value] of Object.entries(values))await study(key).fill(value);
+    }
+    await enter({caseId:'sample',period:'2030',source:'synthetic',flow:'120',wacc:'2',growth:'2'});
+    assert.ok(await study('freeze').isDisabled());
+    await study('wacc').fill(en?'10':'١٠');
+    assert.match(await study('result').textContent(),en?/1500\.00 SAR/:/1500\.00 ر\.س/);
+    await study('freeze').click();
+    const pending=page.waitForEvent('download');
+    await study('export').click();
+    const report=JSON.parse(await readFile(await (await pending).path(),'utf8'));
+    assert.equal(report.results.terminalHalalas,150000);
+    assert.equal(report.transactionAuthorized,false);
+    assert.equal(report.source,'synthetic');
+    await study('flow').fill('100');
+    assert.equal(await study('export').count(),0);
+    await study('kind').selectOption('exposure');
+    await study('add-customers').click();
+    await enter({'customers-0-id':'A','customers-0-value':'60','customers-1-id':'B','customers-1-value':'40',
+      'suppliers-0-id':'A','suppliers-0-value':'20'});
+    assert.match(await study('result').textContent(),/0\.5200.*1\.0000/);
+    await study('kind').selectOption('risk');
+    await enter({'components-0-id':'market','components-0-score':'60','components-0-weight':'99','components-0-reason':'sample'});
+    assert.ok(await study('freeze').isDisabled());
+    await study('components-0-weight').fill('100');
+    assert.match(await study('result').textContent(),/60\.0000/);
     assert.ok(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'panel overflow');
     console.log('PASS',locale,width);
   }finally{await context.close();}
