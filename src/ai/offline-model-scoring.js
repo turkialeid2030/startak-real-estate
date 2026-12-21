@@ -53,3 +53,33 @@ function shortlist({runs,maxCostMicros,minimumAccuracy,maximumBrier}){
 }
 
 module.exports={scoreReview,shortlist};
+
+// Only use labels and IDs from the common sample. Never return raw prompts.
+function compareReviews(options){
+  const comparison=shortlist(options);
+  const {runs,maxCostMicros,minimumAccuracy,maximumBrier}=options;
+  const details=runs.map(run=>{
+    const score=scoreReview(run);
+    const excluded=[];
+    if(score.unsafeAnswers>0)excluded.push('MISSED_ABSTENTION');
+    if(score.costMicros>maxCostMicros)excluded.push('COST');
+    if(score.accuracy<minimumAccuracy)excluded.push('ACCURACY');
+    if(score.confidenceBrier>maximumBrier)excluded.push('CALIBRATION');
+    const bins=Array.from({length:5},()=>({count:0,correct:0,confidence:0}));
+    const truth=new Map(run.cases.map(c=>[c.id,c.expected]));
+    for(const row of run.outputs){
+      const bin=bins[Math.min(4,Math.floor(row.confidence*5))];
+      bin.count++;bin.confidence+=row.confidence;bin.correct+=Number(row.answer===truth.get(row.id));
+    }
+    const calibration=bins.map((b,i)=>({lower:i/5,upper:(i+1)/5,count:b.count,
+      meanConfidence:b.count?b.confidence/b.count:null,accuracy:b.count?b.correct/b.count:null}));
+    return {score,excluded,calibration};
+  });
+  const outputs=runs.map(run=>new Map(run.outputs.map(r=>[r.id,r.answer])));
+  const disagreements=runs[0].cases.flatMap(c=>{
+    const answers=outputs.map((map,i)=>({modelId:runs[i].modelId,answer:map.get(c.id)}));
+    return new Set(answers.map(a=>a.answer)).size>1?[{id:c.id,expected:c.expected,answers}]:[];
+  });
+  return {...comparison,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
+}
+module.exports.compareReviews=compareReviews;

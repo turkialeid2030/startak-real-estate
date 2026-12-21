@@ -51,6 +51,25 @@ async function exercise(browser,locale,width){
     assert.equal(await field('out-cash').textContent(),'121.31');
     await field('period').selectOption('1');
     assert.equal(await field('out-cash').textContent(),'125.31');
+    await fill('pass','synthetic-example-only');
+    await field('auto').click();
+    const savedText=en?'Encrypted tab copy saved':'حُفظت نسخة مشفرة في التبويب';
+    await panel.getByText(savedText,{exact:true}).waitFor();
+    await fill('openingCash','110.31');
+    await panel.getByText(en?'Changes pending':'بانتظار حفظ التغييرات',{exact:true}).waitFor();
+    await panel.getByText(savedText,{exact:true}).waitFor();
+    assert.equal(await field('out-cash').textContent(),'135.31');
+    await page.reload({waitUntil:'domcontentloaded'});
+    await ai('contracts').click();
+    await panel.locator('details details summary').press('Enter');
+    await fill('ref','demo-case');
+    await fill('pass','synthetic-example-only');
+    await field('recover').click();
+    await panel.getByText(en?'Tab copy restored':'تمت الاستعادة من التبويب',{exact:true}).waitFor();
+    assert.equal(await field('out-cash').textContent(),'131.31');
+    page.once('dialog',d=>d.accept());
+    await field('forget').click();
+    await panel.getByText(en?'Tab copy deleted':'مُسحت نسخة التبويب',{exact:true}).waitFor();
     await ai('models').click();
     await ai('add').click();
     await ai('expected0').selectOption('ABSTAIN');
@@ -81,6 +100,9 @@ async function exercise(browser,locale,width){
     await ai('minimumAccuracy').fill('0');
     await ai('maximumBrier').fill('1');
     assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
+    await ai('diagnostics').locator('summary').click();
+    assert.ok((await ai('diagnostics').textContent()).includes(en?'Missed abstention':'إخفاق في الامتناع'));
+    assert.ok((await ai('diagnostics').textContent()).includes(en?'Sample 1':'عينة 1'));
     await ai('maxCostMicros').fill('9');
     assert.equal(await ai('ranking').textContent(),en?'No eligible result':'لا نتيجة مؤهلة');
     await ai('clear').click();
@@ -101,7 +123,21 @@ async function exercise(browser,locale,width){
     assert.equal(report.results.terminalHalalas,150000);
     assert.equal(report.transactionAuthorized,false);
     assert.equal(report.source,'synthetic');
+    for(const format of ['html','xlsx']){
+      const ready=page.waitForEvent('download');
+      await study(format).click();
+      const exported=await ready;
+      assert.equal(exported.suggestedFilename(),'research-terminal.'+format);
+      const bytes=await readFile(await exported.path());
+      if(format==='html')assert.match(bytes.toString('utf8'),/القيمة النهائية بالريال.*1500\.00.*Terminal value/);
+      else{
+        const files=require('fflate').unzipSync(bytes);
+        assert.match(Buffer.from(files['xl/worksheets/sheet1.xml']).toString('utf8'),/1500\.00/);
+      }
+    }
+    assert.equal(await study('attempts').locator('p').count(),3);
     await study('flow').fill('100');
+    assert.equal(await study('attempts').count(),0);
     assert.equal(await study('export').count(),0);
     await study('kind').selectOption('exposure');
     await study('add-customers').click();
@@ -113,6 +149,8 @@ async function exercise(browser,locale,width){
     assert.ok(await study('freeze').isDisabled());
     await study('components-0-weight').fill('100');
     assert.match(await study('result').textContent(),/60\.0000/);
+    assert.deepEqual(await study('result').locator('[data-user-content]').allTextContents(),['market','sample']);
+    assert.ok(!(await study('result').textContent()).includes('نص يحتاج استكمال التعريب'));
     assert.ok(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'panel overflow');
     console.log('PASS',locale,width);
   }finally{await context.close();}

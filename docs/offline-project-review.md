@@ -47,3 +47,11 @@ In the advanced view, enter a study reference, period and evidence or method ref
 - Risk uses scores from 0 to 100 with larger scores indicating greater risk. Weights must sum to exactly 100%. The report includes the input reasons and weighted contributions.
 
 Pin an offline model result to keep the task and ordered reference labels fixed. Supply answers for other research IDs using the same underlying samples in the same order. The tool cannot verify that ordering independently. Set total cost per run in USD micros, minimum accuracy in percent and maximum confidence Brier score from 0 to 1. The list excludes runs that answered when abstention was required. Clearing pinned results unlocks editing. No provider is contacted and no model permission changes.
+
+## Local recovery and report exchange
+
+Tab autosave is opt-in for valid contract ledgers only. Set the case reference and passphrase, enable autosave and wait for confirmation. Changes are debounced for 750 ms. An invalid edit leaves the last successful copy intact. The encrypted copy uses one session-storage slot per tab, shared between studies in that tab. Overwriting an existing slot requires confirmation. The passphrase is held in memory while autosave is active. Reloading stops autosave. Re-enter the original reference and passphrase and select Restore tab copy to recover. Stop autosave to release the in-memory credential. Delete the copy explicitly on shared devices. Browser session restoration can preserve session storage. Keep a separate encrypted file for durable storage.
+
+Captured research snapshots can be exported as JSON, a bilingual Excel workbook or printable HTML. Open the downloaded HTML and choose Print to save a PDF. Excel cells are literal text to retain the displayed precision and identifiers. Files are unencrypted research drafts. The last ten dispatch attempts are shown for the current snapshot. A successful dispatch does not establish that a browser saved a file. Changes invalidate the snapshot and attempt list.
+
+The comparison details show per-run exclusions, calibration summaries and answer disagreements for the common key. Confidence groups use 20 percentage point intervals, with the upper endpoint included only for the last interval. No live calls or provider authorizations are made.

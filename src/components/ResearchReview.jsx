@@ -13,16 +13,24 @@ const messages={
   WEIGHTS:['يجب أن يساوي مجموع الأوزان 100٪.','Weights must total 100%.'],
   OVERFLOW:['القيمة تتجاوز دقة الحساب المتاحة.','Value exceeds supported precision.']
 };
-function sar(x){
-  const digits=Math.abs(x).toString().padStart(3,'0');
-  return (x<0?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
-}
+const {sar,workbook,printable}=require('../reporting/research-exports');
+const {dispatchLocalHtmlDownload}=require('../reporting/local-html-download');
 export default function ResearchReview({t,linkedCase,download}){
   const [kind,setKind]=useState('terminal');
   const [forms,setForms]=useState(empty);
   const [context,setContext]=useState({caseId:linkedCase?.caseId||'',period:'',source:''});
   const [saved,setSaved]=useState(null);
-  const [failed,setFailed]=useState(false);
+  const [attempts,setAttempts]=useState([]);
+  function send(format){
+    const name='research-'+saved.kind+'.'+format;
+    let dispatched=false;
+    try{
+      if(format==='html')dispatchLocalHtmlDownload(printable(saved),name);
+      else download(format==='xlsx'?workbook(saved):JSON.stringify(saved,null,2),name);
+      dispatched=true;
+    }catch{/* Keep the same captured data available for retry. */}
+    setAttempts(previous=>[...previous.slice(-9),{format,dispatched}]);
+  }
   const data=forms[kind];
   const labels={
     caseId:t('مرجع الدراسة','Study reference'),period:t('الفترة','Reporting period'),source:t('مرجع الدليل أو المنهج','Evidence or method reference'),
@@ -31,7 +39,7 @@ export default function ResearchReview({t,linkedCase,download}){
     customers:t('العملاء','Customers'),suppliers:t('الموردون','Suppliers'),components:t('عناصر المخاطر','Risk components'),
     terminal:t('القيمة النهائية','Terminal value'),exposure:t('تركّز الأطراف','Concentration'),risk:t('المخاطر','Risk')
   };
-  function clear(){setSaved(null);setFailed(false);}
+  function clear(){setSaved(null);setAttempts([]);}
   function change(next){clear();setForms({...forms,[kind]:{...data,...next}});}
   function input(id,title,value,update,locked=false){
     return <label key={id}>{title}<input className={field} data-study={id} maxLength={160} readOnly={locked}
@@ -61,15 +69,26 @@ export default function ResearchReview({t,linkedCase,download}){
     {error?<p role="status" className="text-amber-200">{error}</p>:<div role="status" data-study="result" className="rounded-xl bg-teal-950 p-4 break-words">
       {kind==='terminal'?<p>{labels.terminal} · <bdi>{sar(result.terminalHalalas)} {t('ر.س','SAR')}</bdi></p>:kind==='risk'?<>
         <p>{labels.risk} · {fmt(result.score)} / 100</p>
-        {result.components.map(c=><p key={c.id}>{c.id} · {c.score} × {c.bps/100}% = {fmt(c.contribution)} · {c.reason}</p>)}</>:
+        {result.components.map(c=><p key={c.id}><bdi data-user-content="">{c.id}</bdi> · {c.score} × {c.bps/100}% = {fmt(c.contribution)} · <bdi data-user-content="">{c.reason}</bdi></p>)}</>:
         ['customers','suppliers'].map(g=><div key={g}><p>{labels[g]} · <bdi>{sar(result[g].totalHalalas)} {t('ر.س','SAR')}</bdi> · {t('مؤشر التركّز','HHI')} {fmt(result[g].hhi)}</p>
-          {result[g].parties.map(p=><p key={p.id}>{p.id} · {fmt(p.share)}</p>)}</div>)}
+          {result[g].parties.map(p=><p key={p.id}><bdi data-user-content="">{p.id}</bdi> · {fmt(p.share)}</p>)}</div>)}
     </div>}
     <p>{t('الملف البحثي غير مشفّر ويشمل المدخلات ومرجع المصدر. لا يثبت اعتمادًا.','The unencrypted research file includes inputs and source reference. It carries no approval.')}</p>
-    <button className={button} type="button" data-study="freeze" disabled={!report} onClick={()=>setSaved(report)}>{t('تثبيت نسخة للمراجعة','Capture review snapshot')}</button>
-    {saved&&<button className={button} type="button" data-study="export" onClick={()=>{
-      try{download(JSON.stringify(saved,null,2),'research-'+kind+'.json');setFailed(false);}catch{setFailed(true);}
-    }}>{t('تنزيل النسخة','Download snapshot')} {t('بصيغة جيسون','JSON')}</button>}
-    {failed&&<p role="alert">{t('تعذّر بدء التنزيل. أعد المحاولة.','Download could not start. Retry.')}</p>}
+    <button className={button} type="button" data-study="freeze" disabled={!report} onClick={()=>{setSaved(report);setAttempts([]);}}>{t('تثبيت نسخة للمراجعة','Capture review snapshot')}</button>
+    {saved&&<div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {Object.entries({json:t('تنزيل النسخة بصيغة جيسون','Download snapshot JSON'),xlsx:t('جدول إكسل','Excel workbook'),
+          html:t('تقرير للطباعة','Printable report')}).map(([format,title])=>
+          <button className={button} key={format} type="button" data-study={format==='json'?'export':format}
+            onClick={()=>send(format)}>{title}</button>)}
+      </div>
+      <small>{t('افتح تقرير الطباعة واختر حفظ بصيغة بي دي إف من قائمة الطباعة. الأرقام في الجدول نصوص للحفاظ على الدقة.',
+        'Open the printable report and use Print to save as PDF. Workbook values use text to preserve precision.')}</small>
+      {attempts.length>0&&<div role="status" data-study="attempts">
+        {attempts.map((a,i)=><p key={i}>{a.dispatched?t('أُرسل طلب التنزيل','Download requested'):t('تعذر بدء التنزيل','Download could not start')} · <bdi translate="no">{a.format}</bdi></p>)}
+        {!attempts.at(-1).dispatched&&<button type="button" data-study="retry" className={button}
+          onClick={()=>send(attempts.at(-1).format)}>{t('إعادة المحاولة','Retry')}</button>}
+      </div>}
+    </div>}
   </section>;
 }

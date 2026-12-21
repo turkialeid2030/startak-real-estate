@@ -2,9 +2,10 @@ import ResearchReview from './ResearchReview.jsx';
 import React,{useState,useRef,useEffect} from 'react';
 import {usePersonalCaseSession} from './PersonalCaseSessionContext.jsx';
 const {useLocale}=require('../i18n/LocaleContext');
+const tabDraft=require('../storage/contract-tab-draft');
 const book=require('../engines/financial/contract-workspace');
 const {CANDIDATES,TASK}=require('../ai/real-estate-model-candidates');
-const {scoreReview,shortlist}=require('../ai/offline-model-scoring');
+const {scoreReview,compareReviews}=require('../ai/offline-model-scoring');
 
 const button='rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:border-teal-300';
 const primary=button+' bg-teal-300 text-slate-950';
@@ -42,7 +43,56 @@ function Review({linkedCase,t,en}){
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[replace,setReplace]=useState(false);
   const live=useRef(true),dirty=useRef(false);
   useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
+  const [automatic,setAutomatic]=useState(false),[recovery,setRecovery]=useState('');
+  const unlock=useRef(null);
+  const revision=useRef(0);
+  function stop(){
+    revision.current++;unlock.current=null;setAutomatic(false);setRecovery('off');
+  }
+  function enable(){
+    try{
+      if(tabDraft.exists()&&!window.confirm(t('استبدال نسخة الاستعادة الوحيدة في هذا التبويب؟','Replace the only recovery copy in this tab?')))return;
+      unlock.current={scope,phrase};setPhrase('');setAutomatic(true);
+    }catch{setRecovery('error');}
+  }
+  function forget(){
+    if(!window.confirm(t('مسح نسخة الاستعادة من التبويب؟','Remove the recovery copy from this tab?')))return;
+    stop();
+    try{tabDraft.clear();setRecovery('removed');}catch{setRecovery('error');}
+  }
+  useEffect(()=>{
+    if(!automatic)return;
+    const id=++revision.current;
+    const active=()=>live.current&&revision.current===id;
+    setRecovery('pending');
+    const timer=setTimeout(async()=>{
+      if(!active())return;
+      try{
+        const auth=unlock.current;
+        await tabDraft.persist(form,auth.scope,auth.phrase,active);
+        if(active())setRecovery('saved');
+      }catch{if(active())setRecovery('error');}
+    },750);
+    return()=>{clearTimeout(timer);revision.current++;};
+  },[automatic,form]);
+  async function restoreTab(){
+    setBusy(true);setNotice('');
+    try{
+      const restored=await tabDraft.recover(scope,phrase);
+      if(!live.current)return;
+      setForm(restored);setMonth(0);dirty.current=true;setRecovery('restored');
+    }catch{if(live.current)setRecovery('error');}
+    finally{if(live.current){setPhrase('');setReplace(false);setBusy(false);}}
+  }
+  const recoveryMessages={
+    pending:t('بانتظار حفظ التغييرات','Changes pending'),
+    saved:t('حُفظت نسخة مشفرة في التبويب','Encrypted tab copy saved'),
+    restored:t('تمت الاستعادة من التبويب','Tab copy restored'),
+    error:t('تعذر الحفظ أو الاستعادة. تحقق من البيانات والتخزين والمرجع وعبارة المرور.','Could not save or recover. Check data, storage, reference and passphrase.'),
+    removed:t('مُسحت نسخة التبويب','Tab copy deleted'),off:t('توقف الحفظ التلقائي','Autosave stopped')
+  };
   function update(fn){
+    if(automatic){revision.current++;setRecovery("pending");}
     const draft=structuredClone(form);
     fn(draft);setForm(draft);dirty.current=true;setNotice('');setReplace(false);
   }
@@ -125,14 +175,24 @@ function Review({linkedCase,t,en}){
     </section>:<p role="status" className="text-amber-200">{problem}</p>}
     <details className="border-t border-slate-600 pt-3"><summary className="cursor-pointer font-bold">{t('مسودة مشفرة على جهازك','Encrypted file on your device')}</summary>
       <p className="my-3 text-sm">{t('احتفظ بالمرجع وعبارة المرور لفتح الملف. لا توجد استعادة لكلمة المرور أو مزامنة تلقائية.','Keep the reference and passphrase to reopen the file. No password recovery or automatic sync.')}</p>
-      <div className={grid}><label>{t('مرجع الحالة','Case reference')}<input className={field} data-ledger="ref" readOnly={!!linkedCase} maxLength={160} value={scope} onChange={e=>{setScope(e.target.value);setNotice('');setReplace(false);}}/></label>
+      <div className={grid}><label>{t('مرجع الحالة','Case reference')}<input className={field} data-ledger="ref" readOnly={!!linkedCase||automatic} maxLength={160} value={scope} onChange={e=>{setScope(e.target.value);setNotice('');setReplace(false);}}/></label>
       <label>{t('عبارة مرور من 12 حرفًا على الأقل','Passphrase, at least 12 characters')}<input className={field} data-ledger="pass" type="password" autoComplete="new-password" maxLength={256} value={phrase} onChange={e=>{setPhrase(e.target.value);setNotice('');}}/></label></div>
       {dirty.current&&<label className="my-3 block"><input data-ledger="replace" type="checkbox" checked={replace} onChange={e=>setReplace(e.target.checked)}/> {t('السماح باستبدال المدخلات عند فتح ملف','Allow replacement of inputs when opening a file')}</label>}
       <div className="mt-3 flex flex-wrap items-center gap-4">
         <button type="button" className={primary} disabled={!canOpen||!result} onClick={()=>fileAction()}>{t('حفظ ملف مشفر','Save encrypted file')}</button>
-        <label>{t('فتح ملف محفوظ','Open saved file')}<input className="block max-w-full" type="file" accept=".startak" data-ledger="open" disabled={!canOpen||(dirty.current&&!replace)} onChange={e=>{const file=e.target.files[0];e.target.value='';if(file)fileAction(file);}}/></label>
+        <label>{t('فتح ملف محفوظ','Open saved file')}<input className="block max-w-full" type="file" accept=".startak" data-ledger="open" disabled={automatic||!canOpen||(dirty.current&&!replace)} onChange={e=>{const file=e.target.files[0];e.target.value='';if(file)fileAction(file);}}/></label>
       </div>
       <p role="status" data-ledger="notice">{busy?t('جارٍ المعالجة…','Processing…'):notice==='saved'?t('بدأ تنزيل الملف.','Download started.'):notice==='opened'?t('فُتحت المسودة وأُعيد الحساب.','Draft opened and recalculated.'):notice==='error'?t('تعذرت العملية. راجع الملف والمرجع وعبارة المرور.','Check the file, case reference and passphrase.'):''}</p>
+      <p className="mt-4 text-sm">{t('اختياري. يحتفظ التبويب بنسخة مشفرة واحدة للمدخلات الصالحة بعد توقف الكتابة. تبقى عبارة المرور في الذاكرة حتى إيقاف الحفظ أو مغادرة الدراسة. انتظر تأكيد الحفظ قبل إعادة التحميل. أغلق التبويب بعد مسح النسخة على الأجهزة المشتركة.',
+        'Optional. This tab keeps one encrypted copy of valid entries after editing pauses. The passphrase stays in memory until you stop autosave or leave the study. Wait for confirmation before reloading. Delete the copy on shared devices.')}</p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <button type="button" data-ledger="auto" className={button} disabled={!automatic&&(!canOpen||!result)} onClick={automatic?stop:enable}>
+          {automatic?t('إيقاف الحفظ التلقائي','Stop autosave'):t('تفعيل الحفظ في التبويب','Enable tab autosave')}</button>
+        <button type="button" data-ledger="recover" className={button} disabled={automatic||!canOpen||(dirty.current&&!replace)} onClick={restoreTab}>
+          {t('استعادة نسخة التبويب','Restore tab copy')}</button>
+        <button type="button" data-ledger="forget" className={button} onClick={forget}>{t('مسح نسخة التبويب','Delete tab copy')}</button>
+      </div>
+      <p role="status" data-ledger="recovery">{recoveryMessages[recovery]}</p>
     </details>
   </fieldset>;
 }
@@ -149,6 +209,8 @@ function ModelReview({t}){
     [TASK.BOUNDED_HIGH_VOLUME_CLASSIFICATION]:t('تصنيف محدود النطاق','Bounded classification')
   };
   const options={SUPPORTED:t('مدعوم','Supported'),CONTRADICTED:t('متعارض','Contradicted'),ABSTAIN:t('امتناع','Abstain')};
+  const reasonLabels={MISSED_ABSTENTION:t('إخفاق في الامتناع','Missed abstention'),COST:t('تجاوز التكلفة','Over budget'),
+    ACCURACY:t('دقة دون الحد','Low accuracy'),CALIBRATION:t('تجاوز خطأ المعايرة','High Brier score')};
   const [pinned,setPinned]=useState([]);
   const [limits,setLimits]=useState({maxCostMicros:'',minimumAccuracy:'',maximumBrier:''});
   let score=null,run=null,comparison=null;
@@ -161,7 +223,7 @@ function ModelReview({t}){
     }catch{}
   }
   if(pinned.length>=2&&Object.values(limits).every(x=>x!=='')){
-    try{comparison=shortlist({runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
+    try{comparison=compareReviews({runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
       minimumAccuracy:Number(limits.minimumAccuracy)/100,maximumBrier:Number(limits.maximumBrier)});}catch{}
   }
   function switchModel(next){
@@ -176,7 +238,7 @@ function ModelReview({t}){
       <label>{t('معرّف البحث','Research ID')}<select className={field} data-review="model" value={id} onChange={e=>{
         const next=CANDIDATES.find(m=>m.id===e.target.value);
         switchModel(next);
-      }}>{CANDIDATES.filter(m=>!pinned.length||m.tasks.includes(task)).map(m=><option key={m.id}>{m.id}</option>)}</select></label>
+      }}>{CANDIDATES.filter(m=>!pinned.length||m.tasks.includes(task)).map(m=><option translate="no" key={m.id}>{m.id}</option>)}</select></label>
       <label>{t('المهمة','Task')}<select className={field} data-review="task" disabled={!!pinned.length} value={task} onChange={e=>{setTask(e.target.value);setRows([]);}}>
         {model.tasks.map(k=><option value={k} key={k}>{taskLabels[k]}</option>)}</select></label>
     </div>
@@ -203,7 +265,7 @@ function ModelReview({t}){
       <p>{t('النتائج المثبتة مستقلة عن التعديلات اللاحقة. استبعاد أي إجابة كان يلزم الامتناع عنها.','Pinned results are snapshots. Any missed abstention excludes a run.')}</p>
       {pinned.map(r=>{
         const a=scoreReview(r);
-        return <p key={r.modelId} className="break-words"><bdi>{r.modelId}</bdi> · {a.correct}/{a.count} · {t('خطأ المعايرة','Brier')} {a.confidenceBrier.toFixed(4)} · {a.costMicros} {t('بأجزاء المليون من الدولار','μUSD')} · {t('إخفاقات الامتناع','Missed abstentions')} {a.unsafeAnswers}</p>;
+        return <p key={r.modelId} className="break-words"><bdi translate="no">{r.modelId}</bdi> · {a.correct}/{a.count} · {t('خطأ المعايرة','Brier')} {a.confidenceBrier.toFixed(4)} · {a.costMicros} {t('بأجزاء المليون من الدولار','μUSD')} · {t('إخفاقات الامتناع','Missed abstentions')} {a.unsafeAnswers}</p>;
       })}
       {pinned.length>=2&&<>
         <div className={grid}>{Object.entries({
@@ -212,7 +274,20 @@ function ModelReview({t}){
         }).map(([k,label])=><label key={k}>{label}<input data-review={k} type="number" min="0" step={k==='maxCostMicros'?1:'any'} value={limits[k]} className={field}
           onChange={e=>setLimits({...limits,[k]:e.target.value})}/></label>)}</div>
         <p data-review="ranking" role="status">{!comparison?t('أدخل حدودًا صالحة للمقارنة.','Enter valid comparison limits.'):
-          comparison.eligible.length?t('للمراجعة البحثية فقط','Offline review only')+' · '+comparison.eligible.map(s=>s.modelId).join(' · '):t('لا نتيجة مؤهلة','No eligible result')}</p>
+          comparison.eligible.length?<>{t('للمراجعة البحثية فقط','Offline review only')} · <bdi translate="no">{comparison.eligible.map(s=>s.modelId).join(' · ')}</bdi></>:t('لا نتيجة مؤهلة','No eligible result')}</p>
+        {comparison&&<details data-review="diagnostics" className="rounded-lg border border-slate-600 p-3">
+          <summary className="cursor-pointer">{t('تفاصيل الاستبعاد والاختلاف','Exclusions and disagreements')} · {comparison.disagreements.length}</summary>
+          {comparison.details.map(({score,excluded,calibration})=><div key={score.modelId} className="my-3 break-words">
+            <bdi translate="no">{score.modelId}</bdi> · {excluded.length?excluded.map(k=>reasonLabels[k]).join(' · '):t('مؤهل للمقارنة','Eligible for review')}
+            {calibration.filter(b=>b.count).map(b=><p key={b.lower}>
+              {t('عدد العينات','Samples')} {b.count} · {t('متوسط الثقة','Mean confidence')} {(100*b.meanConfidence).toFixed(1)}% · {t('الدقة','Accuracy')} {(100*b.accuracy).toFixed(1)}%
+            </p>)}
+          </div>)}
+          {comparison.disagreements.map(c=><div key={c.id} className="my-2">
+            {t('عينة','Sample')} {Number(c.id)+1} · {t('المرجع','Expected')} {options[c.expected]}
+            {c.answers.map(a=><p key={a.modelId}><bdi translate="no">{a.modelId}</bdi> · {options[a.answer]}</p>)}
+          </div>)}
+        </details>}
       </>}
       <button className={button} type="button" data-review="clear" onClick={()=>setPinned([])}>{t('مسح النتائج المثبتة وتحرير المرجع','Clear pinned results and unlock key')}</button>
     </div>}
