@@ -145,6 +145,12 @@ const panel=fs.readFileSync(path.join(__dirname,'../../src/components/ValuationI
 assert(panel.includes('الاعتماد الاستثماري والتقييم المهني والتصدير الرسمي: معلّق'));
 assert(panel.includes('مؤشر القيمة الحسابي الأولي (غير معتمد)'));
 assert(panel.includes('institutionalDecision.blockers'));
+// Arithmetic readiness must not display a green approval inside the institutional HOLD.
+assert(panel.includes('الحساب أولي والاعتماد المؤسسي معلّق'));
+assert(panel.includes('Preliminary calculation pending institutional approval'));
+const statusCard=panel.slice(panel.indexOf('{text.currentStatus}'),panel.indexOf('{text.finalValue}'));
+assert.match(statusCard,/presentation\.readyForDecisionControl\s*\? text\.preliminaryStatus\s*: getValuationEngineStatusLabel/);
+assert(!/CheckCircle2|COLORS\.positive/.test(statusCard));
 const source=fs.readFileSync(path.join(__dirname,'../../src/app/existing-building-valuation-runtime.js'),'utf8');
 assert(source.includes('const institutionalDecision = assessInstitutionalValuationDecisionBoundary('));
 // Restored boundary must stay total for malformed serializable records and
