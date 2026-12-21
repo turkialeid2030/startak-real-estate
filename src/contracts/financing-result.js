@@ -6,6 +6,7 @@ const FINANCING_RESULT_FIELDS = Object.freeze({
   equityRequired: { present: 'BOTH_WHEN_LEVERED', type: 'number' },
   debtService: { present: 'BOTH_WHEN_LEVERED', type: 'number' },
   dscrMin: { present: 'BOTH_WHEN_LEVERED', type: 'number | null' },
+  debtSizingNoiCoverage: { present: 'BOTH_WHEN_LEVERED', type: 'object: requiredYears, suppliedYears, assumedYears, fullTenorSupplied, method' },
   leveredCashflows: { present: 'BOTH_WHEN_LEVERED', type: 'number[]' },
   leveredIRR: { present: 'BOTH_WHEN_LEVERED', type: 'number (may be NaN)' },
   leveredNPV: { present: 'BOTH_WHEN_LEVERED', type: 'number' },

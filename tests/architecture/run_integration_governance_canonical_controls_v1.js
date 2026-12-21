@@ -282,4 +282,26 @@ function proposedCanonicalWriteEnvelope(overrides = {}) {
   assert.strictEqual(event.transactionAuthorized, false);
 })();
 
+(function testReadScopeAndWriteChronology(){
+ const envelope=proposedCanonicalWriteEnvelope({operation:INTEGRATION_OPERATION.READ,writeTarget:null});
+ const policy=createAdapterPermissionPolicy({policyId:'READ',adapterId:envelope.adapterId,allowedOperations:[INTEGRATION_OPERATION.READ],allowedReadDomains:['financial']});
+ assert.strictEqual(evaluateAdapterPermission({policy,envelope,domain:'financial'}).allowed,true);
+ assert.ok(evaluateAdapterPermission({policy,envelope}).reasonCodes.includes('DOMAIN_REQUIRED'));
+ assert.ok(evaluateAdapterPermission({policy,envelope,domain:'other'}).reasonCodes.includes('DOMAIN_NOT_ALLOWED'));
+ assert.strictEqual(evaluateAdapterPermission({policy:{...policy,transactionAuthorized:true},envelope,domain:'financial'}).allowed,false);
+ let reads=0;
+ assert.strictEqual(evaluateAdapterPermission({get policy(){reads++;return policy;},envelope}).allowed,false);
+ assert.strictEqual(reads,0);
+ const args={proposalId:'W',envelope:proposedCanonicalWriteEnvelope(),targetPath:'financial.opex',proposedValueHashSha256:SHA_B,reason:'test',proposedAt:'2026-09-05T10:02:00Z',proposedBy:'user',correlationId:'C'};
+ assert.throws(()=>createWriteProposal({...args,proposedAt:'2026-09-05T09:00:00Z'}),/WRITE_CHRONOLOGY_INVALID/);
+ const proposal=createWriteProposal(args);
+ const approval={proposal,approvalId:'A',approvedBy:'human',approvedAt:'2026-09-05T10:03:00Z',approvalReason:'test'};
+ assert.throws(()=>approveWriteProposal({...approval,approvedAt:'2026-09-05T10:01:00Z'}),/WRITE_CHRONOLOGY_INVALID/);
+ assert.throws(()=>rejectWriteProposal({proposal,rejectionId:'R',rejectedBy:'human',rejectedAt:'2026-09-05T10:01:00Z',rejectionReason:'test'}),/WRITE_CHRONOLOGY_INVALID/);
+ const approvedProposal=approveWriteProposal(approval);
+ const commit={approvedProposal,commitId:'C',committedBy:'service',committedAt:'2026-09-05T10:02:00Z',priorStateHashSha256:SHA_A,newStateHashSha256:SHA_B,auditEventId:'E'};
+ assert.throws(()=>recordGovernedWriteCommit(commit),/WRITE_CHRONOLOGY_INVALID/);
+ assert.throws(()=>recordGovernedWriteCommit({...commit,approvedProposal:{...approvedProposal,approval:null}}),/APPROVED writes/);
+})();
+console.log('INTEGRATION_PERMISSION_CHRONOLOGY=PASS checks=11');
 console.log('run_integration_governance_canonical_controls_v1: PASS');

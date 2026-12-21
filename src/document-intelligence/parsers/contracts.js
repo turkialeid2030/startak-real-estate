@@ -6,6 +6,8 @@ const PARSER_FORMAT = Object.freeze({
   XLSX: 'XLSX',
   PPTX: 'PPTX',
   PDF: 'PDF',
+  DOCX: 'DOCX',
+  IMAGE: 'IMAGE',
   UNKNOWN: 'UNKNOWN',
 });
 

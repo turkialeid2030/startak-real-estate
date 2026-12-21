@@ -17,11 +17,20 @@ for (const c of contracts) {
 const fixtureFiles = ['RE-GOLD-001-U', 'RE-GOLD-001-L', 'RE-GOLD-002-U', 'RE-GOLD-002-L'];
 let totalFieldsTested = 0, valueMismatches = 0;
 let actualFieldsUnion = new Set();
+const assert=require('node:assert/strict');
+const {selectFinancingResult}=require('../../src/engines/financing');
+let coverageChecks=0;
 
 for (const fid of fixtureFiles) {
   const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, fid + '.json'), 'utf8'));
   const rawResult = calculateInvestmentCase({ studyType: studyTypeMap[fixture.study_type], inputs: fixture.input_set, leverageEnabled: fixture.input_set.leverageEnabled });
   Object.keys(rawResult).forEach((k) => actualFieldsUnion.add(k));
+  if(fixture.input_set.leverageEnabled){
+    assert.ok(rawResult.debtSizingNoiCoverage);
+    assert.strictEqual(selectFinancingResult(rawResult).debtSizingNoiCoverage,rawResult.debtSizingNoiCoverage);
+    assert.equal(rawResult.debtSizingNoiCoverage.requiredYears,Math.ceil(rawResult.tenorMonths/12));
+    coverageChecks+=3;
+  }
 
   // "Contract value" here = the raw field itself (since these 5 contracts are
   // pure field-existence/type documentation, not selector functions that
@@ -46,6 +55,7 @@ for (const fid of fixtureFiles) {
   console.log(`${fid}: ${fieldsTestedThisFixture} contract fields present and value-verified, 0 mismatches`);
 }
 
+console.log('FINANCING_NOI_CONTRACT=PASS checks='+coverageChecks);
 console.log('');
 console.log(`RESULT_CONTRACT_FIELDS_TESTED=${totalFieldsTested}`);
 console.log(`RESULT_CONTRACT_VALUE_MISMATCHES=${valueMismatches}`);

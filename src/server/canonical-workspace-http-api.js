@@ -78,7 +78,7 @@ function parseWorkspaceRoute(rawUrl) {
     fail('INVALID_REQUEST_URL');
   }
   if (url.search) fail('QUERY_PARAMETERS_NOT_ALLOWED');
-  const match = /^\/v1\/workspaces\/([^/]+)$/.exec(url.pathname);
+  const match = /^\/v1\/workspaces\/([^/]+)(\/operations)?$/.exec(url.pathname);
   if (!match) return null;
   let decoded;
   try {
@@ -86,7 +86,7 @@ function parseWorkspaceRoute(rawUrl) {
   } catch (_) {
     fail('INVALID_WORKSPACE_ID');
   }
-  return normalizeWorkspaceId(decoded);
+  return { workspaceId: normalizeWorkspaceId(decoded), operation: match[2] ? 'INSPECT_OPERATIONS' : 'WORKSPACE' };
 }
 
 function securityHeaders() {
@@ -100,26 +100,36 @@ function securityHeaders() {
 }
 
 function writeJson(res, statusCode, body, extraHeaders = {}) {
-  const payload = JSON.stringify(body);
+  // RFC 9110: 204 responses cannot carry response content. Sending a
+  // nonzero Content-Length for an OPTIONS preflight can confuse clients or
+  // intermediaries even when Node silently suppresses the body.
+  const noContent = statusCode === 204 || statusCode === 304;
+  const payload = noContent ? null : JSON.stringify(body);
   res.writeHead(statusCode, {
     ...securityHeaders(),
-    'content-type': 'application/json; charset=utf-8',
-    'content-length': Buffer.byteLength(payload, 'utf8'),
+    ...(!noContent ? {
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': Buffer.byteLength(payload, 'utf8'),
+    } : {}),
     ...extraHeaders,
   });
-  res.end(payload);
+  res.end(noContent ? undefined : payload);
 }
 
 function classifyError(error) {
   const code = String(error?.code || '');
-  if (code === 'AUTHENTICATION_REQUIRED') return { statusCode: 401, code };
+  if (['AUTHENTICATION_REQUIRED','VERIFIED_IDENTITY_CONTEXT_REQUIRED'].includes(code)) return { statusCode: 401, code: 'AUTHENTICATION_REQUIRED' };
   if (['ROLE_NOT_AUTHORIZED', 'ACTION_NOT_IN_POLICY', 'IDENTITY_MISSING'].includes(code)) {
     return { statusCode: 403, code: 'FORBIDDEN' };
   }
   if (['WORKSPACE_VERSION_CONFLICT', 'WORKSPACE_CONCURRENT_WRITE_CONFLICT'].includes(code)) {
     return { statusCode: 409, code };
   }
-  if (code === 'WORKSPACE_NOT_FOUND') return { statusCode: 404, code };
+  // Do not disclose peer record existence in an IDOR denial.
+  if (['WORKSPACE_RECORD_ACCESS_DENIED','AUTHENTICATED_TENANT_SCOPE_MISMATCH'].includes(code)) return { statusCode: 404, code: 'WORKSPACE_NOT_FOUND' };
+  if (['WORKSPACE_NOT_FOUND', 'CANONICAL_WORKSPACE_NOT_FOUND'].includes(code)) {
+    return { statusCode: 404, code: 'WORKSPACE_NOT_FOUND' };
+  }
   if (code === 'REQUEST_BODY_TOO_LARGE') return { statusCode: 413, code };
   if (code === 'UNSUPPORTED_MEDIA_TYPE') return { statusCode: 415, code };
   if (code === 'METHOD_NOT_ALLOWED') return { statusCode: 405, code };
@@ -131,6 +141,12 @@ function classifyError(error) {
     'INVALID_REQUEST_URL',
     'QUERY_PARAMETERS_NOT_ALLOWED',
     'WORKSPACE_ROUTE_BODY_MISMATCH',
+    'WORKSPACE_TENANT_SCOPE_MISMATCH',
+    'WORKSPACE_ATTRIBUTION_MISMATCH',
+    'WORKSPACE_RESOURCE_IDENTITY_MISMATCH',
+    'WORKSPACE_AUTHORITY_INVARIANT_VIOLATION',
+    'UNSUPPORTED_WORKSPACE_SCHEMA',
+    'INVALID_CANONICAL_WORKSPACE',
   ].includes(code)) {
     return { statusCode: 400, code: code || 'BAD_REQUEST' };
   }
@@ -194,11 +210,14 @@ function validateSaveBody(body, workspaceId) {
 
 function createCanonicalWorkspaceHttpHandler({
   service,
+  operationsService = null,
   allowedOrigins = [],
   maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
   requestIdFactory = randomUUID,
 } = {}) {
   const workspaceService = requiredService(service);
+  if (operationsService !== null && typeof operationsService?.inspectWorkspace !== 'function') throw new TypeError('operationsService.inspectWorkspace is required');
+  const inspectOperations = operationsService === null ? null : operationsService.inspectWorkspace.bind(operationsService);
   const origins = normalizeAllowedOrigins(allowedOrigins);
   const bodyLimit = normalizeMaxBodyBytes(maxBodyBytes);
   if (typeof requestIdFactory !== 'function') throw new TypeError('requestIdFactory must be a function');
@@ -206,6 +225,7 @@ function createCanonicalWorkspaceHttpHandler({
   return async function handle(req, res) {
     const requestId = String(requestIdFactory());
     const baseHeaders = { 'x-request-id': requestId };
+    let allowedMethods = 'GET, PUT, OPTIONS';
     try {
       const origin = typeof req.headers.origin === 'string' ? normalizeOrigin(req.headers.origin, 'request origin') : null;
       const corsHeaders = responseHeadersForOrigin(origin, origins);
@@ -232,14 +252,25 @@ function createCanonicalWorkspaceHttpHandler({
         return;
       }
 
-      const workspaceId = parseWorkspaceRoute(req.url);
-      if (!workspaceId) {
+      const route = parseWorkspaceRoute(req.url);
+      if (!route || (route.operation === 'INSPECT_OPERATIONS' && inspectOperations === null)) {
         writeJson(res, 404, { error: { code: 'NOT_FOUND', requestId } }, { ...baseHeaders, ...corsHeaders });
         return;
       }
 
-      if (!['GET', 'PUT'].includes(req.method)) fail('METHOD_NOT_ALLOWED');
+      const {workspaceId, operation} = route;
       const authorizationHeader = req.headers.authorization;
+      if (operation === 'INSPECT_OPERATIONS') {
+        allowedMethods = 'GET, OPTIONS';
+        if (req.method !== 'GET') fail('METHOD_NOT_ALLOWED');
+        if (req.headers['transfer-encoding'] || (req.headers['content-length'] != null && req.headers['content-length'] !== '0')) fail('INVALID_REQUEST_BODY');
+        // Identity and time are supplied by the server boundary; no client
+        // body, scope override or decision/transaction authority is accepted.
+        const result = await inspectOperations({authorizationHeader, workspaceId, operationId: randomUUID(), occurredAt: new Date().toISOString()});
+        writeJson(res, 200, {status: 'OK', data: result, authority: AUTHORITY}, {...baseHeaders, ...corsHeaders});
+        return;
+      }
+      if (!['GET', 'PUT'].includes(req.method)) fail('METHOD_NOT_ALLOWED');
 
       if (req.method === 'GET') {
         const result = await workspaceService.loadWorkspace({ authorizationHeader, workspaceId });
@@ -271,7 +302,7 @@ function createCanonicalWorkspaceHttpHandler({
       const headers = classified.statusCode === 401
         ? { ...baseHeaders, 'www-authenticate': 'Bearer' }
         : classified.statusCode === 405
-          ? { ...baseHeaders, allow: 'GET, PUT, OPTIONS' }
+          ? { ...baseHeaders, allow: allowedMethods }
           : baseHeaders;
       writeJson(res, classified.statusCode, {
         error: {

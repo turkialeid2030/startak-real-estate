@@ -1,5 +1,7 @@
 'use strict';
 
+const {decimalToScaled}=require('../engines/financial/precision');
+
 const DATED_RETURNS_VERSION='DATED_RETURNS_V5';
 const DATED_RETURNS_STATUS=Object.freeze({QUALIFIED:'QUALIFIED',HOLD:'HOLD'});
 const DAY_MS=86400000;
@@ -12,19 +14,36 @@ function parseDate(s){
  if(dt.getUTCFullYear()!==y||dt.getUTCMonth()!==m-1||dt.getUTCDate()!==d)return null;
  return dt;
 }
+// Net each date in exact decimal units before converting back to the public
+// Number representation. The result must not depend on input row order.
+function netDecimalAmounts(amounts){
+ let digits=0;
+ for(const amount of amounts){
+  const [mantissa,exponent='0']=String(amount).toLowerCase().split('e');
+  digits=Math.max(digits,(mantissa.split('.')[1]||'').length-Number(exponent));
+ }
+ const sum=amounts.reduce((total,amount)=>total+decimalToScaled(amount,digits),0n);
+ return Number(String(sum)+'e-'+digits);
+}
 function normalizeCashflows(cashflows){
  if(!Array.isArray(cashflows)||cashflows.length<1)return null;
  const byDate=new Map();
  for(const c of cashflows){
   const d=parseDate(c&&c.date);
   if(!c||!d||!finite(c.amount))return null;
-  byDate.set(c.date,(byDate.get(c.date)||0)+c.amount);
+  if(!byDate.has(c.date))byDate.set(c.date,[]);
+  byDate.get(c.date).push(c.amount);
  }
- return [...byDate.entries()].map(([date,amount])=>({date,amount})).sort((a,b)=>parseDate(a.date)-parseDate(b.date));
+ const rows=[...byDate.entries()].map(([date,amounts])=>({date,amount:netDecimalAmounts(amounts)}));
+ if(rows.some(c=>!finite(c.amount)))return null;
+ return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
 function xnpv(rate,cashflows){
  if(!finite(rate)||rate<=-1)return NaN;
  const normalized=normalizeCashflows(cashflows);if(!normalized||!normalized.length)return NaN;
+ return normalizedXnpv(rate,normalized);
+}
+function normalizedXnpv(rate,normalized){
  const d0=parseDate(normalized[0].date);
  return normalized.reduce((sum,c)=>sum+c.amount/Math.pow(1+rate,(parseDate(c.date)-d0)/(DAYS_PER_YEAR*DAY_MS)),0);
 }
@@ -55,7 +74,7 @@ function solveDatedXirr({cashflows,tolerance=1e-10,npvToleranceSar=null,maxItera
  const cashflowScale=normalized.reduce((sum,c)=>sum+Math.abs(c.amount),0);
  const effectiveNpvTolerance=npvToleranceSar===null?Math.max(.01,cashflowScale*1e-10):npvToleranceSar;
  if(!finite(tolerance)||tolerance<=0||!finite(effectiveNpvTolerance)||effectiveNpvTolerance<=0||!Number.isInteger(maxIterations)||maxIterations<1||!finite(lowerBound)||!finite(upperBound)||lowerBound<=-1||upperBound<=lowerBound)return hold(['SOLVER_CONFIGURATION_INVALID']);
- let lo=lowerBound,hi=upperBound,flo=xnpv(lo,normalized),fhi=xnpv(hi,normalized);
+ let lo=lowerBound,hi=upperBound,flo=normalizedXnpv(lo,normalized),fhi=normalizedXnpv(hi,normalized);
  if(!finite(flo)||!finite(fhi))return hold(['XIRR_BRACKET_INVALID']);
  if(flo===0)return qualified(lo,flo,0,effectiveNpvTolerance,normalized.length);
  if(fhi===0)return qualified(hi,fhi,0,effectiveNpvTolerance,normalized.length);
@@ -63,7 +82,7 @@ function solveDatedXirr({cashflows,tolerance=1e-10,npvToleranceSar=null,maxItera
  let mid=null,fmid=null,i=0;
  for(;i<maxIterations;i++){
   mid=(lo+hi)/2;
-  fmid=xnpv(mid,normalized);
+  fmid=normalizedXnpv(mid,normalized);
   if(!finite(fmid))return hold(['XIRR_NUMERIC_FAILURE']);
   if(Math.abs(hi-lo)<=tolerance&&Math.abs(fmid)<=effectiveNpvTolerance)break;
   if(Math.sign(fmid)===Math.sign(flo)){lo=mid;flo=fmid;}else{hi=mid;fhi=fmid;}

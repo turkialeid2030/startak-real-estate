@@ -1,8 +1,10 @@
 'use strict';
+const {isPlainJson}=require('../validation/plain-json-boundary');
 
 const {
   INTEGRATION_OPERATION,
   INTEGRATION_WRITE_TARGET,
+  createIntegrationEnvelope,
 } = require('./integration-envelope');
 
 function deepFreeze(value) {
@@ -74,7 +76,22 @@ function createAdapterPermissionPolicy({
   });
 }
 
-function evaluateAdapterPermission({ policy, envelope, domain = null } = {}) {
+function evaluateAdapterPermission(input = {}) {
+  const denied=()=>deepFreeze({allowed:false,reasonCodes:['INTEGRATION_PERMISSION_INPUT_INVALID'],adapterId:null,operation:null,caseId:null,projectId:null,writeTarget:null,humanApprovalStillRequired:true,directWriteAuthorized:false,transactionAuthorized:false});
+  if(!input||typeof input!=='object'||Array.isArray(input)||!isPlainJson(input))return denied();
+  const {policy,envelope,domain=null}=input;
+  try{
+    if(!policy||!envelope||policy.schemaVersion!==1||envelope.schemaVersion!==1||
+      policy.directWriteAuthorized!==false||policy.transactionAuthorized!==false||
+      envelope.directWriteAuthorized!==false||envelope.transactionAuthorized!==false)return denied();
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    const canonicalPolicy=createAdapterPermissionPolicy(policy);
+    const canonicalEnvelope=createIntegrationEnvelope(envelope);
+    // Key-order independent top-level comparison; constructors preserve the
+    // exact validated payload and normalize policy arrays.
+    const match=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.hasOwn(a,k)&&same(a[k],b[k]));
+    if(!match(policy,canonicalPolicy)||!match(envelope,canonicalEnvelope))return denied();
+  }catch{return denied();}
   if (!policy || typeof policy !== 'object') throw new TypeError('policy must be an object');
   if (!envelope || typeof envelope !== 'object') throw new TypeError('envelope must be an object');
 
@@ -95,11 +112,9 @@ function evaluateAdapterPermission({ policy, envelope, domain = null } = {}) {
     }
   }
 
-  if ([INTEGRATION_OPERATION.READ, INTEGRATION_OPERATION.EXPORT].includes(envelope.operation) && domain) {
-    const normalizedDomain = requireString(domain, 'domain');
-    if (policy.allowedReadDomains.length > 0 && !policy.allowedReadDomains.includes(normalizedDomain)) {
-      reasonCodes.push('DOMAIN_NOT_ALLOWED');
-    }
+  if ([INTEGRATION_OPERATION.READ, INTEGRATION_OPERATION.EXPORT].includes(envelope.operation) && policy.allowedReadDomains.length>0) {
+    if(typeof domain!=='string'||!domain.trim())reasonCodes.push('DOMAIN_REQUIRED');
+    else if(!policy.allowedReadDomains.includes(domain.trim()))reasonCodes.push('DOMAIN_NOT_ALLOWED');
   }
 
   return deepFreeze({

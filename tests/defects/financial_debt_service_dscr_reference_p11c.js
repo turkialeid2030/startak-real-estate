@@ -118,5 +118,61 @@ check('financing classifier explicitly discloses that rate proxies are not execu
   assert.match(ijara.boundary, /term sheet/i);
 });
 
+// A missing or invalid debt-service period is not an interest-free period.
+// Never present an apparently healthy minimum ratio from incomplete evidence.
+let boundaryChecks=0;
+for(const invalid of [NaN,Infinity,-Infinity,-100,-0.001,null,undefined,false,true,'0','100',{},[]]){
+ for(const debt of [[invalid,100],[100,invalid]]){
+  assert.equal(financial.minimumDscr([200,200],debt),null);boundaryChecks++;
+ }
+}
+for(const debt of [null,undefined,{},'100',[],Array(2),[100,,100]]){
+ assert.equal(financial.minimumDscr([200,200,200],debt),null);boundaryChecks++;
+}
+for(const noi of [null,undefined,{},'200',[],Array(2),[200,,200],[200,NaN],[200,Infinity],[200,'200']]){
+ assert.equal(financial.minimumDscr(noi,[100,100,100]),null);boundaryChecks++;
+}
+assert.equal(financial.minimumDscr([200,200],[0,100]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,200],[0,0]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([-50,200],[100,100]),-0.5);boundaryChecks++;
+assert.equal(financial.minimumDscr([0,200],[100,100]),0);boundaryChecks++;
+assert.equal(financial.minimumDscr([200],[100,300]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,100],[100]),2);boundaryChecks++;
+assert.equal(financial.minimumDscr([1e307],[0.01]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([1e308],[100]),null);boundaryChecks++;
+assert.equal(financial.minimumDscr([200,200],[0.001,100]),null);boundaryChecks++;
+console.log('DSCR_EVIDENCE_BOUNDARY=PASS checks='+boundaryChecks);
+// A hard financing ceiling cannot be rounded upward, even by a halala.
+let capChecks=0;
+for(const [costBase,ltv,expected] of [[100.01,.5,50],[100.02,.25,25],[.01,.5,0],[100.009,.5,50],[1000000,.5000000000006,500000],[100,.6,60],[100,1,100],[100,0,0]]){
+ const result=financial.sizeDebtByLtvAndDscr({costBase,ltv,annualNoi:[1e8],minDscrThreshold:1.25,annualRate:0,tenorYears:1});
+ assert.equal(result.ltvLimit,expected);capChecks++;
+ assert.equal(result.loanAmount,expected);capChecks++;
+ assert.ok(result.loanAmount<=costBase*ltv+1e-10);capChecks++;
+}
+for(const [landCost,constructionCost,maxDebtFraction,expectedFraction,expectedPrincipal] of [[100.01,100.01,.5,.5,100],[100.02,100.02,.25,.25,50],[1000000,1000000,.5000000000006,.5,1000000],[100,200,.6,.6,180],[100,200,1,1,300],[100,200,0,0,0]]){
+ const result=financial.sizeConstructionFacilityByLtcAndDscr({landCost,constructionCost,maxDebtFraction,annualRate:0,constructionYears:1,termTenorYears:1,annualNoi:[1e8],minDscrThreshold:1.25});
+ assert.equal(result.debtFraction,expectedFraction);capChecks++;
+ assert.equal(result.facility.principalDebtDraws,expectedPrincipal);capChecks++;
+ assert.ok(result.debtFraction<=maxDebtFraction);capChecks++;
+ assert.ok(result.facility.principalDebtDraws<=(landCost+constructionCost)*maxDebtFraction+1e-9);capChecks++;
+}
+console.log('FINANCING_HARD_CAP_ROUNDING=PASS checks='+capChecks);
+// Full-tenor sizing must not mistake absent, sparse or malformed NOI for evidence.
+let coverageChecks=0;
+const building={costBase:1000000,ltv:0.7,annualRate:0,tenorYears:3,minDscrThreshold:1.25};
+const development={landCost:500000,constructionCost:500000,maxDebtFraction:0.7,annualRate:0,constructionYears:1,termTenorYears:3,minDscrThreshold:1.25};
+for(const annualNoi of [[1000000],[1000000,1000000],[1000000,,1000000],[1000000,NaN,1000000],[1000000,Infinity,1000000],[1000000,'1000000',1000000],[1000000,null,1000000],[1000000,false,1000000],[1000000,-1,1000000],[1000000,0,1000000]]){
+ const r=financial.sizeDebtByLtvAndDscr({...building,annualNoi});
+ assert.equal(r.loanAmount,0);coverageChecks++;
+ assert.equal(r.dscrAtLoanAmount,null);coverageChecks++;
+ assert.equal(r.noiCoverage.fullTenorSupplied,false=== (annualNoi.length<3 || Array.from(annualNoi).some(v=>!Number.isFinite(v))));coverageChecks++;
+ if(annualNoi.length===3){const d=financial.sizeConstructionFacilityByLtcAndDscr({...development,annualNoi});assert.equal(d.debtFraction,0);assert.equal(d.dscrAtDebtFraction,null);coverageChecks+=2;}
+}
+const complete=financial.sizeDebtByLtvAndDscr({...building,annualNoi:[1000000,1000000,1000000]});
+assert.equal(complete.loanAmount,700000);assert.equal(complete.noiCoverage.fullTenorSupplied,true);assert.equal(complete.noiCoverage.assumedYears,0);coverageChecks+=3;
+const extended=financial.sizeConstructionFacilityByLtcAndDscr({...development,annualNoi:[1000000]});
+assert.equal(extended.debtFraction,0.7);assert.equal(extended.noiCoverage.fullTenorSupplied,false);assert.equal(extended.noiCoverage.assumedYears,2);assert.equal(extended.noiCoverage.method,'REPEAT_LAST_NOI_ASSUMPTION');coverageChecks+=4;
+console.log('FINANCING_NOI_COVERAGE=PASS checks='+coverageChecks);
 console.log(`FINANCIAL_DEBT_SERVICE_DSCR_REFERENCE_P11C_CASES=${cases}`);
 console.log('financial_debt_service_dscr_reference_p11c: PASS');

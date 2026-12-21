@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const {strictCalendarDateMs} = require('../validation/strict-calendar-instant');
 
 const QUALIFICATION_ENVIRONMENT = Object.freeze({
   CI_TEST: 'CI_TEST',
@@ -73,8 +74,8 @@ function requiredCommitSha(value, field) {
 
 function requiredTimestamp(value, field) {
   const normalized = requiredString(value, field);
-  const millis = Date.parse(normalized);
-  if (!Number.isFinite(millis)) throw new TypeError(`${field} must be an ISO-compatible timestamp`);
+  const millis = strictCalendarDateMs(normalized);
+  if (!Number.isFinite(millis)) throw new TypeError(`${field} must be a valid calendar date or explicit-zone ISO timestamp`);
   return Object.freeze({ value: normalized, millis });
 }
 
@@ -102,16 +103,21 @@ function stringArray(value, field) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
 
 function sha256Object(value) {
   return crypto.createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex');
+}
+
+// Verify the same normalized values that downstream review/scope comparisons
+// consume. A matching digest over trimmed fields alone is not sufficient.
+function exactRecord(actual, expected) {
+  return Object.keys(actual).length===Object.keys(expected).length &&
+    Object.keys(expected).every(key=>Object.hasOwn(actual,key) &&
+      JSON.stringify(canonicalize(actual[key]))===JSON.stringify(canonicalize(expected[key])));
 }
 
 function createPerformanceSlo(input = {}) {
@@ -135,6 +141,7 @@ function createPerformanceSlo(input = {}) {
     reviewedAt: reviewed.value,
   };
 
+  if(core.maxP95LatencyMs>core.maxP99LatencyMs||!Number.isSafeInteger(core.minimumSampleCount))throw new TypeError('SLO_THRESHOLD_ORDER_OR_SAMPLE_COUNT_INVALID');
   return Object.freeze({ ...core, sloHashSha256: sha256Object(core), callerSuppliedThresholds: true, thresholdsInventedByThisModule: false });
 }
 
@@ -156,8 +163,11 @@ function verifyPerformanceSlo(slo) {
       reviewedBy: requiredString(slo.reviewedBy, 'reviewedBy'),
       reviewedAt: requiredTimestamp(slo.reviewedAt, 'reviewedAt').value,
     };
+    if(core.maxP95LatencyMs>core.maxP99LatencyMs||!Number.isSafeInteger(core.minimumSampleCount)||strictCalendarDateMs(core.reviewedAt)<strictCalendarDateMs(core.effectiveAt))return Object.freeze({valid:false,reasonCode:'SLO_THRESHOLD_OR_CHRONOLOGY_INVALID'});
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: slo.sloHashSha256 === expectedHash, reasonCode: slo.sloHashSha256 === expectedHash ? null : 'SLO_HASH_MISMATCH', expectedHash });
+    if (slo.sloHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'SLO_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(slo,{...core,sloHashSha256:expectedHash,callerSuppliedThresholds:true,thresholdsInventedByThisModule:false})) return Object.freeze({valid:false,reasonCode:'SLO_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'SLO_SCHEMA_INVALID', error: error.message });
   }
@@ -171,6 +181,7 @@ function createPerformanceRunEvidence(input = {}) {
   if (reviewed.millis < finished.millis) throw new TypeError('reviewedAt must be on or after finishedAt');
 
   const sampleCount = positiveNumber(input.sampleCount, 'sampleCount');
+  if(!Number.isSafeInteger(sampleCount)||!Number.isSafeInteger(input.concurrentUsers))throw new TypeError('RUN_COUNTS_MUST_BE_INTEGERS');
   const p50 = nonNegativeNumber(input.p50LatencyMs, 'p50LatencyMs');
   const p95 = nonNegativeNumber(input.p95LatencyMs, 'p95LatencyMs');
   const p99 = nonNegativeNumber(input.p99LatencyMs, 'p99LatencyMs');
@@ -229,10 +240,13 @@ function verifyPerformanceRunEvidence(record) {
       reviewedAt: requiredTimestamp(record.reviewedAt, 'reviewedAt').value,
       evidenceRefs: [...stringArray(record.evidenceRefs, 'evidenceRefs')],
     };
+    if(!Number.isSafeInteger(core.sampleCount)||!Number.isSafeInteger(core.concurrentUsers))return Object.freeze({valid:false,reasonCode:'RUN_COUNTS_MUST_BE_INTEGERS'});
     if (!(core.p50LatencyMs <= core.p95LatencyMs && core.p95LatencyMs <= core.p99LatencyMs)) return Object.freeze({ valid: false, reasonCode: 'LATENCY_PERCENTILE_ORDER_INVALID' });
-    if (Date.parse(core.finishedAt) < Date.parse(core.startedAt) || Date.parse(core.reviewedAt) < Date.parse(core.finishedAt)) return Object.freeze({ valid: false, reasonCode: 'RUN_TIME_ORDER_INVALID' });
+    if (strictCalendarDateMs(core.finishedAt) < strictCalendarDateMs(core.startedAt) || strictCalendarDateMs(core.reviewedAt) < strictCalendarDateMs(core.finishedAt)) return Object.freeze({ valid: false, reasonCode: 'RUN_TIME_ORDER_INVALID' });
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: record.runEvidenceHashSha256 === expectedHash, reasonCode: record.runEvidenceHashSha256 === expectedHash ? null : 'RUN_HASH_MISMATCH', expectedHash });
+    if (record.runEvidenceHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'RUN_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(record,{...core,runEvidenceHashSha256:expectedHash,productionPerformanceValidated:false,deploymentAuthorized:false})) return Object.freeze({valid:false,reasonCode:'RUN_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'RUN_SCHEMA_INVALID', error: error.message });
   }
@@ -246,6 +260,7 @@ function evaluatePerformanceRun({ slo, runEvidence } = {}) {
   if (slo.workloadClass !== runEvidence.workloadClass) throw new TypeError('slo and runEvidence workloadClass must match');
 
   const failures = [];
+  if(strictCalendarDateMs(slo.effectiveAt)>strictCalendarDateMs(runEvidence.startedAt)||strictCalendarDateMs(slo.reviewedAt)>strictCalendarDateMs(runEvidence.startedAt))failures.push('SLO_NOT_APPROVED_BEFORE_RUN');
   if (runEvidence.sampleCount < slo.minimumSampleCount) failures.push('MINIMUM_SAMPLE_COUNT_NOT_MET');
   if (runEvidence.p95LatencyMs > slo.maxP95LatencyMs) failures.push('P95_LATENCY_EXCEEDED');
   if (runEvidence.p99LatencyMs > slo.maxP99LatencyMs) failures.push('P99_LATENCY_EXCEEDED');
@@ -261,7 +276,7 @@ function evaluatePerformanceRun({ slo, runEvidence } = {}) {
     status: failures.length === 0 ? PERFORMANCE_STATUS.PASS : PERFORMANCE_STATUS.FAIL,
     failureCodes: failures,
   };
-  return Object.freeze({ ...core, evaluationHashSha256: sha256Object(core), thresholdsInventedByThisModule: false, deploymentAuthorized: false });
+  return Object.freeze({ ...core, evaluationHashSha256: sha256Object(core), sloEvidence:Object.freeze({...slo}), thresholdsInventedByThisModule: false, deploymentAuthorized: false });
 }
 
 function createResilienceEvidence(input = {}) {
@@ -289,6 +304,7 @@ function createResilienceEvidence(input = {}) {
     reviewedAt: reviewed.value,
     evidenceRefs: stringArray(input.evidenceRefs, 'evidenceRefs'),
   };
+  if(typeof input.duplicateSideEffectsObserved!=='boolean'||typeof input.unreconciledDataCorruptionObserved!=='boolean')throw new TypeError('RESILIENCE_OBSERVATION_FLAGS_REQUIRED');
   const failureCodes = [];
   if (core.observedRecoveryTimeSeconds > core.maximumRecoveryTimeSeconds) failureCodes.push('RECOVERY_TIME_OBJECTIVE_EXCEEDED');
   if (core.observedDataLossSeconds > core.maximumDataLossSeconds) failureCodes.push('DATA_LOSS_OBJECTIVE_EXCEEDED');
@@ -324,8 +340,13 @@ function verifyResilienceEvidence(record) {
       status: requiredEnum(record.status, PERFORMANCE_STATUS, 'status'),
       failureCodes: Array.isArray(record.failureCodes) ? [...record.failureCodes] : [],
     };
+    if(typeof record.duplicateSideEffectsObserved!=='boolean'||typeof record.unreconciledDataCorruptionObserved!=='boolean'||strictCalendarDateMs(core.reviewedAt)<strictCalendarDateMs(core.observedAt))return Object.freeze({valid:false,reasonCode:'RESILIENCE_OBSERVATION_OR_TIME_INVALID'});
+    const rebuilt=createResilienceEvidence(core);
+    if(rebuilt.status!==core.status||JSON.stringify(rebuilt.failureCodes)!==JSON.stringify(core.failureCodes))return Object.freeze({valid:false,reasonCode:'RESILIENCE_OUTCOME_REPLAY_MISMATCH'});
     const expectedHash = sha256Object(core);
-    return Object.freeze({ valid: record.resilienceEvidenceHashSha256 === expectedHash, reasonCode: record.resilienceEvidenceHashSha256 === expectedHash ? null : 'RESILIENCE_HASH_MISMATCH', expectedHash });
+    if (record.resilienceEvidenceHashSha256 !== expectedHash) return Object.freeze({valid:false,reasonCode:'RESILIENCE_HASH_MISMATCH',expectedHash});
+    if (!exactRecord(record,{...core,resilienceEvidenceHashSha256:expectedHash,objectivesCallerSupplied:true,objectivesInventedByThisModule:false,productionResilienceValidated:false,deploymentAuthorized:false})) return Object.freeze({valid:false,reasonCode:'RESILIENCE_SCHEMA_INVALID',expectedHash});
+    return Object.freeze({valid:true,reasonCode:null,expectedHash});
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'RESILIENCE_SCHEMA_INVALID', error: error.message });
   }
@@ -334,6 +355,7 @@ function verifyResilienceEvidence(record) {
 function buildPerformanceResilienceQualification(input = {}) {
   const qualificationId = requiredString(input.qualificationId, 'qualificationId');
   const environment = requiredEnum(input.expectedEnvironment, QUALIFICATION_ENVIRONMENT, 'expectedEnvironment');
+  const expectedTargetRef = requiredString(input.expectedTargetRef, 'expectedTargetRef');
   const exactCommitSha = requiredCommitSha(input.exactCommitSha, 'exactCommitSha');
   const assessed = requiredTimestamp(input.assessedAt, 'assessedAt');
   const maximumEvidenceAgeDays = nonNegativeNumber(input.maximumEvidenceAgeDays, 'maximumEvidenceAgeDays');
@@ -347,7 +369,9 @@ function buildPerformanceResilienceQualification(input = {}) {
 
   let status = PERFORMANCE_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_PERFORMANCE_VALIDATION;
   const issues = [];
-  const runsById = new Map(input.runEvidenceRecords.map((record) => [record.runId, record]));
+  const runsById = new Map(input.runEvidenceRecords.map((record) => [record?.runId, record]));
+  const evaluationIds=new Set();
+  if(runsById.size!==input.runEvidenceRecords.length||new Set(input.resilienceEvidenceRecords.map(r=>r?.resilienceEvidenceId)).size!==input.resilienceEvidenceRecords.length){status=PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY;issues.push('DUPLICATE_EVIDENCE_IDS');}
 
   for (const record of input.runEvidenceRecords) {
     const check = verifyPerformanceRunEvidence(record);
@@ -356,12 +380,13 @@ function buildPerformanceResilienceQualification(input = {}) {
       issues.push(`INVALID_RUN_EVIDENCE:${record?.runId || 'UNKNOWN'}:${check.reasonCode}`);
       continue;
     }
-    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha) {
+    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha || record.targetRef !== expectedTargetRef) {
       status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH;
       issues.push(`RUN_SCOPE_MISMATCH:${record.runId}`);
     }
-    const ageDays = (assessed.millis - Date.parse(record.reviewedAt)) / 86400000;
-    if (ageDays < 0 || ageDays > maximumEvidenceAgeDays) {
+    // A recent review must not renew the age of old measured results.
+    const ageDays = (assessed.millis - strictCalendarDateMs(record.finishedAt)) / 86400000;
+    if (ageDays < 0 || ageDays > maximumEvidenceAgeDays || strictCalendarDateMs(record.reviewedAt) > assessed.millis) {
       status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE;
       issues.push(`RUN_EVIDENCE_OUTSIDE_FRESHNESS:${record.runId}`);
     }
@@ -372,10 +397,26 @@ function buildPerformanceResilienceQualification(input = {}) {
   }
 
   for (const evaluation of input.performanceEvaluations) {
-    const run = runsById.get(evaluation.runId);
-    if (!run || evaluation.runEvidenceHashSha256 !== run.runEvidenceHashSha256) {
+    const run = runsById.get(evaluation?.runId);
+    if (!run || evaluation.runEvidenceHashSha256 !== run.runEvidenceHashSha256 || evaluationIds.has(evaluation.runId)) {
       status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY;
-      issues.push(`EVALUATION_RUN_BINDING_INVALID:${evaluation.runId || 'UNKNOWN'}`);
+      issues.push('EVALUATION_RUN_BINDING_INVALID:'+(evaluation?.runId||'UNKNOWN'));
+      continue;
+    }
+    evaluationIds.add(evaluation.runId);
+    try{
+      const replay=evaluatePerformanceRun({slo:evaluation.sloEvidence,runEvidence:run});
+      if(!exactRecord(evaluation,replay))throw Error('replay mismatch');
+    }catch{
+      status=PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY;
+      issues.push('EVALUATION_SLO_REPLAY_INVALID:'+evaluation.runId);
+    }
+  }
+
+  for (const record of input.runEvidenceRecords) {
+    if (record && !evaluationIds.has(record.runId)) {
+      status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY;
+      issues.push('RUN_EVALUATION_MISSING:' + (record.runId || 'UNKNOWN'));
     }
   }
 
@@ -387,9 +428,10 @@ function buildPerformanceResilienceQualification(input = {}) {
         issues.push(`MISSING_REQUIRED_WORKLOAD:${workload}`);
         break;
       }
-      if (!candidates.some((evaluation) => evaluation.status === PERFORMANCE_STATUS.PASS)) {
+      // A passing run cannot silently supersede a failing submitted run.
+      if (candidates.some((evaluation) => evaluation.status !== PERFORMANCE_STATUS.PASS)) {
         status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_PERFORMANCE_SLO;
-        issues.push(`NO_PASSING_WORKLOAD_EVIDENCE:${workload}`);
+        issues.push(`FAILING_WORKLOAD_EVIDENCE:${workload}`);
         break;
       }
     }
@@ -402,12 +444,12 @@ function buildPerformanceResilienceQualification(input = {}) {
       issues.push(`INVALID_RESILIENCE_EVIDENCE:${record?.resilienceEvidenceId || 'UNKNOWN'}:${check.reasonCode}`);
       continue;
     }
-    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha) {
+    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha || record.targetRef !== expectedTargetRef) {
       status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH;
       issues.push(`RESILIENCE_SCOPE_MISMATCH:${record.resilienceEvidenceId}`);
     }
-    const ageDays = (assessed.millis - Date.parse(record.reviewedAt)) / 86400000;
-    if (ageDays < 0 || ageDays > maximumEvidenceAgeDays) {
+    const ageDays = (assessed.millis - strictCalendarDateMs(record.observedAt)) / 86400000;
+    if (ageDays < 0 || ageDays > maximumEvidenceAgeDays || strictCalendarDateMs(record.reviewedAt) > assessed.millis) {
       status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE;
       issues.push(`RESILIENCE_EVIDENCE_OUTSIDE_FRESHNESS:${record.resilienceEvidenceId}`);
     }
@@ -425,9 +467,9 @@ function buildPerformanceResilienceQualification(input = {}) {
         issues.push(`MISSING_REQUIRED_RESILIENCE_SCENARIO:${scenario}`);
         break;
       }
-      if (!candidates.some((record) => record.status === PERFORMANCE_STATUS.PASS)) {
+      if (candidates.some((record) => record.status !== PERFORMANCE_STATUS.PASS)) {
         status = PERFORMANCE_QUALIFICATION_STATUS.HOLD_RESILIENCE_OBJECTIVE;
-        issues.push(`NO_PASSING_RESILIENCE_EVIDENCE:${scenario}`);
+        issues.push(`FAILING_RESILIENCE_EVIDENCE:${scenario}`);
         break;
       }
     }
@@ -436,14 +478,15 @@ function buildPerformanceResilienceQualification(input = {}) {
   const core = {
     qualificationId,
     expectedEnvironment: environment,
+    expectedTargetRef,
     exactCommitSha,
     assessedAt: assessed.value,
     maximumEvidenceAgeDays,
     requiredWorkloadClasses: requiredWorkloads,
     requiredResilienceScenarios: requiredScenarios,
-    performanceEvaluationHashesSha256: input.performanceEvaluations.map((item) => item.evaluationHashSha256 || null),
-    runEvidenceHashesSha256: input.runEvidenceRecords.map((item) => item.runEvidenceHashSha256 || null),
-    resilienceEvidenceHashesSha256: input.resilienceEvidenceRecords.map((item) => item.resilienceEvidenceHashSha256 || null),
+    performanceEvaluationHashesSha256: Array.from(input.performanceEvaluations, item => item?.evaluationHashSha256 || null),
+    runEvidenceHashesSha256: Array.from(input.runEvidenceRecords, item => item?.runEvidenceHashSha256 || null),
+    resilienceEvidenceHashesSha256: Array.from(input.resilienceEvidenceRecords, item => item?.resilienceEvidenceHashSha256 || null),
     status,
     issues,
   };
@@ -469,9 +512,42 @@ function buildPerformanceResilienceQualification(input = {}) {
 
 function verifyPerformanceResilienceQualification(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_OBJECT_REQUIRED' });
+  const invalid = reasonCode => Object.freeze({valid:false,reasonCode});
+  const arrays=['requiredWorkloadClasses','requiredResilienceScenarios','performanceEvaluationHashesSha256','runEvidenceHashesSha256','resilienceEvidenceHashesSha256','issues'];
+  if(arrays.some(key=>!Array.isArray(record[key])))return invalid('QUALIFICATION_SCHEMA_INVALID');
+  try {
+    requiredString(record.qualificationId,'qualificationId');
+    requiredTimestamp(record.assessedAt,'assessedAt');
+    nonNegativeNumber(record.maximumEvidenceAgeDays,'maximumEvidenceAgeDays');
+    for (const [field, allowed] of [
+      ['requiredWorkloadClasses', WORKLOAD_CLASS],
+      ['requiredResilienceScenarios', RESILIENCE_SCENARIO],
+    ]) {
+      const values = Array.from(record[field]);
+      if (!values.length || new Set(values).size !== values.length ||
+          values.some(value => typeof value !== 'string' || !Object.values(allowed).includes(value))) {
+        return invalid('QUALIFICATION_REQUIRED_SCOPE_INVALID');
+      }
+    }
+    requiredString(record.expectedTargetRef,'expectedTargetRef');
+    requiredCommitSha(record.exactCommitSha,'exactCommitSha');
+    requiredEnum(record.expectedEnvironment,QUALIFICATION_ENVIRONMENT,'expectedEnvironment');
+    requiredEnum(record.status,PERFORMANCE_QUALIFICATION_STATUS,'status');
+    if(['productionPerformanceValidated','productionResilienceValidated','capacityPlanEstablished','slaEstablished','mergeAuthorized','deploymentAuthorized','transactionAuthorized','thresholdsInventedByThisModule'].some(key=>record[key]!==false)||
+       ['callerSuppliedSlosRequired','callerSuppliedRecoveryObjectivesRequired','independentPerformanceValidationRequired','humanReleaseApprovalRequired'].some(key=>record[key]!==true))
+      return invalid('QUALIFICATION_AUTHORITY_INVALID');
+    if(record.status===PERFORMANCE_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_PERFORMANCE_VALIDATION){
+      if(record.issues.length||record.performanceEvaluationHashesSha256.length!==record.runEvidenceHashesSha256.length||
+         record.runEvidenceHashesSha256.length<record.requiredWorkloadClasses.length||
+         record.resilienceEvidenceHashesSha256.length<record.requiredResilienceScenarios.length||
+         ['performanceEvaluationHashesSha256','runEvidenceHashesSha256','resilienceEvidenceHashesSha256'].some(key=>!record[key].length||record[key].some(hash=>typeof hash!=='string'||!SHA256_RE.test(hash))))
+        return invalid('QUALIFICATION_READY_EVIDENCE_INVALID');
+    }
+  }catch{return invalid('QUALIFICATION_SCHEMA_INVALID');}
   const core = {
     qualificationId: record.qualificationId,
     expectedEnvironment: record.expectedEnvironment,
+    expectedTargetRef: record.expectedTargetRef,
     exactCommitSha: record.exactCommitSha,
     assessedAt: record.assessedAt,
     maximumEvidenceAgeDays: record.maximumEvidenceAgeDays,
@@ -484,7 +560,23 @@ function verifyPerformanceResilienceQualification(record) {
     issues: [...(record.issues || [])],
   };
   const expectedHash = sha256Object(core);
-  return Object.freeze({ valid: record.qualificationHashSha256 === expectedHash, reasonCode: record.qualificationHashSha256 === expectedHash ? null : 'QUALIFICATION_HASH_MISMATCH', expectedHash });
+  if(record.qualificationHashSha256!==expectedHash)return Object.freeze({valid:false,reasonCode:'QUALIFICATION_HASH_MISMATCH',expectedHash});
+  if(!exactRecord(record,{...core,qualificationHashSha256:expectedHash,
+    callerSuppliedSlosRequired: true,
+    callerSuppliedRecoveryObjectivesRequired: true,
+    thresholdsInventedByThisModule: false,
+    productionPerformanceValidated: false,
+    productionResilienceValidated: false,
+    capacityPlanEstablished: false,
+    slaEstablished: false,
+    independentPerformanceValidationRequired: true,
+    humanReleaseApprovalRequired: true,
+    mergeAuthorized: false,
+    deploymentAuthorized: false,
+    transactionAuthorized: false,
+    semantics: 'READY_FOR_INDEPENDENT_PERFORMANCE_VALIDATION means only that caller-supplied performance SLOs, exact-commit run evidence, and caller-supplied resilience objectives passed deterministic scope, freshness, integrity, coverage, outcome and review checks for the declared environment. This module does not execute load tests, chaos tests, failovers or restores; does not establish an SLA/capacity plan; and does not authorize merge or deployment.',
+  }))return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SCHEMA_INVALID',expectedHash});
+  return Object.freeze({valid:true,reasonCode:null,expectedHash});
 }
 
 module.exports = {

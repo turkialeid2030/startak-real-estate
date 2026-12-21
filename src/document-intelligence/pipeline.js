@@ -1,4 +1,7 @@
 'use strict';
+const {parseNumericText}=require('../validation/numeric-text');
+const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const {
   DOCUMENT_TYPE,
@@ -80,19 +83,12 @@ function replaceArabicDigits(value) {
 }
 
 function normalizeNumber(rawValue) {
-  if (typeof rawValue === 'number') {
-    if (!Number.isFinite(rawValue)) throw new TypeError('NUMBER value must be finite');
-    return rawValue;
-  }
-  const cleaned = replaceArabicDigits(rawValue)
-    .replace(/,/g, '')
-    .replace(/[^0-9eE+\-.]/g, '');
-  if (!cleaned || cleaned === '-' || cleaned === '.' || cleaned === '+') {
-    throw new TypeError(`Unable to normalize NUMBER from value: ${rawValue}`);
-  }
-  const value = Number(cleaned);
-  if (!Number.isFinite(value)) throw new TypeError(`Unable to normalize finite NUMBER from value: ${rawValue}`);
-  return value;
+  // Unit tokens are separated explicitly at the document boundary; arbitrary
+  // letters and unsupported notation are never removed from the number.
+  const text=typeof rawValue==='string'?rawValue.trim().replace(/\s*(?:%|٪|SAR|ريال|ر\.س|م²|m²|sqm)$/iu,''):rawValue;
+  const result=parseNumericText(text);
+  if(!result.ok)throw new TypeError(`Unable to normalize NUMBER: ${result.code}`);
+  return result.value;
 }
 
 function normalizeBoolean(rawValue) {
@@ -104,7 +100,7 @@ function normalizeBoolean(rawValue) {
 }
 
 function normalizeDate(rawValue) {
-  const date = rawValue instanceof Date ? rawValue : new Date(rawValue);
+  const date = rawValue instanceof Date ? rawValue : new Date(strictCalendarDateMs(rawValue));
   if (Number.isNaN(date.getTime())) throw new TypeError(`Unable to normalize DATE from value: ${rawValue}`);
   return date.toISOString();
 }
@@ -134,11 +130,18 @@ async function ingestDocument({
   existingDocuments = [],
   receivedAt,
 }) {
+  // The document index must be a snapshot belonging to this intake, not a
+  // mutable list that can change while WebCrypto hashes the document.
+  if(!Array.isArray(existingDocuments)||!isPlainJson(existingDocuments))throw new TypeError('DOCUMENT_INDEX_INVALID');
+  const documents=structuredClone(existingDocuments);
+  if(documents.some(doc=>doc&&doc.caseId===caseId&&doc.documentId===documentId))throw new TypeError('DOCUMENT_ID_ALREADY_EXISTS_IN_CASE');
+  if(receivedAt!==undefined&&!Number.isFinite(strictCalendarDateMs(receivedAt)))throw new TypeError('receivedAt must be a valid date/time');
   const bytes = toBytes(content);
+  const sizeBytes=bytes.byteLength;
   const hash = await sha256Hex(bytes);
   // Deduplication is case-scoped. Identical content in another investment case
   // must not reveal or create a cross-case document relationship.
-  const duplicate = existingDocuments.find((doc) =>
+  const duplicate = documents.find((doc) =>
     doc && doc.caseId === caseId && doc.contentHashSha256 === hash
   ) || null;
 
@@ -147,7 +150,7 @@ async function ingestDocument({
     caseId,
     fileName,
     mimeType,
-    sizeBytes: bytes.byteLength,
+    sizeBytes,
     contentHashSha256: hash,
     documentType: classifyDocument({ fileName, mimeType }),
     authorityClass,

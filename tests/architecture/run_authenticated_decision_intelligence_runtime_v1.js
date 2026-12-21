@@ -239,6 +239,15 @@ async function main() {
 
   await check(async () => assert.ok([...provider.values.keys()].every((key) => key.includes('tenant-a'))));
 
+  const detached=analyticalArtifacts();
+  const pending=service.projectWorkspace({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-DI-001',nowEpochSeconds:NOW,...detached});
+  detached.evidenceRecords[0].label='OTHER CASE CONTENT';detached.aiOutputs[0].narrative='OTHER CASE CONTENT';
+  const projected=await pending;
+  await check(async()=>assert.strictEqual(projected.decisionIntelligence.evidence[0].label,'Title evidence'));
+  await check(async()=>assert.notStrictEqual(projected.decisionIntelligence.ai[0].narrative,'OTHER CASE CONTENT'));
+  let reads=0;
+  await check(async()=>assert.rejects(service.projectWorkspace({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-DI-001',nowEpochSeconds:NOW,...analyticalArtifacts(),get evidenceRecords(){reads++;return [];}}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.strictEqual(reads,0));
   console.log(`AUTHENTICATED_DECISION_INTELLIGENCE_RUNTIME_V1: PASS (${checks} checks)`);
 }
 

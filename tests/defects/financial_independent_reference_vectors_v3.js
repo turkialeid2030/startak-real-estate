@@ -130,17 +130,21 @@ check('DSCR-constrained debt sizing does not exceed LTV and meets threshold to h
     costBase: 10_000_000,
     ltv: 0.70,
     annualNoi: [500_000, 520_000, 540_000, 560_000, 580_000],
+    allowNoiExtension: true, // Explicit flat terminal NOI assumption for years 6-20.
     minDscrThreshold: 1.25,
     annualRate: 0.06,
     tenorYears: 20,
   });
   assert.ok(result.loanAmount <= 7_000_000);
+  assert.equal(result.noiCoverage.assumedYears,15);
+  assert.equal(result.noiCoverage.fullTenorSupplied,false);
   assert.equal(result.bindingConstraint, 'DSCR');
   assert.ok(result.dscrAtLoanAmount >= 1.25);
   const oneHalalaHigher = sizeDebtByLtvAndDscr({
     costBase: result.loanAmount + 0.01,
     ltv: 1,
     annualNoi: [500_000, 520_000, 540_000, 560_000, 580_000],
+    allowNoiExtension: true, // Explicit flat terminal NOI assumption for years 6-20.
     minDscrThreshold: 1.25,
     annualRate: 0.06,
     tenorYears: 20,

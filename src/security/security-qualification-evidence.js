@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 const SECURITY_EVIDENCE_ENVIRONMENT = Object.freeze({
   CI_TEST: 'CI_TEST',
@@ -77,7 +78,7 @@ function requiredCommitSha(value, field) {
 
 function requiredTimestamp(value, field) {
   const normalized = requiredString(value, field);
-  const millis = Date.parse(normalized);
+  const millis = strictCalendarDateMs(normalized);
   if (!Number.isFinite(millis)) throw new TypeError(`${field} must be an ISO-compatible timestamp`);
   return Object.freeze({ value: normalized, millis });
 }
@@ -95,10 +96,7 @@ function stringArray(value, field, { nonEmpty = true } = {}) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
@@ -152,6 +150,23 @@ function createSecurityQualificationEvidence(input = {}) {
   });
 }
 
+function exactFlags(value, expected) {
+  return Object.entries(expected).every(([key, flag]) => {
+    const own = Object.getOwnPropertyDescriptor(value, key);
+    return own && Object.hasOwn(own, 'value') && own.value === flag;
+  });
+}
+
+// Reject extensions and non-canonical values that downstream decisions would
+// otherwise consume differently from the normalized, hashed record.
+function exactRecord(actual, expected) {
+  return Object.keys(actual).length===Object.keys(expected).length &&
+    Object.keys(expected).every(key=>{
+      const own=Object.getOwnPropertyDescriptor(actual,key);
+      return own&&Object.hasOwn(own,'value')&&
+        JSON.stringify(canonicalize(own.value))===JSON.stringify(canonicalize(expected[key]));
+    });
+}
 function verifySecurityQualificationEvidence(record) {
   if (!record || typeof record !== 'object' || Array.isArray(record)) return Object.freeze({ valid: false, reasonCode: 'EVIDENCE_OBJECT_REQUIRED' });
   try {
@@ -177,11 +192,13 @@ function verifySecurityQualificationEvidence(record) {
       evidenceRefs: [...stringArray(record.evidenceRefs, 'evidenceRefs')],
       notes: record.notes == null ? null : requiredString(record.notes, 'notes'),
     };
-    if (Date.parse(core.verifiedAt) < Date.parse(core.observedAt) || Date.parse(core.reviewedAt) < Date.parse(core.verifiedAt)) {
+    if (strictCalendarDateMs(core.verifiedAt) < strictCalendarDateMs(core.observedAt) || strictCalendarDateMs(core.reviewedAt) < strictCalendarDateMs(core.verifiedAt)) {
       return Object.freeze({ valid: false, reasonCode: 'EVIDENCE_TIME_ORDER_INVALID' });
     }
     const expectedHash = sha256Object(core);
     if (record.evidenceHashSha256 !== expectedHash) return Object.freeze({ valid: false, reasonCode: 'EVIDENCE_HASH_MISMATCH', expectedHash });
+    if (!exactFlags(record, {"cryptographicSignatureVerifiedByThisModule":false,"externalSystemQueriedByThisModule":false,"productionSecurityValidated":false,"pdplComplianceEstablished":false,"penetrationTestEstablished":false,"certifiedSecurityEstablished":false,"mergeAuthorized":false,"deploymentAuthorized":false,"transactionAuthorized":false})) return Object.freeze({ valid: false, reasonCode: 'EVIDENCE_AUTHORITY_FLAGS_INVALID', expectedHash });
+    if(!exactRecord(record,{...core,evidenceHashSha256:expectedHash,...{"cryptographicSignatureVerifiedByThisModule":false,"externalSystemQueriedByThisModule":false,"productionSecurityValidated":false,"pdplComplianceEstablished":false,"penetrationTestEstablished":false,"certifiedSecurityEstablished":false,"mergeAuthorized":false,"deploymentAuthorized":false,"transactionAuthorized":false}}))return Object.freeze({valid:false,reasonCode:'EVIDENCE_SCHEMA_INVALID',expectedHash});
     return Object.freeze({ valid: true, reasonCode: null, expectedHash });
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'EVIDENCE_SCHEMA_INVALID', error: error.message });
@@ -200,6 +217,7 @@ function normalizeMaximumAgePolicy(policy, requiredControls) {
 function buildSecurityQualificationEnvelope(input = {}) {
   const qualificationId = requiredString(input.qualificationId, 'qualificationId');
   const environment = requiredEnum(input.expectedEnvironment, SECURITY_EVIDENCE_ENVIRONMENT, 'expectedEnvironment');
+  const expectedTargetRef = requiredString(input.expectedTargetRef, 'expectedTargetRef');
   const exactCommitSha = requiredCommitSha(input.exactCommitSha, 'exactCommitSha');
   const upstreamSecurityAssessmentRef = requiredString(input.upstreamSecurityAssessmentRef, 'upstreamSecurityAssessmentRef');
   const upstreamSecurityAssessmentHashSha256 = requiredSha256(input.upstreamSecurityAssessmentHashSha256, 'upstreamSecurityAssessmentHashSha256');
@@ -237,7 +255,7 @@ function buildSecurityQualificationEnvelope(input = {}) {
       continue;
     }
     evidenceIds.add(record.evidenceId);
-    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha) {
+    if (record.environment !== environment || record.exactCommitSha !== exactCommitSha || record.targetRef !== expectedTargetRef) {
       if (status === SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION) status = SECURITY_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH;
       issues.push(`EVIDENCE_SCOPE_MISMATCH:${record.evidenceId}`);
       continue;
@@ -262,8 +280,17 @@ function buildSecurityQualificationEnvelope(input = {}) {
         issues.push(`NO_PASSING_EVIDENCE:${control}`);
         break;
       }
+      // Conflicting submitted outcomes require reconciliation, never a silent
+      // override by a passing record. No supersession authority is defined.
+      if(candidates.some(record=>record.outcome===SECURITY_EVIDENCE_OUTCOME.FAIL)){
+        status=SECURITY_QUALIFICATION_STATUS.HOLD_CONTROL_FAILURE;
+        issues.push(`CONFLICTING_CONTROL_EVIDENCE:${control}`);
+        break;
+      }
       const freshPassing = passing.filter((record) => {
-        const ageDays = (assessed.millis - Date.parse(record.verifiedAt)) / 86400000;
+        // A recent verification cannot renew the age of old observations.
+        const ageDays = (assessed.millis - strictCalendarDateMs(record.observedAt)) / 86400000;
+        if (strictCalendarDateMs(record.verifiedAt) > assessed.millis) return false;
         return ageDays >= 0 && ageDays <= maximumAge[control];
       });
       if (freshPassing.length === 0) {
@@ -271,7 +298,7 @@ function buildSecurityQualificationEnvelope(input = {}) {
         issues.push(`NO_FRESH_PASSING_EVIDENCE:${control}`);
         break;
       }
-      const independentlyReviewed = freshPassing.filter((record) => record.preparedBy !== record.reviewedBy);
+      const independentlyReviewed = freshPassing.filter((record) => record.preparedBy !== record.reviewedBy && strictCalendarDateMs(record.reviewedAt) <= assessed.millis);
       if (independentlyReviewed.length === 0) {
         status = SECURITY_QUALIFICATION_STATUS.HOLD_REVIEW_EVIDENCE;
         issues.push(`NO_INDEPENDENT_REVIEW:${control}`);
@@ -293,6 +320,7 @@ function buildSecurityQualificationEnvelope(input = {}) {
   const core = {
     qualificationId,
     expectedEnvironment: environment,
+    expectedTargetRef,
     exactCommitSha,
     upstreamSecurityAssessmentRef,
     upstreamSecurityAssessmentHashSha256,
@@ -300,14 +328,14 @@ function buildSecurityQualificationEnvelope(input = {}) {
     assessedAt: assessed.value,
     requiredControlClasses: [...requiredControls],
     maximumEvidenceAgeDaysByControl: { ...maximumAge },
-    evidenceHashesSha256: records.map((record) => record.evidenceHashSha256 || null),
+    evidenceHashesSha256: records.map((record) => record?.evidenceHashSha256 || null),
+    controlSummaries: summaries,
     status,
     issues: [...issues],
   };
 
   return Object.freeze({
     ...core,
-    controlSummaries: summaries,
     qualificationHashSha256: sha256Object(core),
     evidenceEnvironmentIsExplicit: true,
     testEvidenceCanQualifyProductionScope: false,
@@ -330,6 +358,7 @@ function verifySecurityQualificationEnvelope(envelope) {
     const core = {
       qualificationId: requiredString(envelope.qualificationId, 'qualificationId'),
       expectedEnvironment: requiredEnum(envelope.expectedEnvironment, SECURITY_EVIDENCE_ENVIRONMENT, 'expectedEnvironment'),
+      expectedTargetRef: requiredString(envelope.expectedTargetRef, 'expectedTargetRef'),
       exactCommitSha: requiredCommitSha(envelope.exactCommitSha, 'exactCommitSha'),
       upstreamSecurityAssessmentRef: requiredString(envelope.upstreamSecurityAssessmentRef, 'upstreamSecurityAssessmentRef'),
       upstreamSecurityAssessmentHashSha256: requiredSha256(envelope.upstreamSecurityAssessmentHashSha256, 'upstreamSecurityAssessmentHashSha256'),
@@ -338,11 +367,48 @@ function verifySecurityQualificationEnvelope(envelope) {
       requiredControlClasses: [...stringArray(envelope.requiredControlClasses, 'requiredControlClasses')],
       maximumEvidenceAgeDaysByControl: { ...(envelope.maximumEvidenceAgeDaysByControl || {}) },
       evidenceHashesSha256: Array.isArray(envelope.evidenceHashesSha256) ? [...envelope.evidenceHashesSha256] : [],
+      controlSummaries: envelope.controlSummaries,
       status: requiredString(envelope.status, 'status'),
       issues: Array.isArray(envelope.issues) ? [...envelope.issues] : [],
     };
     const expectedHash = sha256Object(core);
     if (envelope.qualificationHashSha256 !== expectedHash) return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_HASH_MISMATCH', expectedHash });
+    if (!exactFlags(envelope, {"evidenceEnvironmentIsExplicit":true,"testEvidenceCanQualifyProductionScope":false,"productionSecurityValidated":false,"pdplComplianceEstablished":false,"externalPenetrationTestEstablished":false,"certifiedSecurityEstablished":false,"independentSecurityValidationRequired":true,"humanSecurityApprovalRequired":true,"mergeAuthorized":false,"deploymentAuthorized":false,"transactionAuthorized":false})) return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_AUTHORITY_FLAGS_INVALID', expectedHash });
+    if (!Object.values(SECURITY_QUALIFICATION_STATUS).includes(core.status) || new Set(core.requiredControlClasses).size !== core.requiredControlClasses.length || core.requiredControlClasses.some(control => !Object.values(SECURITY_CONTROL_CLASS).includes(control))) return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_SCOPE_INVALID', expectedHash });
+    normalizeMaximumAgePolicy(core.maximumEvidenceAgeDaysByControl, core.requiredControlClasses);
+    if (core.status === SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION && (core.upstreamSecurityAssessmentStatus !== READY_UPSTREAM_STATUS || core.issues.length !== 0 || core.evidenceHashesSha256.length < core.requiredControlClasses.length || new Set(core.evidenceHashesSha256).size !== core.evidenceHashesSha256.length || core.evidenceHashesSha256.some(hash => typeof hash !== 'string' || !SHA256_RE.test(hash)))) return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_READY_STRUCTURE_INVALID', expectedHash });
+    if(!exactRecord(envelope,{...core,qualificationHashSha256:expectedHash,
+      evidenceEnvironmentIsExplicit: true,
+    testEvidenceCanQualifyProductionScope: false,
+    productionSecurityValidated: false,
+    pdplComplianceEstablished: false,
+    externalPenetrationTestEstablished: false,
+    certifiedSecurityEstablished: false,
+    independentSecurityValidationRequired: true,
+    humanSecurityApprovalRequired: true,
+    mergeAuthorized: false,
+    deploymentAuthorized: false,
+    transactionAuthorized: false,
+    semantics: 'READY_FOR_INDEPENDENT_SECURITY_VALIDATION means only that the caller-supplied, content-addressed security evidence set passed deterministic integrity, exact-commit scope, freshness, outcome, coverage and independent-review checks for the declared environment. CI_TEST or STAGING evidence cannot be reinterpreted as PRODUCTION evidence. This module does not query external systems, execute penetration tests, establish PDPL compliance, certify security, authorize merge/deployment, or authorize transactions.',
+    }))return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SCHEMA_INVALID',expectedHash});
+    const summaries=core.controlSummaries;
+    if(!Array.isArray(summaries)||summaries.length!==core.requiredControlClasses.length)return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SUMMARY_INVALID',expectedHash});
+    const allIds=new Set();
+    for(const [index,summary] of summaries.entries()){
+      const control=core.requiredControlClasses[index];
+      if(!summary||typeof summary!=='object'||Array.isArray(summary)||
+        !exactRecord(summary,{controlClass:control,evidenceIds:summary.evidenceIds,passingEvidenceIds:summary.passingEvidenceIds,maximumEvidenceAgeDays:core.maximumEvidenceAgeDaysByControl[control]})||
+        !Array.isArray(summary.evidenceIds)||!Array.isArray(summary.passingEvidenceIds)||
+        summary.evidenceIds.some(id=>typeof id!=='string'||!id||id!==id.trim()||allIds.has(id))||
+        new Set(summary.evidenceIds).size!==summary.evidenceIds.length||
+        new Set(summary.passingEvidenceIds).size!==summary.passingEvidenceIds.length||
+        summary.passingEvidenceIds.some(id=>!summary.evidenceIds.includes(id))||
+        (core.status===SECURITY_QUALIFICATION_STATUS.READY_FOR_INDEPENDENT_SECURITY_VALIDATION&&
+          (!summary.evidenceIds.length||summary.evidenceIds.length!==summary.passingEvidenceIds.length)))
+        return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SUMMARY_INVALID',expectedHash});
+      for(const id of summary.evidenceIds)allIds.add(id);
+    }
+    if(allIds.size>core.evidenceHashesSha256.length)return Object.freeze({valid:false,reasonCode:'QUALIFICATION_SUMMARY_INVALID',expectedHash});
     return Object.freeze({ valid: true, reasonCode: null, expectedHash });
   } catch (error) {
     return Object.freeze({ valid: false, reasonCode: 'QUALIFICATION_SCHEMA_INVALID', error: error.message });

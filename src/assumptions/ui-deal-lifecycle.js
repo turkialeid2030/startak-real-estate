@@ -9,21 +9,12 @@ const {
   createNewV2DealRecord,
   upgradeDealToV2,
 } = require('./deal-assumption-envelope');
+const { assumptionRegistryFromSavedDeal } = require('./saved-deal-assumption-registry');
 
 function assertPlainObject(value, name) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new TypeError(`${name} must be an object`);
   }
-}
-
-function cloneAssumptionRegistry(value) {
-  if (value === undefined || value === null) return null;
-  if (!Array.isArray(value)) return value;
-  return value.map((item) => (
-    item && typeof item === 'object' && !Array.isArray(item)
-      ? { ...item }
-      : item
-  ));
 }
 
 function cloneDealRecord(record) {
@@ -33,7 +24,6 @@ function cloneDealRecord(record) {
     inputs: record.inputs && typeof record.inputs === 'object' && !Array.isArray(record.inputs)
       ? { ...record.inputs }
       : {},
-    assumptionRegistry: cloneAssumptionRegistry(record.assumptionRegistry),
   };
 }
 
@@ -42,9 +32,6 @@ function createFreshWorkspaceState(defaultInputs) {
   return {
     assumptionModelVersion: ASSUMPTION_MODEL_VERSION.V2,
     inputs: { ...defaultInputs },
-    // P25: a fresh deal has no override provenance until the user supplies it.
-    // `null` is intentional and must never be expanded into synthetic approval.
-    assumptionRegistry: null,
     legacyCompatibility: false,
     explicitUpgradeRequired: false,
     transactionAuthorized: false,
@@ -74,7 +61,9 @@ function hydrateSavedDealForUi(record, defaultInputs) {
   return {
     assumptionModelVersion,
     inputs,
-    assumptionRegistry: cloneAssumptionRegistry(record.assumptionRegistry),
+    // Preserve signed/unsigned provenance exactly. Never silently discard a
+    // saved assumption override and show baseline economics as its verdict.
+    assumptionRegistry: assumptionRegistryFromSavedDeal(record),
     legacyCompatibility: assumptionModelVersion === ASSUMPTION_MODEL_VERSION.LEGACY,
     explicitUpgradeRequired: assumptionModelVersion === ASSUMPTION_MODEL_VERSION.LEGACY,
     transactionAuthorized: false,
@@ -95,11 +84,9 @@ function explicitlyUpgradeUiDeal(record) {
   const upgraded = upgradeDealToV2(cloneDealRecord(record));
   // Upgrading changes the governing model version but must never invent new
   // deal evidence. If the legacy record did not persist exit assumptions, V2
-  // remains incomplete until they are explicitly supplied. P25 override
-  // provenance is carried forward byte-for-byte at the field level.
+  // remains incomplete until they are explicitly supplied.
   return {
     ...upgraded,
-    assumptionRegistry: cloneAssumptionRegistry(upgraded.assumptionRegistry),
     transactionAuthorized: false,
   };
 }

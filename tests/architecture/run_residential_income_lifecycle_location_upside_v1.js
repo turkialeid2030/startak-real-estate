@@ -121,7 +121,21 @@ const subdivisionGate = {
   status: SUBDIVISION_ASSESSMENT_STATUS.FEASIBLE_FOR_SCENARIO_TESTING,
   scenarioTestingEligible: true,
 };
-const bundle = calculateLifecycleLocationUpsideIntelligence(operatingCase, { subdivisionGate });
+const {REQUIRED_SUBDIVISION_CHECK_TYPES}=require('../../src/residential-income-acquisition/subdivision-gate');
+const subdivisionInputs=REQUIRED_SUBDIVISION_CHECK_TYPES.map(k=>adopted('subdivision.check.'+k+'.outcome','PASS'));
+const caseWithSubdivision={...operatingCase,additionalOperatingInputs:[...inputs,...subdivisionInputs],evidenceLineage:[...operatingCase.evidenceLineage,...subdivisionInputs.map(x=>({refId:x.sourceRef,kind:'SOURCE_DOCUMENT'}))]};
+const bundle = calculateLifecycleLocationUpsideIntelligence(caseWithSubdivision, { subdivisionGate });
+const spoofedSubdivision=calculateLifecycleLocationUpsideIntelligence(operatingCase,{subdivisionGate});
+assert.strictEqual(spoofedSubdivision.upside.catalysts.find(x=>x.catalystId==='split').effectiveProbability,0);
+const {calculateLocationIntelligence}=require('../../src/residential-income-acquisition/lifecycle-location-upside');
+const duplicateLineage={...operatingCase,evidenceLineage:[...operatingCase.evidenceLineage,operatingCase.evidenceLineage[0]]};
+assert.strictEqual(calculateLocationIntelligence(duplicateLineage).currentLocationScore,null);
+const foreignLineage={...operatingCase,evidenceLineage:operatingCase.evidenceLineage.map((x,i)=>i===0?{...x,caseId:'OTHER'}:x)};
+assert.strictEqual(calculateLocationIntelligence(foreignLineage).currentLocationScore,null);
+const lateLineage={...operatingCase,evidenceLineage:operatingCase.evidenceLineage.map((x,i)=>i===0?{...x,recordedAt:'2026-10-01'}:x)};
+assert.strictEqual(calculateLocationIntelligence(lateLineage).currentLocationScore,null);
+const {createEvidenceGovernedStrategicCase}=require('../../src/residential-income-acquisition/strategic-evidence-governance');
+assert.strictEqual(createEvidenceGovernedStrategicCase(duplicateLineage,{invalidInputFields:[]}).additionalOperatingInputs.some(x=>x.adoptedForUnderwriting),false);
 assert.strictEqual(bundle.status, INTELLIGENCE_STATUS.CALCULATED);
 assert.strictEqual(bundle.evidenceGovernance.status, STRATEGIC_EVIDENCE_STATUS.COMPLIANT);
 assert.strictEqual(bundle.evidenceGovernance.evidenceCoverage, 1);
@@ -268,3 +282,15 @@ assert.ok(indexSource.includes("require('./lifecycle-location-upside')"));
 assert.ok(indexSource.includes("require('./decision-layer')"));
 
 console.log('RIAI lifecycle, location, forward attraction, upside, deterministic acquisition score, scenario-attribution review, and committee-pack boundary: PASS');
+
+// V7: safe aggregate bounds and invalid analytical score ranges.
+const overLifecycleInputs=inputs.map(x=>x.field.endsWith('.replacementCost')?adopted(x.field,50000000000000,'SAR'):x);
+const overLifecycleCase={...operatingCase,additionalOperatingInputs:overLifecycleInputs};
+const overLifecycle=calculateLifecycleLocationUpsideIntelligence(overLifecycleCase);
+assert.strictEqual(overLifecycle.lifecycle.status,INTELLIGENCE_STATUS.NOT_CALCULABLE);
+assert.strictEqual(overLifecycle.lifecycle.metrics,null);
+assert(overLifecycle.lifecycle.issues.some(x=>x.code==='LIFECYCLE_MONETARY_TOTAL_OUT_OF_RANGE'));
+const scoreInvalid=calculateAcquisitionAnalyticalScore({operatingMetrics:{...operatingMetrics,occupancy:{physicalOccupancyByArea:1.2},leaseTiming:{...operatingMetrics.leaseTiming,waleYears:-1}},propertyCosts,reverseUnderwriting,exitStrategyComparison,intelligenceBundle:{...bundle,lifecycle:{...bundle.lifecycle,metrics:{...bundle.lifecycle.metrics,weightedConditionScore:200}},location:{...bundle.location,currentLocationScore:120},forwardAttraction:{...bundle.forwardAttraction,forwardAttractionScore:101}}});
+for(const k of ['operatingStability','leaseDurability','lifecycleCondition','currentLocation','forwardAttraction'])assert.strictEqual(scoreInvalid.components.find(x=>x.key===k).score,null);
+assert.strictEqual(scoreInvalid.investmentDecision,null);
+console.log('V7_STRATEGIC_RANGE_GUARDS=PASS synthetic=true');

@@ -10,6 +10,7 @@
 // simple criterion count.
 const { computeNPV, computeIRR, amortizationSchedule, analyzeIRR } = require('../financial');
 const { tierVerdict } = require('../recommendation');
+const { capitalizationBasis } = require('../../app/capitalization-basis');
 const { validateEngineInputs } = require('../../validation/numeric-safety');
 const { applyAssumptionModel, buildAssumptionModelDisclosure } = require('../../assumptions/assumption-model');
 const { resolveExitCapRate, EXIT_CAP_SOURCE } = require('./exit-cap-resolver');
@@ -26,7 +27,7 @@ const FINANCIAL_MODEL_VERSION = 'BUILDING_WAVE_A_2.0';
 
 function calcExistingBuilding(rawInp, context = {}) {
   const assumptionModelVersion = context.assumptionModelVersion;
-  const inp = applyAssumptionModel(rawInp, assumptionModelVersion);
+  const inp = applyAssumptionModel(rawInp, assumptionModelVersion, { p25ResearchOverrides: context.p25ResearchOverrides });
   validateEngineInputs(inp);
   const assumptionModelDisclosure = buildAssumptionModelDisclosure(assumptionModelVersion);
   const exitCapResolution = resolveExitCapRate(inp, { assumptionModelVersion });
@@ -110,15 +111,19 @@ function calcExistingBuilding(rawInp, context = {}) {
   const netYieldOnPrice = inp.buildingPrice > 0 ? NOI / inp.buildingPrice : null;
   const priceToNoiMultiple = NOI > 0 ? inp.buildingPrice / NOI : NaN;
 
-  const marketValueByIncomeCap = inp.marketCapRate > 0 && NOI > 0 ? NOI / inp.marketCapRate : 0;
+  const incomeCapBasis = capitalizationBasis(inp, stabilizedEconomics);
+  const marketValueByIncomeCap = inp.marketCapRate > 0 && incomeCapBasis.selectedNoi > 0 ? incomeCapBasis.selectedNoi / inp.marketCapRate : 0;
   const valueGapVsCost = marketValueByIncomeCap - totalPurchaseCost;
 
   // Actual hold-period operating sequence used by IRR/NPV when exit analytics
   // are ready. It remains useful as an operating-only disclosure when V2 is
   // missing exitCapRate, but no return metric is derived from it in that state.
   const operatingNoiCashflows = [];
+  const annualOperatingEconomics = [];
   for (let y = 1; y <= inp.holdPeriod; y += 1) {
-    operatingNoiCashflows.push(yearEconomics(y - 1, y === 1 ? initialLeaseUpFactor : 1).NOI);
+    const economics = yearEconomics(y - 1, y === 1 ? initialLeaseUpFactor : 1);
+    operatingNoiCashflows.push(economics.NOI);
+    annualOperatingEconomics.push({ year: y, ...economics });
   }
 
   // Payback is an operating-recovery metric, not a synonym for the holding
@@ -145,12 +150,26 @@ function calcExistingBuilding(rawInp, context = {}) {
   const paybackOnCost = cumulativePaybackOnCost === null ? NaN : cumulativePaybackOnCost;
   const paybackOnPrice = cumulativePaybackOnPrice === null ? NaN : cumulativePaybackOnPrice;
 
-  const requiredYield = Math.max(inp.minYieldThreshold, 1 / inp.maxPaybackThreshold);
-  const targetTotalAcquisitionCost = NOI > 0 && requiredYield > 0 ? NOI / requiredYield : 0;
+  // Invert the same dated operating sequence as cumulative payback. The first
+  // crossing matters: later negative NOI must not erase an earlier recovery.
+  let cumulativeRecovery=0,maxRecovery=0;
+  for(let i=0;i<paybackNoiCashflows.length&&i<inp.maxPaybackThreshold;i++){
+    cumulativeRecovery+=paybackNoiCashflows[i]*Math.min(1,inp.maxPaybackThreshold-i);
+    maxRecovery=Math.max(maxRecovery,cumulativeRecovery);
+  }
+  const yieldCostLimit=inp.minYieldThreshold>0?NOI/inp.minYieldThreshold:Infinity;
+  const targetTotalAcquisitionCost=NOI>0?Math.min(yieldCostLimit,maxRecovery):0;
   const purchaseLoad = 1 + inp.commissionRate + inp.transferFeeRate;
-  const maxJustifiedPrice = purchaseLoad > 0
-    ? Math.max(0, (targetTotalAcquisitionCost - inp.inspectionCost - inp.valuationCost) / purchaseLoad)
+  let maxJustifiedPrice = purchaseLoad > 0
+    ? Math.max(0, Math.floor(((targetTotalAcquisitionCost-inp.inspectionCost-inp.valuationCost)/purchaseLoad)*100)/100)
     : 0;
+  for(let attempt=0;attempt<3&&maxJustifiedPrice>0;attempt++){
+    const cost=maxJustifiedPrice+maxJustifiedPrice*inp.commissionRate+maxJustifiedPrice*inp.transferFeeRate+inp.inspectionCost+inp.valuationCost;
+    const recovery=computeCumulativePaybackYears([-cost,...paybackNoiCashflows]);
+    if(NOI/cost>=inp.minYieldThreshold&&recovery!==null&&recovery<=inp.maxPaybackThreshold)break;
+    maxJustifiedPrice=Math.max(0,Math.round((maxJustifiedPrice-0.01)*100)/100);
+  }
+  const maxPriceConstraint={bindingConstraint:yieldCostLimit<maxRecovery?'NET_YIELD_ON_COST':'CUMULATIVE_PAYBACK',yieldTotalCostLimit:Number.isFinite(yieldCostLimit)?yieldCostLimit:null,paybackTotalCostLimit:maxRecovery,thresholdYears:inp.maxPaybackThreshold,rounding:'PURCHASE_PRICE_DOWN_TO_HALALA',allDecisionGatesSolved:false};
 
   const cashflows = [-totalPurchaseCost];
   let terminalSaleValue = exitAnalyticsReady ? 0 : null;
@@ -268,10 +287,10 @@ function calcExistingBuilding(rawInp, context = {}) {
     netYieldOnCost, grossYieldOnCost,
     cumulativePaybackOnCost, cumulativePaybackOnPrice, paybackHorizonYears, paybackNoiCashflows,
     paybackOnCost, netYieldOnPrice, paybackOnPrice, priceToNoiMultiple,
-    marketValueByIncomeCap, valueGapVsCost, exitCapRate, terminalSaleValue, terminalNetSaleProceeds,
+    incomeCapBasis, marketValueByIncomeCap, valueGapVsCost, exitCapRate, terminalSaleValue, terminalNetSaleProceeds,
     basementConstructionValue, floorConstructionValue, totalReplacementConstructionValue, currentLandValue,
     totalAppraisedValue, annualDepreciation,
-    cashflows, operatingNoiCashflows, irr, npv, maxJustifiedPrice,
+    cashflows, operatingNoiCashflows, annualOperatingEconomics, irr, npv, maxJustifiedPrice,maxPriceConstraint,
     loanAmount, equityRequired, debtService, dscrMin, leveredCashflows, leveredIRR, leveredNPV, equityDiscountRate,
     c0, c1, c2, c3, c4, c5, c6, c7,
     metCount: exitAnalyticsReady ? verdictResult.met : null,

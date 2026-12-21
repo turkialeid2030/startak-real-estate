@@ -66,56 +66,50 @@ assert.equal(baseline.criticalAssumptionOverrideGovernance.decisionReady, true);
 assert.equal(baseline.assumptionModelDisclosure.userApprovedAssumptions, false,
   'canonical V2 baseline must not be represented as user approval evidence');
 
-const complete = runV2(completeOverride());
-assert.equal(complete.criticalAssumptionOverrideGovernance.status, 'READY');
-assert.equal(complete.criticalAssumptionOverrideGovernance.decisionReady, true);
-assert.equal(complete.criticalAssumptionOverrideGovernance.resolvedOverrides.maintenanceRate, 0.06);
-assert.notEqual(complete.NOI, baseline.NOI,
-  'explicit critical override must change analytical economics when its value changes');
-assert.ok(complete.NOI < baseline.NOI,
-  'higher maintenance rate should reduce NOI in this deterministic case');
-assert.equal(complete.criticalAssumptionOverrideGovernance.overrides[0].baselineValue,
-  V2_CANONICAL_ASSUMPTIONS.maintenanceRate);
-assert.ok(Math.abs(complete.criticalAssumptionOverrideGovernance.overrides[0].absoluteDelta - 0.01) < 1e-12);
-assert.ok(Math.abs(complete.criticalAssumptionOverrideGovernance.overrides[0].percentDelta - 0.2) < 1e-12);
-assert.notEqual(complete.decisionStatus, 'INCOMPLETE_INPUTS',
-  'fully documented critical override must not create a P25 decision hold');
-
-// Incomplete provenance: the numeric analytical override remains visible, but
-// decision readiness fails closed and no source/approval evidence is invented.
-const missingSource = completeOverride();
-delete missingSource[0].sourceReference;
-const incompleteSource = runV2(missingSource);
-assert.equal(incompleteSource.NOI, complete.NOI,
-  'documentation failure must not erase or rewrite the analytical override value');
-assert.equal(incompleteSource.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.equal(incompleteSource.verdict, 'INCOMPLETE_INPUTS');
-assert.equal(incompleteSource.analyticalResultsOnly, true);
-assert.ok(Number.isFinite(incompleteSource.npv), 'P25 must preserve analytical NPV');
-assert.ok(Number.isFinite(incompleteSource.irr), 'P25 must preserve analytical IRR');
-assert.ok(incompleteSource.decisionBlockers.includes('CRITICAL_OVERRIDE_SOURCE_EVIDENCE_REQUIRED:maintenanceRate'));
-assert.equal(incompleteSource.criticalAssumptionOverrideGovernance.overrides[0].provenance.sourceReference, null);
-
-const missingApproval = completeOverride();
-delete missingApproval[0].approver;
-delete missingApproval[0].approvalReference;
-delete missingApproval[0].approvedAt;
-missingApproval[0].approvalStatus = 'PENDING';
-const incompleteApproval = runV2(missingApproval);
-assert.equal(incompleteApproval.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.ok(incompleteApproval.decisionBlockers.includes('CRITICAL_OVERRIDE_APPROVER_REQUIRED:maintenanceRate'));
-assert.ok(incompleteApproval.decisionBlockers.includes('CRITICAL_OVERRIDE_APPROVAL_REFERENCE_REQUIRED:maintenanceRate'));
-assert.ok(incompleteApproval.decisionBlockers.includes('CRITICAL_OVERRIDE_APPROVAL_DATE_REQUIRED:maintenanceRate'));
-assert.ok(incompleteApproval.decisionBlockers.includes('CRITICAL_OVERRIDE_APPROVAL_STATUS_REQUIRED:maintenanceRate'));
-
-// Weakly typed numeric text is not accepted as a critical analytical override.
-const stringValue = completeOverride();
-stringValue[0].value = '0.06';
-const weakTyped = runV2(stringValue);
-assert.equal(weakTyped.NOI, baseline.NOI,
-  'string numeric value must not bypass the strict critical-override numeric boundary');
-assert.equal(weakTyped.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.ok(weakTyped.decisionBlockers.includes('CRITICAL_OVERRIDE_NUMERIC_VALUE_REQUIRED:maintenanceRate'));
+const { evaluateP25FinancialWhatIf, P25_WHAT_IF_STATUS } = require('../../src/engines');
+const terms = {
+  studyType: STUDY_TYPE.EXISTING_BUILDING, inputs: baseInputs, leverageEnabled: false,
+  asOf: '2026-11-27T00:00:00.000Z', assumptionModelVersion: ASSUMPTION_MODEL_VERSION.V2,
+};
+function checkIsolation(assumptionRegistry) {
+  const result = runV2(assumptionRegistry);
+  assert.equal(result.decisionStatus, 'INCOMPLETE_INPUTS');
+  assert.equal(result.criticalAssumptionOverrideGovernance.status, 'HOLD_UNSUPPORTED_OVERRIDE_PATH');
+  assert.equal(result.appliedCriticalAssumptionOverrides, false);
+  assert.equal(result.analyticalResultsOnly, true);
+  for (const key of ['NOI', 'npv', 'irr']) assert.equal(result[key], baseline[key]);
+  const scenario = evaluateP25FinancialWhatIf({ ...terms, assumptionRegistry });
+  assert.equal(scenario.financialDecisionAuthorized, false);
+  assert.equal(scenario.transactionAuthorized, false);
+  assert.equal(scenario.independentApprovalVerified, false);
+  return scenario;
+}
+const approved = completeOverride();
+const review = buildCriticalAssumptionOverrideGovernance({ ...terms, assumptionRegistry: approved });
+assert.equal(review.status, 'READY');
+assert.equal(review.resolvedOverrides.maintenanceRate, 0.06);
+assert.equal(review.overrides[0].baselineValue, V2_CANONICAL_ASSUMPTIONS.maintenanceRate);
+assert.ok(Math.abs(review.overrides[0].absoluteDelta - 0.01) < 1e-12);
+assert.ok(Math.abs(review.overrides[0].percentDelta - 0.2) < 1e-12);
+const analysis = checkIsolation(approved);
+assert.equal(analysis.status, P25_WHAT_IF_STATUS.ANALYTICAL_HOLD);
+assert.ok(analysis.whatIf.NOI < baseline.NOI);
+for (const key of ['NOI', 'npv', 'irr']) {
+  assert.equal(analysis.baseline[key], baseline[key]);
+  assert.ok(Number.isFinite(analysis.whatIf[key]));
+  assert.equal(analysis.deltas[key], analysis.whatIf[key] - baseline[key]);
+}
+for (const [patch, reasons] of [
+  [{ sourceReference: null }, ['SOURCE_EVIDENCE_REQUIRED']],
+  [{ approver: null, approvalReference: null, approvedAt: null, approvalStatus: 'PENDING' },
+    ['APPROVER_REQUIRED', 'APPROVAL_REFERENCE_REQUIRED', 'APPROVAL_DATE_REQUIRED', 'APPROVAL_STATUS_REQUIRED']],
+  [{ value: '0.06' }, ['NUMERIC_VALUE_REQUIRED']],
+]) {
+  const rejected = checkIsolation([{ ...approved[0], ...patch }]);
+  assert.equal(rejected.status, P25_WHAT_IF_STATUS.INVALID);
+  assert.equal(rejected.whatIf, null);
+  for (const reason of reasons) assert.ok(rejected.reasonCodes.includes('CRITICAL_OVERRIDE_' + reason + ':maintenanceRate'));
+}
 
 // A raw input value is still unable to bypass the V2 canonical baseline.
 const rawInputAttempt = calculateInvestmentCase({
@@ -176,6 +170,9 @@ const persistableIncomplete = [{
   owner: 'investment-team',
   confidence: 'MEDIUM',
 }];
+assert.throws(() => withAssumptionRegistry(savedBase, persistableIncomplete),
+  error => error.reasonCode === 'OVERRIDE_REASON_REQUIRED');
+persistableIncomplete[0].overrideReason = 'Review maintenance budget';
 const savedIncomplete = withAssumptionRegistry(savedBase, persistableIncomplete);
 assert.doesNotThrow(() => validateSavedDealRecord(savedIncomplete));
 const evaluatedIncomplete = evaluateSavedDealAssumptionRegistry(savedIncomplete, {
@@ -204,6 +201,6 @@ const legacyWithRegistry = calculateInvestmentCase({
 });
 assert.equal(legacyWithRegistry.NOI, legacyNoRegistry.NOI);
 assert.equal(legacyWithRegistry.npv, legacyNoRegistry.npv);
-assert.equal(legacyWithRegistry.criticalAssumptionOverrideGovernance.status, 'NOT_APPLICABLE');
+assert.equal(legacyWithRegistry.criticalAssumptionOverrideGovernance.status, 'HOLD_UNSUPPORTED_OVERRIDE_PATH');
 
 console.log('CRITICAL_ASSUMPTION_OVERRIDE_GOVERNANCE_P25=PASS');

@@ -1,4 +1,5 @@
 'use strict';
+const {snapshotAuthenticatedRequest}=require('./authenticated-request-snapshot');
 
 const { requireVerifiedIdentityContext } = require('../security/verified-identity-context');
 const {
@@ -156,7 +157,8 @@ function createAuthenticatedOperationsService({
     };
   }
 
-  async function inspectWorkspace({
+  async function inspectWorkspace(inputPacket = {}) {
+    const {
     authorizationHeader,
     workspaceId,
     nowEpochSeconds,
@@ -172,7 +174,7 @@ function createAuthenticatedOperationsService({
     mergeAuthorized,
     deploymentAuthorized,
     transactionAuthorized,
-  } = {}) {
+    } = snapshotAuthenticatedRequest(inputPacket);
     assertNoCallerAuthorityOverride({
       tenantId,
       actorId,

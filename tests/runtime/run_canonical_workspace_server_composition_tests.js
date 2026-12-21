@@ -217,6 +217,32 @@ async function withServer(runtime, fn) {
     assert.strictEqual(runtime.components.authenticator.capabilities.productionAuthenticationValidated, false);
   });
 
+  await test('PRODUCTIZATION-P11-09-service-composition-default-private', async () => {
+    const runtime=createCanonicalWorkspaceServerRuntime({config:baseConfig(),pool:createPool(),fetchImpl:goodJwksFetch()});
+    assert.strictEqual(typeof runtime.services.decisionIntelligenceService.projectWorkspace,'function');
+    assert.strictEqual(typeof runtime.services.reportingService.prepareReport,'function');
+    assert.strictEqual(typeof runtime.services.investmentCommitteeService.prepareCommitteeCase,'function');
+    assert.strictEqual(typeof runtime.services.operationsService.inspectWorkspace,'function');
+    assert.strictEqual(Object.isFrozen(runtime.services),true);
+    assert.strictEqual(runtime.configuration.enableOperationsInspection,false);
+    await withServer(runtime,async baseUrl=>{
+      const res=await fetch(baseUrl+'/v1/workspaces/workspace-1/operations');
+      assert.strictEqual(res.status,404);
+    });
+  });
+  await test('PRODUCTIZATION-P11-10-explicit-operations-opt-in', async () => {
+    assert.throws(()=>normalizeConfig(baseConfig({enableOperationsInspection:'true'})),/must be boolean/);
+    const runtime=createCanonicalWorkspaceServerRuntime({config:baseConfig({enableOperationsInspection:true}),pool:createPool(),fetchImpl:goodJwksFetch()});
+    assert.strictEqual(runtime.configuration.enableOperationsInspection,true);
+    await withServer(runtime,async baseUrl=>{
+      const response=await fetch(baseUrl+'/v1/workspaces/workspace-1/operations');
+      assert.strictEqual(response.status,401);
+      assert.strictEqual((await response.json()).authority.deploymentAuthorized,false);
+      for(const suffix of ['committee','reporting','decision-intelligence']){
+        assert.strictEqual((await fetch(baseUrl+'/v1/workspaces/workspace-1/'+suffix)).status,404);
+      }
+    });
+  });
   const failed = results.filter((entry) => entry[1] !== 'PASS');
   console.log(`PRODUCTIZATION_P11_SERVER_COMPOSITION_RESULT=${failed.length === 0 ? 'PASS' : 'FAIL'} ${results.filter((entry) => entry[1] === 'PASS').length}/${results.length}`);
   if (failed.length > 0) process.exit(1);

@@ -2,6 +2,16 @@ import React from 'react';
 import ResidentialIncomeDecisionExtension from './ResidentialIncomeDecisionExtension';
 import ResidentialIncomeAiAssistPanel from './ResidentialIncomeAiAssistPanel';
 import RentRollCollectionsWorkspace from './RentRollCollectionsWorkspace';
+import ContractRunoffPanel from './ContractRunoffPanel';
+import LeaseCalendarPanel from './LeaseCalendarPanel';
+import LeaseScheduleEditor from './LeaseScheduleEditor';
+import ReceivablesLedgerPanel from './ReceivablesLedgerPanel';
+import CapitalPaymentPlanEditor from './CapitalPaymentPlanEditor';
+import BankRentReconciliationPanel from './BankRentReconciliationPanel';
+import CashScenarioEditor from './CashScenarioEditor';
+import OperatingPaymentPlanEditor from './OperatingPaymentPlanEditor';
+import FutureLeaseEditor from './FutureLeaseEditor';
+import LeaseLifecycleEditor from './LeaseLifecycleEditor';
 
 const STATUS_TONE = Object.freeze({
   READY_FOR_OPERATING_UNDERWRITING: 'border-emerald-700/50 bg-emerald-950/20 text-emerald-200',
@@ -77,7 +87,7 @@ export default function ResidentialIncomeAcquisitionPanel({
   const locale = dir === 'rtl' ? 'ar-SA' : 'en-US';
 
   return (
-    <aside data-testid="residential-income-acquisition-panel" dir={dir} className="mt-6">
+    <aside data-testid="residential-income-acquisition-panel" dir={dir} className="mt-6 text-slate-100" style={{colorScheme:'dark'}}>
       <div className="rounded-2xl border border-slate-800 bg-[#111C30] p-4 md:p-5">
         <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div>
@@ -135,7 +145,7 @@ export default function ResidentialIncomeAcquisitionPanel({
             role="status"
             className={`mt-3 rounded-lg border p-3 text-xs ${operatingCaseMessage.ok ? 'border-emerald-900/60 bg-emerald-950/20 text-emerald-200' : 'border-rose-900/60 bg-rose-950/20 text-rose-200'}`}
           >
-            {operatingCaseMessage.ok
+            {operatingCaseMessage.ok && ['CAPITAL_PLAN_UPDATED','OPERATING_PLAN_UPDATED'].includes(operatingCaseMessage.code) ? (dir === 'rtl' ? 'تم حفظ خطة الدفع.' : 'Payment plan saved.') : operatingCaseMessage.ok && operatingCaseMessage.code === 'LEDGER_UPDATED' ? (dir === 'rtl' ? 'تم حفظ سجل المستحقات والقبض.' : 'Charges and receipts register saved.') : operatingCaseMessage.ok
               ? t(`riai.${operatingCaseMessage.code === 'EXPORTED'
                 ? 'exportSuccess'
                 : operatingCaseMessage.code === 'CLEARED'
@@ -163,6 +173,7 @@ export default function ResidentialIncomeAcquisitionPanel({
             </div>
             {metrics?.status === 'CALCULATED' ? (
               <RentRollCollectionsWorkspace
+                key={`rent-roll:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}
                 operatingCase={viewModel.operatingCase}
                 metrics={metrics}
                 t={t}
@@ -210,6 +221,16 @@ export default function ResidentialIncomeAcquisitionPanel({
                 ) : null}
               </section>
             ) : null}
+            <ContractRunoffPanel result={viewModel.contractRunoff} operatingCase={viewModel.operatingCase} dir={dir} />
+            <LeaseCalendarPanel operatingCase={viewModel.operatingCase} dir={dir} />
+            <details key={'lease-lifecycle:'+viewModel.operatingCase.caseId}><summary data-testid="lifecycle-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'دورة العقود وسجل التغييرات':'Lease lifecycle and change history'}</summary><LeaseLifecycleEditor operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir}/></details>
+            <details key={`cash-scenario:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="cash-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'سيناريو التحصيل والرصيد':'Receipts and balance scenario'}</summary><CashScenarioEditor operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <details key={`operating-plan:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="operating-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'دفعات التشغيل المخططة':'Planned operating payments'}</summary><OperatingPaymentPlanEditor operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <details key={`ledger:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="ledger-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'سجل المستحقات والقبض':'Charges and receipts register'}</summary><ReceivablesLedgerPanel operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <details key={`bank-rent:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="bank-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'مطابقة المقبوضات والمردودات مع الكشف':'Receipt and refund statement matching'}</summary><BankRentReconciliationPanel operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <details key={`capital-plan:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="capital-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'خطة دفع النفقات الرأسمالية':'Capital payment plan'}</summary><CapitalPaymentPlanEditor operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <details key={`future-lease:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`}><summary data-testid="future-open" className="cursor-pointer rounded border border-slate-700 p-3 text-sm">{dir==='rtl'?'العقود اللاحقة للوحدات':'Successor unit leases'}</summary><FutureLeaseEditor operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} /></details>
+            <LeaseScheduleEditor key={`lease-schedule:${viewModel.operatingCase.caseId}:${viewModel.operatingCase.asOfDate}`} operatingCase={viewModel.operatingCase} onReplaceOperatingCase={onReplaceOperatingCase} dir={dir} />
             {income?.stabilizedNoiCalculated ? (
               <section aria-labelledby="riai-income-analysis" className="rounded-xl border border-slate-800 bg-slate-950/30 p-4">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2">

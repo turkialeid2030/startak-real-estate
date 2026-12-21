@@ -13,7 +13,7 @@ assert(panel.includes("import ResidentialIncomeAiAssistPanel from './Residential
 assert(panel.includes('<ResidentialIncomeAiAssistPanel viewModel={viewModel} dir={dir} />'));
 assert(aiPanel.includes('data-testid="riai-ai-assist-panel"'));
 assert(aiPanel.includes('data-testid="riai-ai-assist-run"'));
-assert(aiPanel.includes('requestResidentialIncomeAiAssist(viewModel)'));
+assert(aiPanel.includes('requestResidentialIncomeAiAssist(viewModel, { signal: controller.signal })'));
 assert(aiPanel.includes("state.status === 'SUCCESS'"));
 assert(aiPanel.includes('ACTIVATION_INCOMPLETE_CODES.has(state.reasonCode)'));
 assert(aiPanel.includes("'AI_ACCESS_NOT_CONFIGURED'"));
@@ -25,7 +25,7 @@ assert(aiPanel.includes('لا رأي قانوني'));
 assert(aiPanel.includes('لا تعديل تلقائي للحسابات'));
 
 // User action is required; no mount-time request is allowed.
-const effectBlock = aiPanel.match(/React\.useEffect\([\s\S]*?\}, \[caseKey\]\);/);
+const effectBlock = aiPanel.match(/React\.useEffect\([\s\S]*?\}, \[\]\);/);
 assert(effectBlock);
 assert(!effectBlock[0].includes('requestResidentialIncomeAiAssist'));
 assert(aiPanel.includes('onClick={runReview}'));
@@ -43,6 +43,13 @@ assert(client.includes("const AI_ASSIST_ENDPOINT = '/api/riai/ai-assist';"));
 assert(client.includes("credentials: 'same-origin'"));
 assert(client.includes("cache: 'no-store'"));
 
+// A potentially billable failed request requires fresh, explicit manual consent.
+assert(aiPanel.includes('data-testid="riai-ai-retry-acknowledge"'));
+assert(aiPanel.includes("state.status === 'ERROR' && state.potentialProviderCharge === true"));
+assert(aiPanel.includes('disabled={loading || (retryRisk && !retryAcknowledged)}'));
+assert(aiPanel.includes('if (pending.current || (retryRisk && !retryAcknowledged)) return;'));
+assert(aiPanel.includes('setRetryAcknowledged(false);'));
+console.log('RIAI_RETRY_ACKNOWLEDGEMENT_UI_CONTRACT=PASS static_only=true');
 console.log('RIAI_AI_UI_V1=PASS');
 console.log('MANUAL_OPT_IN_ONLY=PASS');
 console.log('AI_OUTPUT_EPHEMERAL_NOT_PERSISTED=PASS');

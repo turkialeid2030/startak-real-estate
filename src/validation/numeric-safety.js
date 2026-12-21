@@ -187,7 +187,27 @@ function validateEngineInputs(inputs, options = {}) {
   }
 
   const studyType = options.studyType || inferStudyType(inputs);
+  if (Object.prototype.hasOwnProperty.call(inputs, 'marketCapNoiBasis') && !['BEFORE_RESERVE', 'AFTER_RESERVE'].includes(inputs.marketCapNoiBasis)) {
+    throw new ValidationError('marketCapNoiBasis', inputs.marketCapNoiBasis, 'INVALID_MARKET_CAP_NOI_BASIS',
+      'أساس صافي الدخل لمعدل الرسملة غير صالح', 'Invalid capitalization-rate NOI basis');
+  }
   validateRequiredFields(inputs, studyType);
+
+  // Do not let JavaScript comparisons/multiplication coerce raw draft strings
+  // (notably "1e3") into apparently valid economics. Numeric parsing belongs
+  // at the input boundary; both direct engine and report calls require numbers.
+  const numericFields = new Set([
+    ...PERCENTAGE_FIELDS_0_TO_1, ...GROWTH_RATE_FIELDS, ...NON_NEGATIVE_FIELDS,
+    ...STRICTLY_POSITIVE_DIVISOR_FIELDS, ...INTEGER_PERIOD_OR_COUNT_FIELDS,
+    ...Object.values(REQUIRED_ENGINE_FIELDS).flat().filter(field => !['leaseStatus','leverageEnabled'].includes(field)),
+    'leaseYears',
+  ]);
+  for (const field of numericFields) {
+    // Missing lease evidence retains the dedicated INCOMPLETE_INPUTS path;
+    // supplied text/booleans must still fail numeric validation immediately.
+    if (field === 'leaseYears' && inputs[field] == null) continue;
+    if (field in inputs) requireFinite(field, inputs[field]);
+  }
 
   for (const [key, value] of Object.entries(inputs)) {
     if (typeof value !== 'number') continue;
@@ -196,6 +216,19 @@ function validateEngineInputs(inputs, options = {}) {
 
   for (const field of PERCENTAGE_FIELDS_0_TO_1) {
     if (field in inputs) requireRange(field, inputs[field], 0, 1);
+  }
+
+  // Match the visible land-dimension input minimum for real study contracts.
+  // Zero/tiny dimensions must not leave financial outputs visible beside an
+  // invalid-field warning. Generic validation probes keep their existing scope.
+  if (studyType === STUDY_TYPE.EXISTING_BUILDING || studyType === STUDY_TYPE.LAND_DEVELOPMENT) {
+    for (const field of ['landLength', 'landWidth']) if (inputs[field] < 0.01) {
+      const ar = field === 'landLength' ? 'طول الأرض' : 'عرض الأرض';
+      const en = field === 'landLength' ? 'Land length' : 'Land width';
+      throw new ValidationError(field, inputs[field], 'OUT_OF_RANGE',
+        `${ar} يجب ألا يقل عن 0.01 متر؛ صحح القيمة المدخلة (${inputs[field]}).`,
+        `${en} must be at least 0.01 metres; correct the entered value (${inputs[field]}).`);
+    }
   }
 
   for (const field of GROWTH_RATE_FIELDS) {

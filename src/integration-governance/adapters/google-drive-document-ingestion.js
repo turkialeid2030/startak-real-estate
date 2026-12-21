@@ -2,6 +2,8 @@
 
 const { AUTHORITY_CLASS } = require('../../document-intelligence/contracts');
 const { ingestDocument } = require('../../document-intelligence/pipeline');
+const {isPlainJson}=require('../../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../../validation/strict-calendar-instant');
 const {
   INTEGRATION_OPERATION,
   createIntegrationEnvelope,
@@ -28,6 +30,7 @@ function requireObject(value, field) {
 
 function normalizeDriveFile(driveFile) {
   requireObject(driveFile, 'driveFile');
+  if(!isPlainJson(driveFile))throw new TypeError('DRIVE_METADATA_INVALID');
   const fileId = requireString(driveFile.id, 'driveFile.id');
   const fileName = requireString(driveFile.name, 'driveFile.name');
   const mimeType = driveFile.mimeType == null
@@ -35,8 +38,9 @@ function normalizeDriveFile(driveFile) {
     : requireString(driveFile.mimeType, 'driveFile.mimeType');
   const modifiedTime = requireString(driveFile.modifiedTime, 'driveFile.modifiedTime');
   const parsedModifiedTime = new Date(modifiedTime);
-  if (Number.isNaN(parsedModifiedTime.getTime())) throw new TypeError('driveFile.modifiedTime must be a valid date/time');
+  if (!Number.isFinite(strictCalendarDateMs(modifiedTime))) throw new TypeError('driveFile.modifiedTime must be a valid date/time');
 
+  if(driveFile.version!=null&&typeof driveFile.version!=='string'&&!(typeof driveFile.version==='number'&&Number.isSafeInteger(driveFile.version)&&driveFile.version>=0))throw new TypeError('DRIVE_VERSION_INVALID');
   const sourceVersion = driveFile.version != null && String(driveFile.version).trim() !== ''
     ? String(driveFile.version).trim()
     : parsedModifiedTime.toISOString();
@@ -67,7 +71,8 @@ async function buildGoogleDriveDocumentIngestion({
   const normalizedRequestedBy = requireString(requestedBy, 'requestedBy');
   const normalizedObservedAt = requireString(observedAt, 'observedAt');
   const observedDate = new Date(normalizedObservedAt);
-  if (Number.isNaN(observedDate.getTime())) throw new TypeError('observedAt must be a valid date/time');
+  if (!Number.isFinite(strictCalendarDateMs(normalizedObservedAt))) throw new TypeError('observedAt must be a valid date/time');
+  if(Date.parse(normalizedDriveFile.modifiedTime)>observedDate.getTime())throw new TypeError('DRIVE_SOURCE_POSTDATES_OBSERVATION');
 
   if (!Array.isArray(existingDocuments)) throw new TypeError('existingDocuments must be an array');
 

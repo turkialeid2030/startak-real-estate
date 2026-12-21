@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 
 const STANDARD_STATUS = Object.freeze({
   ACTIVE: 'ACTIVE',
@@ -87,7 +87,7 @@ function stableStringify(value) {
 }
 
 function sha256(value) {
-  return crypto.createHash('sha256').update(typeof value === 'string' ? value : stableStringify(value)).digest('hex');
+  return sha256Hex(typeof value === 'string' ? value : stableStringify(value));
 }
 
 function dateMs(value) {

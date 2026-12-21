@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const { PROPERTY_EVIDENCE_PACKET_STATUS } = require('../property/property-evidence-bridge');
 
 const SPECIALIZED_ASSET_CLASS = Object.freeze({
@@ -199,7 +199,7 @@ function stableClone(value) {
   if (!value || typeof value !== 'object') return value;
   return Object.keys(value).sort().reduce((out, key) => { out[key] = stableClone(value[key]); return out; }, {});
 }
-function sha256(value) { return crypto.createHash('sha256').update(JSON.stringify(stableClone(value))).digest('hex'); }
+function sha256(value) { return sha256Hex(JSON.stringify(stableClone(value))); }
 function validSha(value) { return nonEmpty(value) && /^[a-f0-9]{64}$/i.test(value); }
 function deepFreeze(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;

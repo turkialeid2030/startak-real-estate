@@ -102,8 +102,8 @@ check('minimum sample size is caller governed', () => {
 check('excess median absolute error fails caller threshold', () => {
   const observations = [
     observation({ startakValue: 12_000_000 }),
-    observation({ caseId: 'CASE-2', projectId: 'PROJECT-2', startakValue: 12_500_000 }),
-    observation({ caseId: 'CASE-3', projectId: 'PROJECT-3', startakValue: 13_000_000 }),
+    observation({ caseId: 'CASE-2', projectId: 'PROJECT-2', startakValue: 12_500_000,comparatorEvidenceRef:'external://2' }),
+    observation({ caseId: 'CASE-3', projectId: 'PROJECT-3', startakValue: 13_000_000,comparatorEvidenceRef:'external://3' }),
   ];
   assert.strictEqual(evaluateExternalValuationValidation({ observations, policy: policy() }).status, STATUS.HOLD_THRESHOLD);
 });
@@ -114,10 +114,35 @@ check('systematic signed bias can fail even when sample exists', () => {
   p.maxAbsoluteMedianSignedPercentageError = 0.01;
   const observations = [
     observation({ startakValue: 10_300_000 }),
-    observation({ caseId: 'CASE-2', projectId: 'PROJECT-2', startakValue: 10_400_000 }),
-    observation({ caseId: 'CASE-3', projectId: 'PROJECT-3', startakValue: 10_500_000 }),
+    observation({ caseId: 'CASE-2', projectId: 'PROJECT-2', startakValue: 10_400_000,comparatorEvidenceRef:'external://2' }),
+    observation({ caseId: 'CASE-3', projectId: 'PROJECT-3', startakValue: 10_500_000,comparatorEvidenceRef:'external://3' }),
   ];
   assert.strictEqual(evaluateExternalValuationValidation({ observations, policy: p }).status, STATUS.HOLD_THRESHOLD);
 });
 
+check('direct external validation rejects oversized observation arrays before processing', () => {
+  const observations = Array.from({ length: 10001 }, () => observation());
+  const out = evaluateExternalValuationValidation({observations, policy:policy()});
+  assert.strictEqual(out.status, STATUS.HOLD_EVIDENCE);
+  assert.deepStrictEqual(out.reasons, ['SAMPLE_SIZE_EXCEEDS_BOUND']);
+  assert.strictEqual(out.productionDecisionAuthorized, false);
+});
+
+check('direct valuation rejects getters and inherited input without executing them',()=>{
+ let reads=0;
+ const bad=observation();
+ Object.defineProperty(bad,'startakValue',{enumerable:true,get(){reads++;return 102;}});
+ for(const input of [null,{get observations(){reads++;return sample();}},{observations:[bad],policy:policy()},{observations:[Object.create(observation())],policy:policy()},{observations:[,observation()],policy:policy()}]){
+  const r=evaluateExternalValuationValidation(input);assert.strictEqual(r.status,STATUS.HOLD_EVIDENCE);assert.strictEqual(r.metrics,null);
+ }
+ assert.strictEqual(reads,0);
+});
+check('explicit timezone and exact calendar instant required',()=>{
+ for(const date of ['2026-08-15T00:00:00','2026-08-15T24:00:00Z','2026-08-15T00:00:00.0001Z','2026-08-15T00:00:00+15:00']){
+  const rows=sample();rows[0].startakAsOf=date;
+  assert.strictEqual(evaluateExternalValuationValidation({observations:rows,policy:policy()}).status,STATUS.HOLD_EVIDENCE);
+ }
+ const rows=sample();rows[0].startakAsOf='2026-08-15T03:00:00+03:00';
+ assert.strictEqual(evaluateExternalValuationValidation({observations:rows,policy:policy()}).status,STATUS.VALIDATED_WITHIN_POLICY);
+});
 console.log(`EXTERNAL_VALUATION_VALIDATION_V1=PASS checks=${checks}`);

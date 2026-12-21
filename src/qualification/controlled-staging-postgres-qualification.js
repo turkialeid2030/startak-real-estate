@@ -58,7 +58,13 @@ function sha256(value) {
   return crypto.createHash('sha256').update(String(value), 'utf8').digest('hex');
 }
 
-function normalizePrivilegedPathEvidence(value, { environment, targetDatabaseRef, runtimeRole }) {
+const digest=v=>sha256(JSON.stringify(v));
+const isDigest=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+const closedAuthority=v=>!!v&&Object.keys(v).length===Object.keys(AUTHORITY).length&&Object.keys(AUTHORITY).every(k=>Object.hasOwn(v,k)&&v[k]===false);
+function digestFields(record,keys){return digest(Object.fromEntries(keys.map(k=>[k,record[k]])));}
+const MIGRATION_PLAN_KEYS=['schemaVersion','environment','targetDatabaseRef','expectedDatabaseName','expectedMigrationRole','runtimeRole','schemaName','tableName','tenantSetting','schemaHashSha256','rlsHashSha256','executionOrder'];
+const PROBE_CORE_KEYS=['schemaVersion','status','environment','targetDatabaseRef','probeRunId','probeInstanceId','testedAt','tableRef','runtimeRole','tenantSetting','checks'];
+function normalizePrivilegedPathEvidence(value, { environment, targetDatabaseRef, runtimeRole, assessedAt }) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const evidenceRef = typeof value.evidenceRef === 'string' ? value.evidenceRef.trim() : '';
   const testedAt = typeof value.testedAt === 'string' ? value.testedAt.trim() : '';
@@ -70,7 +76,8 @@ function normalizePrivilegedPathEvidence(value, { environment, targetDatabaseRef
     value.status === 'PASS'
     && value.ownerOrAdminPathTested === true
     && evidenceRef
-    && testedAt
+    && Number.isFinite(Date.parse(testedAt))
+    && Date.parse(testedAt) <= Date.parse(assessedAt)
     && reviewedBy
     && evidenceEnvironment === environment
     && evidenceTarget === targetDatabaseRef
@@ -158,6 +165,11 @@ function createControlledStagingPostgresQualification({
     const databaseRef = requiredString(targetDatabaseRef, 'targetDatabaseRef');
     const normalizedRuntimeRole = requiredString(runtimeRole, 'runtimeRole');
     const timestamp = requiredString(testedAt, 'testedAt');
+    if (!Number.isFinite(Date.parse(timestamp))) throw new TypeError('testedAt must be a valid timestamp');
+    if(Date.parse(timestamp)>Date.now())throw new TypeError('testedAt must not be in the future');
+    if (execute === true && (!runtimePool || typeof runtimePool.connect !== 'function')) {
+      throw new TypeError('runtimePool.connect is required before migration execution');
+    }
 
     const migration = await migrationRunner({
       migrationPool,
@@ -173,9 +185,22 @@ function createControlledStagingPostgresQualification({
       tenantSetting,
     });
 
+    const migrationPlanValid = migration?.plan?.environment === env
+      && migration?.plan?.targetDatabaseRef === databaseRef
+      && migration?.plan?.expectedDatabaseName === expectedDatabaseName
+      && migration?.plan?.runtimeRole === normalizedRuntimeRole
+      && migration.schemaVersion===1 && migration.plan.schemaVersion===1
+      && migration.plan.expectedMigrationRole===expectedMigrationRole
+      && migration.plan.schemaName===schemaName&&migration.plan.tableName===tableName&&migration.plan.tenantSetting===tenantSetting
+      && isDigest(migration.plan.schemaHashSha256)&&isDigest(migration.plan.rlsHashSha256)
+      && Array.isArray(migration.plan.executionOrder)
+      && isDigest(migration.plan.planHashSha256)&&digestFields(migration.plan,MIGRATION_PLAN_KEYS)===migration.plan.planHashSha256
+      && migration.productionQualified === false
+      && closedAuthority(migration.authority);
     if (execute !== true) {
       return result({
-        status: STAGING_QUALIFICATION_STATUS.DRY_RUN_READY,
+        status: migrationPlanValid && migration.status === MIGRATION_STATUS.DRY_RUN_READY
+          ? STAGING_QUALIFICATION_STATUS.DRY_RUN_READY : STAGING_QUALIFICATION_STATUS.HOLD_MIGRATION,
         environment: env,
         targetDatabaseRef: databaseRef,
         migration,
@@ -185,7 +210,9 @@ function createControlledStagingPostgresQualification({
       });
     }
 
-    if (!migration || migration.status !== MIGRATION_STATUS.APPLIED_NOT_PRODUCTION_CERTIFIED) {
+    const execution=migration?.execution;
+    const committed=!!execution&&['mutationRequested','mutationExecuted','preflightPassed','schemaApplied','rlsApplied','postcheckPassed','mutationAttempted','transactionCommitted'].every(k=>execution[k]===true)&&execution.rollbackConfirmed===false&&execution.transactionOutcomeUnknown===false&&execution.actualDatabaseName===expectedDatabaseName&&execution.actualMigrationRole===expectedMigrationRole;
+    if (!migrationPlanValid || migration.status !== MIGRATION_STATUS.APPLIED_NOT_PRODUCTION_CERTIFIED || !committed) {
       return result({
         status: STAGING_QUALIFICATION_STATUS.HOLD_MIGRATION,
         environment: env,
@@ -197,13 +224,10 @@ function createControlledStagingPostgresQualification({
       });
     }
 
-    if (!runtimePool || typeof runtimePool.connect !== 'function') {
-      throw new TypeError('runtimePool.connect is required after successful migration execution');
-    }
-
     const rlsProbe = await rlsProbeRunner({
       pool: runtimePool,
       expectedRuntimeRole: normalizedRuntimeRole,
+      expectedDatabaseName,
       environment: env,
       targetDatabaseRef: databaseRef,
       probeRunId,
@@ -213,7 +237,29 @@ function createControlledStagingPostgresQualification({
       tenantSetting,
     });
 
-    if (!rlsProbe || rlsProbe.status !== RLS_PROBE_STATUS.PASS_NOT_PRODUCTION_CERTIFIED) {
+    const probeValid = rlsProbe?.status === RLS_PROBE_STATUS.PASS_NOT_PRODUCTION_CERTIFIED
+      && rlsProbe.environment === env
+      && rlsProbe.targetDatabaseRef === databaseRef
+      && rlsProbe.runtimeRole === normalizedRuntimeRole
+      && rlsProbe.testedAt === timestamp
+      && rlsProbe.probeRunId === probeRunId
+      && typeof rlsProbe.probeHashSha256 === 'string'
+      && /^[a-f0-9]{64}$/i.test(rlsProbe.probeHashSha256)
+      && rlsProbe.evidenceRef === `sha256:${rlsProbe.probeHashSha256}`
+      && rlsProbe.productionSecurityVerifiedByThisModule === false
+      && rlsProbe.schemaVersion===1&&rlsProbe.tableRef===`${schemaName}.${tableName}`&&rlsProbe.tenantSetting===tenantSetting
+      && typeof rlsProbe.probeInstanceId==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(rlsProbe.probeInstanceId)
+      && digestFields(rlsProbe,PROBE_CORE_KEYS)===rlsProbe.probeHashSha256
+      && rlsProbe.mutationExecuted===true&&rlsProbe.requiresIndependentRuntimeEvidence===true&&rlsProbe.privilegedPathSeparatelyTested===false
+      && closedAuthority(rlsProbe.authority)
+      && rlsProbe.checks?.runtimeRoleMatchesExpected === true
+      && rlsProbe.checks?.runtimeDatabaseMatchesExpected === true
+      && rlsProbe.checks?.runtimeRoleIsSuperuser === false
+      && rlsProbe.checks?.runtimeRoleBypassesRls === false
+      && rlsProbe.checks?.cleanupComplete === true
+      && ['forceRlsEnabled','sameTenantCrudAllowed','crossTenantCrudDenied','missingTenantContextDenied','tenantContextResetBetweenRequests'].every(k=>rlsProbe.checks[k]===true)
+      && rlsProbe.checks.privilegedPathSeparatelyTested===false;
+    if (!probeValid) {
       return result({
         status: STAGING_QUALIFICATION_STATUS.HOLD_RUNTIME_RLS,
         environment: env,
@@ -229,6 +275,7 @@ function createControlledStagingPostgresQualification({
       environment: env,
       targetDatabaseRef: databaseRef,
       runtimeRole: normalizedRuntimeRole,
+      assessedAt: timestamp,
     });
 
     const checks = {
@@ -256,7 +303,8 @@ function createControlledStagingPostgresQualification({
       checks,
     });
 
-    const status = runtimeRlsVerification?.status === VERIFICATION_STATUS.VERIFICATION_EVIDENCE_COMPLETE
+    const verified=runtimeRlsVerification?.status===VERIFICATION_STATUS.VERIFICATION_EVIDENCE_COMPLETE&&privileged?.accepted===true&&runtimeRlsVerification.productionSecurityVerifiedByThisModule===false&&runtimeRlsVerification.transactionAuthorized===false&&runtimeRlsVerification.environment===env&&runtimeRlsVerification.targetDatabaseRef===databaseRef&&runtimeRlsVerification.testedAt===timestamp&&Object.keys(checks).every(k=>runtimeRlsVerification.checks?.[k]===checks[k])&&JSON.stringify(runtimeRlsVerification.evidenceRefs)===JSON.stringify(evidenceRefs);
+    const status = verified
       ? STAGING_QUALIFICATION_STATUS.STAGING_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED
       : STAGING_QUALIFICATION_STATUS.HOLD_PRIVILEGED_PATH_EVIDENCE;
 
@@ -272,6 +320,32 @@ function createControlledStagingPostgresQualification({
   };
 }
 
+// Recheck the completed handoff before any downstream API credential is sent.
+// Recomputed hashes establish structural consistency, not external authenticity.
+function verifyCompletedStagingPostgresQualification(value,asOf){
+ try{
+  if(value?.schemaVersion!==1||value.status!==STAGING_QUALIFICATION_STATUS.STAGING_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED||value.productionQualified!==false||!closedAuthority(value.authority))return false;
+  const {environment,targetDatabaseRef,migration:m,rlsProbe:p,privilegedPathEvidence:priv,runtimeRlsVerification:v,evidenceBundle:b}=value;
+  if(normalizeEnvironment(environment)!==environment||requiredString(targetDatabaseRef,'targetDatabaseRef')!==targetDatabaseRef)return false;
+  const plan=m?.plan,e=m?.execution;
+  if(m?.schemaVersion!==1||m.status!==MIGRATION_STATUS.APPLIED_NOT_PRODUCTION_CERTIFIED||m.productionQualified!==false||!closedAuthority(m.authority)||
+     plan?.schemaVersion!==1||plan.environment!==environment||plan.targetDatabaseRef!==targetDatabaseRef||!isDigest(plan.schemaHashSha256)||!isDigest(plan.rlsHashSha256)||!isDigest(plan.planHashSha256)||digestFields(plan,MIGRATION_PLAN_KEYS)!==plan.planHashSha256||
+     !Array.isArray(plan.executionOrder)||!e||!['mutationRequested','mutationExecuted','preflightPassed','schemaApplied','rlsApplied','postcheckPassed','mutationAttempted','transactionCommitted'].every(k=>e[k]===true)||e.rollbackConfirmed!==false||e.transactionOutcomeUnknown!==false||e.actualDatabaseName!==plan.expectedDatabaseName||e.actualMigrationRole!==plan.expectedMigrationRole)return false;
+  if(!['expectedDatabaseName','expectedMigrationRole','runtimeRole','schemaName','tableName'].every(k=>typeof plan[k]==='string'&&/^[a-z_][a-z0-9_]*$/.test(plan[k]))||plan.expectedMigrationRole===plan.runtimeRole||typeof plan.tenantSetting!=='string'||!/^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)+$/.test(plan.tenantSetting))return false;
+  if(p?.schemaVersion!==1||p.status!==RLS_PROBE_STATUS.PASS_NOT_PRODUCTION_CERTIFIED||p.environment!==environment||p.targetDatabaseRef!==targetDatabaseRef||p.runtimeRole!==plan.runtimeRole||p.tableRef!==plan.schemaName+'.'+plan.tableName||p.tenantSetting!==plan.tenantSetting||
+     typeof p.probeInstanceId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(p.probeInstanceId)||typeof p.probeRunId!=='string'||!p.probeRunId.trim()||!isDigest(p.probeHashSha256)||digestFields(p,PROBE_CORE_KEYS)!==p.probeHashSha256||p.evidenceRef!=='sha256:'+p.probeHashSha256||
+     p.productionSecurityVerifiedByThisModule!==false||p.requiresIndependentRuntimeEvidence!==true||p.mutationExecuted!==true||p.privilegedPathSeparatelyTested!==false||!closedAuthority(p.authority))return false;
+  const checks=p.checks;
+  if(!checks||!['runtimeRoleMatchesExpected','runtimeDatabaseMatchesExpected','cleanupComplete','forceRlsEnabled','sameTenantCrudAllowed','crossTenantCrudDenied','missingTenantContextDenied','tenantContextResetBetweenRequests'].every(k=>checks[k]===true)||!['runtimeRoleIsSuperuser','runtimeRoleBypassesRls','privilegedPathSeparatelyTested'].every(k=>checks[k]===false))return false;
+  const at=Date.parse(asOf),tested=Date.parse(p.testedAt),privAt=Date.parse(priv?.testedAt);
+  if(typeof asOf!=='string'||typeof p.testedAt!=='string'||typeof priv?.testedAt!=='string'||![at,tested,privAt].every(Number.isFinite)||at>Date.now()||tested>at||privAt>tested||priv?.accepted!==true||priv.status!=='PASS'||typeof priv.evidenceRef!=='string'||!priv.evidenceRef.trim()||typeof priv.reviewedBy!=='string'||!priv.reviewedBy.trim())return false;
+  const expectedChecks={runtimeRoleIsSuperuser:false,runtimeRoleBypassesRls:false,forceRlsEnabled:true,sameTenantCrudAllowed:true,crossTenantCrudDenied:true,missingTenantContextDenied:true,tenantContextResetBetweenRequests:true,privilegedPathSeparatelyTested:true};
+  const refs=['sha256:'+plan.planHashSha256,p.evidenceRef,priv.evidenceRef];
+  if(v?.status!==VERIFICATION_STATUS.VERIFICATION_EVIDENCE_COMPLETE||v.productionSecurityVerifiedByThisModule!==false||v.transactionAuthorized!==false||v.environment!==environment||v.targetDatabaseRef!==targetDatabaseRef||v.testedAt!==p.testedAt||!Object.keys(expectedChecks).every(k=>v.checks?.[k]===expectedChecks[k])||JSON.stringify(v.evidenceRefs)!==JSON.stringify(refs))return false;
+  const expected=buildBundle({environment,targetDatabaseRef,migrationResult:m,rlsProbeResult:p,privilegedPathEvidence:priv,verification:v});
+  return !!b&&Object.keys(expected).length===Object.keys(b).length&&Object.keys(expected).every(k=>Object.hasOwn(b,k)&&b[k]===expected[k]);
+ }catch{return false;}
+}
 const runControlledStagingPostgresQualification = createControlledStagingPostgresQualification();
 
 module.exports = {
@@ -280,4 +354,5 @@ module.exports = {
   ALLOWED_ENVIRONMENTS,
   createControlledStagingPostgresQualification,
   runControlledStagingPostgresQualification,
+  verifyCompletedStagingPostgresQualification,
 };

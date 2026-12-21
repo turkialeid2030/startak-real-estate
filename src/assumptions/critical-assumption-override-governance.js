@@ -2,7 +2,9 @@
 
 const {
   ASSUMPTION_MODEL_VERSION,
-  V2_CANONICAL_ASSUMPTIONS,
+  // The current code's legacy name V2_APPROVED_ASSUMPTIONS denotes baseline
+  // numeric defaults only; it is NOT evidence of an approved override.
+  V2_APPROVED_ASSUMPTIONS: V2_CANONICAL_ASSUMPTIONS,
   buildAssumptionModelDisclosure,
 } = require('./assumption-model');
 
@@ -27,6 +29,12 @@ function cleanString(value) {
 function parseDateString(value) {
   const text = cleanString(value);
   if (!text) return null;
+  // Reject ambiguous locale dates and impossible calendar dates before Date
+  // normalization (e.g. 2026-02-30 is not evidence dated in March).
+  const m=/^(\d{4}-\d{2}-\d{2})(?:T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)(?:\.\d{1,3})?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d))?$/.exec(text);
+  if(!m)return null;
+  const day=new Date(m[1]+'T00:00:00.000Z');
+  if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==m[1])return null;
   const parsed = new Date(text);
   return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
@@ -37,8 +45,8 @@ function validDateString(value) {
 
 function resolveAsOf(value) {
   if (value === undefined || value === null) return new Date();
-  const parsed = value instanceof Date ? new Date(value.getTime()) : new Date(value);
-  if (!Number.isFinite(parsed.getTime())) {
+  const parsed = value instanceof Date ? new Date(value.getTime()) : parseDateString(value);
+  if (!parsed||!Number.isFinite(parsed.getTime())) {
     throw new TypeError('asOf must be a valid date');
   }
   return parsed;
@@ -134,6 +142,9 @@ function buildCriticalAssumptionOverrideGovernance({ assumptionRegistry, assumpt
     const approvedAt = cleanString(item.approvedAt);
     const approvalStatus = cleanString(item.approvalStatus);
     const expiresAt = cleanString(item.expiresAt);
+    // A provided non-string expiry is malformed evidence, not an omitted expiry.
+    const expirySupplied = item.expiresAt !== undefined && item.expiresAt !== null
+      && (typeof item.expiresAt !== 'string' || expiresAt !== '');
 
     const parsedSourceDate = parseDateString(sourceDate);
     const parsedApprovedAt = parseDateString(approvedAt);
@@ -155,10 +166,17 @@ function buildCriticalAssumptionOverrideGovernance({ assumptionRegistry, assumpt
     if (approvalStatus !== CRITICAL_ASSUMPTION_APPROVAL_STATUS.APPROVED) {
       itemBlockers.push(`CRITICAL_OVERRIDE_APPROVAL_STATUS_REQUIRED:${id}`);
     }
-    if (expiresAt && !parsedExpiresAt) {
+    if (expirySupplied && !parsedExpiresAt) {
       itemBlockers.push(`CRITICAL_OVERRIDE_EXPIRY_DATE_INVALID:${id}`);
     } else if (parsedExpiresAt && parsedExpiresAt.getTime() < asOfDate.getTime()) {
       itemBlockers.push(`CRITICAL_OVERRIDE_EXPIRED:${id}`);
+    }
+
+    if(parsedSourceDate&&parsedApprovedAt&&parsedApprovedAt.getTime()<parsedSourceDate.getTime()){
+      itemBlockers.push(`CRITICAL_OVERRIDE_APPROVAL_PRECEDES_SOURCE:${id}`);
+    }
+    if(parsedExpiresAt&&parsedApprovedAt&&parsedExpiresAt.getTime()<parsedApprovedAt.getTime()){
+      itemBlockers.push(`CRITICAL_OVERRIDE_EXPIRY_PRECEDES_APPROVAL:${id}`);
     }
 
     const baselineValue = V2_CANONICAL_ASSUMPTIONS[id];
@@ -181,6 +199,7 @@ function buildCriticalAssumptionOverrideGovernance({ assumptionRegistry, assumpt
         approvalReference: approvalReference || null,
         approvedAt: parsedApprovedAt ? parsedApprovedAt.toISOString() : null,
         approvalStatus: approvalStatus || null,
+        expiresAt: parsedExpiresAt ? parsedExpiresAt.toISOString() : null,
       },
     };
     overrides.push(detail);

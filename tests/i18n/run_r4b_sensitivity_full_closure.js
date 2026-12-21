@@ -8,7 +8,8 @@ function check(id, cond, detail) { console.log(`${id} ${cond?'PASS':'FAIL'} -- $
 const appSrc = fs.readFileSync(path.join(__dirname, '../..', 'src/app/App.jsx'), 'utf8');
 const part1 = appSrc.slice(appSrc.indexOf('function buildSensitivityData'), appSrc.indexOf('function CashFlowTab('));
 const part2 = appSrc.slice(appSrc.indexOf('function SensitivityTab'), appSrc.indexOf('function BuildingInputPanel'));
-const sensSection = part1 + part2; // CashFlowTab sits between these in the file's actual layout -- excluded deliberately, not part of R4-B
+const chartSrc=fs.readFileSync(path.join(__dirname,'../..','src/app/FinancialCharts.jsx'),'utf8');
+const sensSection = part1 + part2 + chartSrc.slice(chartSrc.indexOf('function SensitivityTooltip')); // CashFlowTab sits between these in the file's actual layout -- excluded deliberately, not part of R4-B
 check('SRC-NO-HARDCODED-ARABIC-IRRKIND', !sensSection.includes('"العائد الداخلي على حقوق الملكية'), 'irrKindLabel fully migrated to kpi.irrLevered/irrUnlevered');
 check('SRC-NO-SCATTERED-CONDITIONALS', !sensSection.includes('locale ==='), 'zero scattered locale conditionals');
 check('SRC-BUILD-SENSITIVITY-DATA-TAKES-T', sensSection.includes('function buildSensitivityData(mode, inputs, t, assumptionModelVersion)'), 'signature correctly includes t and governed assumptionModelVersion parameters');

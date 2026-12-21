@@ -1,5 +1,7 @@
+import {parseMonetaryInteger as parseConfiguredInteger} from './_money-budget.mjs';
 import { sha256Hex } from './_guardrails.mjs';
 
+import { readBoundedText } from './_bounded-body.mjs';
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 const TURNSTILE_TIMEOUT_MS = 5000;
 const TURNSTILE_ACTION = 'riai_ai_assist';
@@ -41,28 +43,48 @@ async function verifyTurnstile({ request, env = {}, token, fetchImpl = fetch } =
   }
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TURNSTILE_TIMEOUT_MS);
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error('TURNSTILE_DEADLINE_EXCEEDED'));
+    }, TURNSTILE_TIMEOUT_MS);
+  });
   let response;
   try {
     const form = new URLSearchParams();
     form.set('secret', secret);
     form.set('response', responseToken);
-    response = await fetchImpl(TURNSTILE_VERIFY_URL, {
+    const pending = Promise.resolve().then(() => fetchImpl(TURNSTILE_VERIFY_URL, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
       signal: controller.signal,
+      redirect: 'error',
+    })).then(result => {
+      // A non-cooperative adapter may finish after the request deadline.
+      // Discard its response rather than authorize a timed-out request.
+      if (controller.signal.aborted) {
+        void result?.body?.cancel().catch(() => {});
+        throw new Error('TURNSTILE_DEADLINE_EXCEEDED');
+      }
+      return result;
     });
+    response = await Promise.race([pending, deadline]);
   } catch (_) {
     clearTimeout(timer);
     return Object.freeze({ ok: false, status: 503, code: 'AI_TURNSTILE_UNAVAILABLE' });
   }
-  clearTimeout(timer);
-  if (!response.ok) return Object.freeze({ ok: false, status: 503, code: 'AI_TURNSTILE_UNAVAILABLE' });
+  if (!response.ok) {
+    clearTimeout(timer);
+    void response.body?.cancel().catch(() => {});
+    return Object.freeze({ ok: false, status: 503, code: 'AI_TURNSTILE_UNAVAILABLE' });
+  }
 
   let payload;
-  try { payload = await response.json(); }
+  try { payload = JSON.parse(await Promise.race([readBoundedText(response, {maxBytes:16384,timeoutMs:TURNSTILE_TIMEOUT_MS,signal:controller.signal}), deadline])); }
   catch (_) { return Object.freeze({ ok: false, status: 503, code: 'AI_TURNSTILE_RESPONSE_INVALID' }); }
+  finally { clearTimeout(timer); }
 
   if (!payload || payload.success !== true) {
     return Object.freeze({ ok: false, status: 403, code: 'AI_TURNSTILE_FAILED' });
@@ -97,8 +119,8 @@ async function createPublicAccessIdentity(request, env = {}) {
 }
 
 function resolveTokenBudgetConfig(env = {}) {
-  const raw = Number(env.RIAI_AI_GLOBAL_TOKEN_BUDGET_PER_DAY);
-  const ttlRaw = Number(env.RIAI_AI_TOKEN_BUDGET_TTL_SECONDS);
+  const raw = parseConfiguredInteger(env.RIAI_AI_GLOBAL_TOKEN_BUDGET_PER_DAY);
+  const ttlRaw = parseConfiguredInteger(env.RIAI_AI_TOKEN_BUDGET_TTL_SECONDS);
   return Object.freeze({
     globalPerDay: Number.isInteger(raw) && raw > 0 ? raw : null,
     ttlSeconds: Number.isInteger(ttlRaw) && ttlRaw >= 86400 ? ttlRaw : DEFAULT_BUDGET_TTL_SECONDS,
@@ -117,50 +139,9 @@ function dayBucket(now) {
   return Math.floor(now / 86400000);
 }
 
-async function checkAndReserveGlobalTokenBudget({ store, estimatedTokens, config, now = Date.now() } = {}) {
-  if (!store || typeof store.get !== 'function' || typeof store.put !== 'function') {
-    return Object.freeze({ allowed: false, status: 503, code: 'AI_TOKEN_BUDGET_STORE_UNAVAILABLE' });
-  }
-  if (!config || !Number.isInteger(config.globalPerDay) || config.globalPerDay <= 0) {
-    return Object.freeze({ allowed: false, status: 503, code: 'AI_TOKEN_BUDGET_NOT_CONFIGURED' });
-  }
-  if (!Number.isInteger(estimatedTokens) || estimatedTokens <= 0) {
-    return Object.freeze({ allowed: false, status: 503, code: 'AI_TOKEN_BUDGET_ESTIMATE_INVALID' });
-  }
-
-  const key = `budget:tokens:global:${dayBucket(now)}`;
-  let current = 0;
-  try {
-    const raw = await store.get(key);
-    const parsed = Number(raw);
-    current = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-  } catch (_) {
-    return Object.freeze({ allowed: false, status: 503, code: 'AI_TOKEN_BUDGET_STORE_UNAVAILABLE' });
-  }
-
-  const projected = current + estimatedTokens;
-  if (projected > config.globalPerDay) {
-    return Object.freeze({
-      allowed: false,
-      status: 429,
-      code: 'AI_TOKEN_BUDGET_EXCEEDED',
-      remainingTokens: Math.max(0, config.globalPerDay - current),
-      retryAfterSeconds: 3600,
-    });
-  }
-
-  try {
-    await store.put(key, String(projected), { expirationTtl: config.ttlSeconds });
-  } catch (_) {
-    return Object.freeze({ allowed: false, status: 503, code: 'AI_TOKEN_BUDGET_STORE_UNAVAILABLE' });
-  }
-
-  return Object.freeze({
-    allowed: true,
-    code: null,
-    reservedTokens: estimatedTokens,
-    remainingTokens: config.globalPerDay - projected,
-  });
+// Compatibility export only; non-atomic KV admission must never authorize traffic.
+async function checkAndReserveGlobalTokenBudget() {
+  return Object.freeze({allowed:false,status:503,code:'AI_ATOMIC_QUOTA_REQUIRED'});
 }
 
 export {

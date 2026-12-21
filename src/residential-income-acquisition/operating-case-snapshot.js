@@ -213,6 +213,7 @@ function hydrateResidentialIncomeOperatingCaseSnapshot(snapshot) {
       termsEvidenceRef: record.termsEvidenceRef,
       termsAdoptionDecisionRef: record.termsAdoptionDecisionRef,
       evidenceRefs: record.evidenceRefs,
+      changeLog: record.changeLog,
     }));
     const rentCollections = optionalArrayWithinLimit(snapshot, 'rentCollections').map((record) => createRentCollectionRecord({
       caseId: record.caseId,
@@ -285,9 +286,14 @@ function hydrateResidentialIncomeOperatingCaseSnapshot(snapshot) {
       units,
       leases,
       rentCollections,
+      receivablesLedger: snapshot.receivablesLedger,
       tenants,
       operatingExpenses,
       capexItems,
+      capitalPaymentPlan: snapshot.capitalPaymentPlan,
+      operatingPaymentPlan: snapshot.operatingPaymentPlan,
+    cashScenario: snapshot.cashScenario,
+    bankRentStatement: snapshot.bankRentStatement,
       exitScenarios,
       additionalOperatingInputs,
       evidenceLineage,

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const {
   BACKUP_RESTORE_STATUS,
+  verifyCompletedBackupRestoreQualification,
 } = require('./controlled-backup-restore-qualification');
 const {
   QUALIFICATION_ENVIRONMENT,
@@ -68,7 +69,7 @@ function nonNegativeNumber(value, field) {
 }
 
 function nonNegativeInteger(value, field) {
-  if (!Number.isInteger(value) || value < 0) throw new TypeError(`${field} must be a non-negative integer`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`${field} must be a non-negative integer`);
   return value;
 }
 
@@ -82,10 +83,7 @@ function freeze(value) {
 function canonicalize(value) {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (value && typeof value === 'object') {
-    return Object.keys(value).sort().reduce((result, key) => {
-      if (value[key] !== undefined) result[key] = canonicalize(value[key]);
-      return result;
-    }, {});
+    return Object.fromEntries(Object.keys(value).sort().filter(key=>value[key]!==undefined).map(key=>[key,canonicalize(value[key])]));
   }
   return value;
 }
@@ -135,6 +133,7 @@ function normalizeAuthorization(value, target) {
     && normalized.reviewedBy
     && normalized.approvedBy !== normalized.reviewedBy
     && approvedAtValid
+    && Date.parse(normalized.approvedAt)<=target.assessedAtMillis
     && normalized.changeControlRef
     && normalized.environment === target.environment
     && normalized.primaryDatabaseRef === target.primaryDatabaseRef
@@ -151,11 +150,18 @@ function normalizeAuthorization(value, target) {
   });
 }
 
-function normalizePreflightResult(value) {
+function normalizePreflightResult(value,primaryRef,standbyRef) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new TypeError('preflightExecutor result must be an object');
+  if(value.primaryDatabaseRef!==primaryRef||value.standbyDatabaseRef!==standbyRef)throw new TypeError('preflight target identity mismatch');
+  const observed=requiredTimestamp(value.observedAt,'preflight.observedAt');
   const primaryLatest = requiredTimestamp(value.latestPrimaryDataAt, 'preflight.latestPrimaryDataAt');
   const standbyLatest = requiredTimestamp(value.latestStandbyDataAt, 'preflight.latestStandbyDataAt');
+  if(primaryLatest.millis>observed.millis||standbyLatest.millis>observed.millis)throw new TypeError('preflight data timestamp exceeds observation');
   return freeze({
+    primaryDatabaseRef:primaryRef,
+    standbyDatabaseRef:standbyRef,
+    observedAt:observed.value,
+    observedWatermarkLagSeconds:Math.max(0,(primaryLatest.millis-standbyLatest.millis)/1000),
     primaryHealthy: value.primaryHealthy === true,
     standbyReachable: value.standbyReachable === true,
     replicationHealthy: value.replicationHealthy === true,
@@ -187,6 +193,12 @@ function normalizeVerificationResult(value, field, expectedRef, expectedName) {
   const observed = requiredTimestamp(value.observedAt, `${field}.observedAt`);
   const latestPrimary = requiredTimestamp(value.latestPrimaryDataAt, `${field}.latestPrimaryDataAt`);
   const latestActive = requiredTimestamp(value.latestActiveDataAt, `${field}.latestActiveDataAt`);
+  const latestStandby = field==='failbackVerification'?requiredTimestamp(value.latestStandbyDataAt,`${field}.latestStandbyDataAt`):null;
+  if(latestStandby&&latestStandby.millis>observed.millis)throw new TypeError('failback standby watermark exceeds observation');
+  if(latestPrimary.millis>observed.millis||latestActive.millis>observed.millis)throw new TypeError(`${field} data timestamps must not follow observation`);
+  for (const flag of ['duplicateSideEffectsObserved', 'unreconciledDataCorruptionObserved']) {
+    if (typeof value[flag] !== 'boolean') throw new TypeError(`${field}.${flag} must be an explicit boolean`);
+  }
   const sourceCount = nonNegativeInteger(value.sourceRecordCount, `${field}.sourceRecordCount`);
   const activeCount = nonNegativeInteger(value.activeRecordCount, `${field}.activeRecordCount`);
   const sourceFingerprint = requiredSha256(value.sourceFingerprintSha256, `${field}.sourceFingerprintSha256`);
@@ -197,6 +209,7 @@ function normalizeVerificationResult(value, field, expectedRef, expectedName) {
     observedAt: observed.value,
     latestPrimaryDataAt: latestPrimary.value,
     latestActiveDataAt: latestActive.value,
+    ...(latestStandby?{latestStandbyDataAt:latestStandby.value}:{}),
     activeDatabaseRef,
     activeDatabaseName,
     expectedTargetActive: activeDatabaseRef === expectedRef && activeDatabaseName === expectedName,
@@ -220,9 +233,9 @@ function makeResult({ status, plan, authorization, preflight, failover, failover
     planHashSha256: plan.planHashSha256,
     backupRestoreQualificationRef: plan.backupRestoreQualificationRef,
     authorizationAccepted: authorization?.accepted === true,
-    preflightReady: preflight?.ready === true,
-    failoverTargetActivated: failover?.expectedTargetActivated === true,
-    failoverVerified: failoverVerification ? Boolean(
+    preflightReady: preflight?.ready === true && status !== DR_FAILOVER_STATUS.HOLD_PREFLIGHT,
+    failoverTargetActivated: failover?.expectedTargetActivated === true && status !== DR_FAILOVER_STATUS.HOLD_FAILOVER,
+    failoverVerified: failoverVerification && status !== DR_FAILOVER_STATUS.HOLD_FAILOVER_VERIFICATION ? Boolean(
       failoverVerification.expectedTargetActive
       && failoverVerification.readPathHealthy
       && failoverVerification.writePathHealthy
@@ -230,8 +243,8 @@ function makeResult({ status, plan, authorization, preflight, failover, failover
       && failoverVerification.fingerprintsMatch
       && !failoverVerification.unreconciledDataCorruptionObserved
     ) : false,
-    failbackTargetActivated: failback?.expectedTargetActivated === true,
-    failbackVerified: failbackVerification ? Boolean(
+    failbackTargetActivated: failback?.expectedTargetActivated === true && status !== DR_FAILOVER_STATUS.HOLD_FAILBACK,
+    failbackVerified: failbackVerification && status !== DR_FAILOVER_STATUS.HOLD_FAILBACK_VERIFICATION ? Boolean(
       failbackVerification.expectedTargetActive
       && failbackVerification.readPathHealthy
       && failbackVerification.writePathHealthy
@@ -240,6 +253,15 @@ function makeResult({ status, plan, authorization, preflight, failover, failover
       && !failbackVerification.unreconciledDataCorruptionObserved
     ) : false,
     resilienceEvidenceRef: resilienceEvidence ? `sha256:${resilienceEvidence.resilienceEvidenceHashSha256}` : null,
+    // Bind sanitized stage observations even when execution stops before resilience evidence exists.
+    stageEvidenceHashSha256: sha256Object({
+      authorization: authorization || null,
+      preflight: preflight || null,
+      failover: failover || null,
+      failoverVerification: failoverVerification || null,
+      failback: failback || null,
+      failbackVerification: failbackVerification || null,
+    }),
   };
   const executionHashSha256 = sha256Object(executionCore);
   return freeze({
@@ -278,7 +300,7 @@ function createControlledDrFailoverQualification({
     authorization,
     execute = false,
     drillId = 'p17-dr-failover',
-    assessedAt = new Date().toISOString(),
+    assessedAt,
   } = {}) {
     const env = normalizeEnvironment(environment);
     const primaryRef = requiredString(primaryDatabaseRef, 'primaryDatabaseRef');
@@ -289,17 +311,27 @@ function createControlledDrFailoverQualification({
     const commitSha = requiredCommitSha(exactCommitSha);
     const objectives = normalizeObjectives(recoveryObjectives);
     const normalizedDrillId = requiredString(drillId, 'drillId');
-    const assessed = requiredTimestamp(assessedAt, 'assessedAt');
+    // An explicit assessment is a retrospective evidence cutoff. In live
+    // adapter execution the cutoff must advance after each asynchronous stage.
+    const retrospective = assessedAt !== undefined;
+    const assessed = requiredTimestamp(retrospective ? assessedAt : new Date().toISOString(), 'assessedAt');
+    if (retrospective && assessed.millis > Date.now()) throw new TypeError('assessedAt must not be in the future');
+    const evidenceCutoff = () => retrospective ? assessed.millis : Date.now();
 
     const backupRestoreComplete = Boolean(
       backupRestoreQualification
       && backupRestoreQualification.status === BACKUP_RESTORE_STATUS.BACKUP_RESTORE_EVIDENCE_COMPLETE_NOT_PRODUCTION_CERTIFIED
+      && typeof backupRestoreQualification.bundleHashSha256==='string'
+      && /^[a-f0-9]{64}$/i.test(backupRestoreQualification.bundleHashSha256)
       && backupRestoreQualification.plan?.environment === env
       && backupRestoreQualification.plan?.sourceDatabaseRef === primaryRef
-      && backupRestoreQualification.plan?.exactCommitSha === commitSha,
+      && backupRestoreQualification.plan?.sourceDatabaseName === primaryName
+      && backupRestoreQualification.plan?.exactCommitSha === commitSha
+      && backupRestoreQualification.productionQualified === false
+      && verifyCompletedBackupRestoreQualification(backupRestoreQualification,assessed.value),
     );
-    const backupRestoreQualificationRef = backupRestoreQualification?.bundleHashSha256
-      ? `sha256:${backupRestoreQualification.bundleHashSha256}`
+    const backupRestoreQualificationRef = backupRestoreComplete
+      ? `sha256:${backupRestoreQualification.bundleHashSha256.toLowerCase()}`
       : null;
 
     const planCore = {
@@ -310,8 +342,12 @@ function createControlledDrFailoverQualification({
       standbyDatabaseRef: standbyRef,
       standbyDatabaseName: standbyName,
       exactCommitSha: commitSha,
+      assessedAt: assessed.value,
+      assessmentMode: retrospective ? 'RETROSPECTIVE_CUTOFF' : 'LIVE_CLOCK',
+      drillId: normalizedDrillId,
       recoveryObjectives: objectives,
       backupRestoreQualificationRef,
+      backupRestoreReviewedAt:backupRestoreComplete?backupRestoreQualification.resilienceEvidence.reviewedAt:null,
       executionOrder: ['preflight', 'failover', 'failoverVerification', 'failback', 'failbackVerification', 'resilienceEvidence'],
     };
     const plan = freeze({ ...planCore, planHashSha256: sha256Object(planCore) });
@@ -329,6 +365,7 @@ function createControlledDrFailoverQualification({
       primaryDatabaseName: primaryName,
       standbyDatabaseRef: standbyRef,
       standbyDatabaseName: standbyName,
+      assessedAtMillis: assessed.millis,
     };
     const auth = normalizeAuthorization(authorization, target);
     if (!auth?.accepted) {
@@ -349,11 +386,11 @@ function createControlledDrFailoverQualification({
         standbyDatabaseRef: standbyRef,
         standbyDatabaseName: standbyName,
         planHashSha256: plan.planHashSha256,
-      }));
+      }),primaryRef,standbyRef);
     } catch (_) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_PREFLIGHT, plan, authorization: auth });
     }
-    if (!preflight.ready) {
+    if (!preflight.ready || Date.parse(preflight.observedAt)>evidenceCutoff() || Date.parse(preflight.observedAt)<Math.max(Date.parse(auth.approvedAt),Date.parse(plan.backupRestoreReviewedAt),retrospective?-Infinity:assessed.millis) || Math.max(preflight.replicationLagSeconds,preflight.observedWatermarkLagSeconds)>objectives.maximumDataLossSeconds) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_PREFLIGHT, plan, authorization: auth, preflight });
     }
 
@@ -370,7 +407,7 @@ function createControlledDrFailoverQualification({
     } catch (_) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILOVER, plan, authorization: auth, preflight });
     }
-    if (!failover.expectedTargetActivated) {
+    if (!failover.expectedTargetActivated || Date.parse(failover.startedAt)<Math.max(Date.parse(auth.approvedAt),Date.parse(preflight.observedAt)) || Date.parse(failover.finishedAt)>evidenceCutoff()) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILOVER, plan, authorization: auth, preflight, failover });
     }
 
@@ -396,7 +433,7 @@ function createControlledDrFailoverQualification({
       && failoverVerification.fingerprintsMatch
       && !failoverVerification.unreconciledDataCorruptionObserved,
     );
-    if (!failoverIntegrityPass) {
+    if (!failoverIntegrityPass || Date.parse(failoverVerification.observedAt)<Date.parse(failover.finishedAt) || Date.parse(failoverVerification.observedAt)>evidenceCutoff()) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILOVER_VERIFICATION, plan, authorization: auth, preflight, failover, failoverVerification });
     }
 
@@ -413,7 +450,7 @@ function createControlledDrFailoverQualification({
     } catch (_) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILBACK, plan, authorization: auth, preflight, failover, failoverVerification });
     }
-    if (!failback.expectedTargetActivated) {
+    if (!failback.expectedTargetActivated || Date.parse(failback.startedAt)<Date.parse(failoverVerification.observedAt) || Date.parse(failback.finishedAt)>evidenceCutoff()) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILBACK, plan, authorization: auth, preflight, failover, failoverVerification, failback });
     }
 
@@ -439,7 +476,7 @@ function createControlledDrFailoverQualification({
       && failbackVerification.fingerprintsMatch
       && !failbackVerification.unreconciledDataCorruptionObserved,
     );
-    if (!failbackIntegrityPass) {
+    if (!failbackIntegrityPass || Date.parse(failbackVerification.observedAt)<Date.parse(failback.finishedAt) || Date.parse(failbackVerification.observedAt)>evidenceCutoff()) {
       return makeResult({ status: DR_FAILOVER_STATUS.HOLD_FAILBACK_VERIFICATION, plan, authorization: auth, preflight, failover, failoverVerification, failback, failbackVerification });
     }
 
@@ -447,8 +484,13 @@ function createControlledDrFailoverQualification({
     const failoverVerifiedAt = requiredTimestamp(failoverVerification.observedAt, 'failoverVerification.observedAt');
     const latestPrimary = requiredTimestamp(failoverVerification.latestPrimaryDataAt, 'failoverVerification.latestPrimaryDataAt');
     const latestActive = requiredTimestamp(failoverVerification.latestActiveDataAt, 'failoverVerification.latestActiveDataAt');
-    const observedRecoveryTimeSeconds = Math.max(0, (failoverVerifiedAt.millis - failoverStarted.millis) / 1000);
-    const observedDataLossSeconds = Math.max(0, (latestPrimary.millis - latestActive.millis) / 1000);
+    const failbackStarted = requiredTimestamp(failback.startedAt,'failback.startedAt');
+    const failbackVerifiedAt = requiredTimestamp(failbackVerification.observedAt,'failbackVerification.observedAt');
+    // Conservative qualification objective: the slower of the two transitions.
+    const observedRecoveryTimeSeconds = Math.max(failoverVerifiedAt.millis-failoverStarted.millis,failbackVerifiedAt.millis-failbackStarted.millis)/1000;
+    const failbackSource=requiredTimestamp(failbackVerification.latestStandbyDataAt,'failbackVerification.latestStandbyDataAt');
+    const failbackTarget=requiredTimestamp(failbackVerification.latestActiveDataAt,'failbackVerification.latestActiveDataAt');
+    const observedDataLossSeconds = Math.max(0,latestPrimary.millis-latestActive.millis,failbackSource.millis-failbackTarget.millis)/1000;
     const duplicateSideEffectsObserved = Boolean(
       failoverVerification.duplicateSideEffectsObserved || failbackVerification.duplicateSideEffectsObserved,
     );
@@ -484,7 +526,7 @@ function createControlledDrFailoverQualification({
       observedAt: failbackVerification.observedAt,
       preparedBy: auth.approvedBy,
       reviewedBy: auth.reviewedBy,
-      reviewedAt: assessed.value,
+      reviewedAt: retrospective ? assessed.value : new Date().toISOString(),
       evidenceRefs: [
         `sha256:${plan.planHashSha256}`,
         backupRestoreQualificationRef,

@@ -73,7 +73,8 @@ function commonFinancingEvidence(inputs, plan, classification) {
 }
 
 function applyExistingBuildingFinancing(inputs, baseResult) {
-  const annualNoi = buildAnnualNoiForDebtSizing(baseResult, inputs);
+  const annualNoi = Array.isArray(baseResult.paybackNoiCashflows) && baseResult.paybackNoiCashflows.length
+    ? baseResult.paybackNoiCashflows : baseResult.operatingNoiCashflows;
   const options = commonFinancingOptions(inputs);
   const financingClassification = classifyFinancingModel(inputs.financingStructureLabel);
 
@@ -89,6 +90,7 @@ function applyExistingBuildingFinancing(inputs, baseResult) {
     minDscrThreshold: inputs.minDscrThreshold,
     annualRate: inputs.loanRate,
     tenorYears: inputs.loanTenor,
+    allowNoiExtension: true,
     options,
   });
 
@@ -143,6 +145,7 @@ function applyExistingBuildingFinancing(inputs, baseResult) {
     loanAmount,
     equityRequired,
     dscrMin,
+    debtSizingNoiCoverage: sizing.noiCoverage,
     leveredCashflows,
     leveredIRR,
     leveredNPV,
@@ -181,8 +184,9 @@ function applyLandDevelopmentFinancing(inputs, baseResult) {
   const operatingYears = Math.max(1, Math.round(inputs.operatingPeriod));
   const debtFraction = sizing.debtFraction;
 
-  const initialLandEquity = baseResult.totalLandAcquisitionCost * (1 - debtFraction);
-  const totalConstructionEquity = baseResult.totalConstructionCost * (1 - debtFraction);
+  // Actual principal draws, not the nominal financing fraction, fund costs.
+  const initialLandEquity = baseResult.totalLandAcquisitionCost - facility.landDebtDraw;
+  const totalConstructionEquity = baseResult.totalConstructionCost - facility.constructionDebtPrincipal;
   const perYearConstructionEquity = totalConstructionEquity / constructionYears;
   const equityRequired = initialLandEquity + totalConstructionEquity;
   const leveredCashflows = [-initialLandEquity];
@@ -250,6 +254,7 @@ function applyLandDevelopmentFinancing(inputs, baseResult) {
     constructionDebtSchedule: facility.schedule,
     annualConstructionDebtDraws: buildAnnualConstructionDebtDraws(facility),
     dscrMin,
+    debtSizingNoiCoverage: sizing.noiCoverage,
     leveredCashflows,
     leveredIRR,
     leveredNPV,

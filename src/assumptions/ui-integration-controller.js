@@ -1,9 +1,12 @@
 'use strict';
 
 const { calculateInvestmentCase, STUDY_TYPE } = require('../engines');
+const { parseNumericText } = require('../validation/numeric-text');
+const { qualifyPurchaseBoundary, findVerifiedPurchaseAlternative } = require('./purchase-boundary-qualification');
+const { certifyPurchaseCeiling } = require('./purchase-ceiling-certificate');
 const {
   ASSUMPTION_MODEL_VERSION,
-  V2_CANONICAL_ASSUMPTIONS,
+  V2_APPROVED_ASSUMPTIONS,
   normalizeAssumptionModelVersion,
 } = require('./assumption-model');
 const {
@@ -51,9 +54,7 @@ function materializeUiAssumptions(inputs, assumptionModelVersion) {
   if (version !== ASSUMPTION_MODEL_VERSION.V2) return { ...inputs };
   return {
     ...inputs,
-    // Canonical analytical baseline only. P25 approval evidence lives in the
-    // assumption registry and must never be inferred from these code defaults.
-    ...V2_CANONICAL_ASSUMPTIONS,
+    ...V2_APPROVED_ASSUMPTIONS,
   };
 }
 
@@ -94,62 +95,72 @@ function hydrateUiDeal({ record, defaultInputs }) {
   });
 }
 
-function calculateUiInvestmentState({ mode, inputs, assumptionModelVersion, assumptionRegistry = null }) {
+function calculateUiInvestmentState({
+  mode, inputs, assumptionModelVersion, assumptionRegistry = null,
+  includePurchaseAlternative = true,
+}) {
   assertMode(mode);
   assertPlainObject(inputs, 'inputs');
   const version = normalizeAssumptionModelVersion(assumptionModelVersion);
-  const results = calculateInvestmentCase({
+  const calculatedResults = calculateInvestmentCase({
     studyType: studyTypeForMode(mode),
     inputs,
     leverageEnabled: Boolean(inputs.leverageEnabled),
     assumptionModelVersion: version,
     assumptionRegistry,
   });
+  const requestedRegistryOverride = assumptionRegistry !== null && assumptionRegistry !== undefined
+    && (!Array.isArray(assumptionRegistry)
+      || assumptionRegistry.some(item => item && typeof item === 'object' && item.override === true));
+  const assumptionOverrideHold = requestedRegistryOverride
+    || (calculatedResults.decisionStatus === 'INCOMPLETE_INPUTS'
+      && calculatedResults.criticalAssumptionOverrideGovernance?.decisionReady === false);
+  // An unqualified historical override must not leave a baseline-derived
+  // purchase ceiling or certificate visible as if the override was applied.
+  const priceQualified = mode === UI_MODE.BUILDING && !assumptionOverrideHold;
+  const purchasePriceQualification = priceQualified
+    ? qualifyPurchaseBoundary(inputs, version, calculatedResults.maxJustifiedPrice) : null;
+  const purchaseAlternative = priceQualified && includePurchaseAlternative
+    ? findVerifiedPurchaseAlternative(inputs, version, purchasePriceQualification) : null;
+  const results = mode === UI_MODE.BUILDING ? { ...calculatedResults, purchasePriceQualification,
+    ...(includePurchaseAlternative ? {
+      purchaseAlternative,
+      purchaseCeilingCertificate: priceQualified
+        ? certifyPurchaseCeiling(inputs, version, purchasePriceQualification.qualifiedPrice ?? purchaseAlternative.price)
+        : null,
+    } : {}),
+  } : calculatedResults;
   const governance = mode === UI_MODE.BUILDING
     ? buildUiAssumptionGovernance({
         assumptionModelVersion: version,
         financialResults: results,
       })
     : null;
-
   return Object.freeze({
     mode,
     assumptionModelVersion: version,
-    assumptionRegistry,
+    assumptionRegistry: assumptionRegistry == null ? null : assumptionRegistry,
+    assumptionOverrideHold,
     results,
     governance,
-    decisionReady: governance ? governance.decisionReady : true,
-    recommendationAllowed: governance ? governance.recommendationAllowed : true,
-    investmentGradeEligible: governance ? governance.investmentGradeEligible : true,
-    sensitivityReady: governance ? governance.sensitivityReady : true,
-    sensitivityRenderPolicy: governance
-      ? governance.sensitivity.renderPolicy
-      : 'RENDER_SENSITIVITY_OUTPUTS',
+    sensitivityReady: !assumptionOverrideHold && (governance ? governance.sensitivityReady : true),
+    sensitivityRenderPolicy: assumptionOverrideHold
+      ? 'HOLD_INCOMPLETE_ASSUMPTION_OVERRIDE'
+      : governance
+        ? governance.sensitivity.renderPolicy
+        : 'RENDER_SENSITIVITY_OUTPUTS',
     exitCapInputRequired: governance ? governance.exitCapInputRequired : false,
     exitTransactionCostInputRequired: governance ? governance.exitTransactionCostInputRequired : false,
     leaseRollForwardRequired: governance ? governance.leaseRollForwardRequired : false,
-    criticalOverrideDocumentationRequired: governance
-      ? governance.criticalOverrideDocumentationRequired
-      : false,
     transactionAuthorized: false,
-  });
-}
-
-function calculateWorkspaceState(workspace) {
-  assertPlainObject(workspace, 'workspace');
-  return calculateUiInvestmentState({
-    mode: workspace.mode,
-    inputs: workspace.inputs,
-    assumptionModelVersion: workspace.assumptionModelVersion,
-    assumptionRegistry: workspace.assumptionRegistry || null,
   });
 }
 
 function buildInvalidOptionalPercentDraft(inputs, key, rawText, error) {
   const text = String(rawText ?? '').trim();
-  const numericPercent = Number(text);
-  const invalidValue = text !== '' && Number.isFinite(numericPercent)
-    ? numericPercent / 100
+  const parsed = parseNumericText(text);
+  const invalidValue = parsed.ok
+    ? parsed.value / 100
     : NaN;
   const nextInputs = { ...inputs, [key]: invalidValue };
   return Object.freeze({
@@ -225,36 +236,32 @@ function buildUiDisclosureViewModel({ governance, locale = 'ar-SA' }) {
   const leaseRollForwardNotice = disclosure.leaseRollForwardNotice
     ? disclosure.leaseRollForwardNotice[language]
     : null;
-  const criticalOverrideNotice = disclosure.criticalOverrideNotice
-    ? disclosure.criticalOverrideNotice[language]
-    : null;
 
   // Presentation compatibility: the production banner currently has dedicated
-  // rows for exit-cap and exit-transaction-cost notices. Until it receives
-  // dedicated rows for lease and P25 override governance, append those governed
-  // notices to the second slot so no fail-closed condition is silently hidden.
-  const exitTransactionCostNotice = [
-    rawExitTransactionCostNotice,
-    leaseRollForwardNotice,
-    criticalOverrideNotice,
-  ].filter(Boolean).join(' ') || null;
+  // rows for exit-cap and exit-transaction-cost notices. Until that component
+  // receives a dedicated lease row, append the lease notice to the second
+  // governed notice slot so the P23 hold is visible rather than silently hidden.
+  const exitTransactionCostNotice = [rawExitTransactionCostNotice, leaseRollForwardNotice]
+    .filter(Boolean)
+    .join(' ')
+    || null;
 
   return Object.freeze({
     badge: disclosure.badge[language],
     assumptionModelVersion: disclosure.assumptionModelVersion,
     legacyCompatibility: disclosure.legacyCompatibility,
-    userApprovedAssumptions: false,
-    canonicalBaselineIsApprovalEvidence: false,
-    canonicalAssumptionKeys: disclosure.canonicalAssumptionKeys,
+    // Keep the legacy populated key list, but expose actual evidence status
+    // separately so UI clients do not infer approval from numeric defaults.
     approvedAssumptionKeys: disclosure.approvedAssumptionKeys,
-    criticalOverridesPresent: disclosure.criticalOverridesPresent,
-    criticalOverridesDocumentationComplete: disclosure.criticalOverridesDocumentationComplete,
-    criticalOverrideApprovalEvidenceStatus: disclosure.criticalOverrideApprovalEvidenceStatus,
-    criticalOverrideNotice,
-    criticalOverrideDocumentationRequired: governance.criticalOverrideDocumentationRequired,
-    decisionReady: governance.decisionReady,
-    recommendationAllowed: governance.recommendationAllowed,
-    investmentGradeEligible: governance.investmentGradeEligible,
+    canonicalDefaultAssumptionKeys: disclosure.canonicalDefaultAssumptionKeys,
+    independentlyApprovedAssumptionKeys: disclosure.independentlyApprovedAssumptionKeys,
+    canonicalDefaultsAreApprovalEvidence: false,
+    userApprovedAssumptions: false,
+    criticalOverrideHold:governance.criticalOverrideHold===true,
+    criticalOverrideStatus:governance.criticalOverrideStatus||null,
+    criticalOverrideNotice:governance.criticalOverrideNotice?.[language]||null,
+    criticalOverrideIndependentlyApproved:false,
+    approvalEvidenceStatus: disclosure.approvalEvidenceStatus,
     exitCapSource: disclosure.exitCapSource,
     exitCapNotice,
     exitCapInputRequired: governance.exitCapInputRequired,
@@ -290,7 +297,6 @@ module.exports = {
   createUiWorkspace,
   hydrateUiDeal,
   calculateUiInvestmentState,
-  calculateWorkspaceState,
   applyExitCapInputText,
   applyExitTransactionCostInputText,
   buildUiDisclosureViewModel,

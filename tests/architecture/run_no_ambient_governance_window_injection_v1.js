@@ -47,7 +47,24 @@ check('runtime build metadata installation remains intact and separate from gove
 
 check('core application and locale provider remain mounted', () => {
   assert.ok(main.includes('<LocaleProvider defaultLocale="ar-SA">'));
-  assert.ok(main.includes('<App />'));
+  // The App remains unconditional; the new prop is presentation intent only.
+  assert.ok(main.includes('<App onAdvancedOpened={()=>setAdvancedOpened(true)} />'));
+  assert.ok(main.includes('<React.StrictMode><OwnerApplication /></React.StrictMode>'));
+  assert.ok(main.indexOf('<App onAdvancedOpened=')<main.indexOf('{advancedOpened&&<>'));
+});
+
+check('deferred workspaces open from explicit owner presentation intent, not ambient authority', () => {
+  const app=fs.readFileSync(path.join(repoRoot,'src/app/App.jsx'),'utf8');
+  assert.ok(main.includes("React.useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced')"));
+  assert.ok(main.includes('{advancedOpened&&<>'));
+  assert.ok(app.includes("onAdvanced={()=>{onAdvancedOpened();setOwnerView('advanced');}}"));
+  assert.ok(app.includes("onClick={()=>setOwnerView('simple')}"));
+  assert.strictEqual(main.includes('setAdvancedOpened(false)'),false);
+  for(const name of ['LocalDocumentEvidenceWorkspace','CanonicalCaseWorkspacePanel','LocalDepreciationReviewPanel','LocalQuotedFinancingPanel','LocalIncomeAssetReviewPanel','LocalMarketIndicatorPanel','LocalPolicyShockReviewPanel','LocalUrbanGrowthReviewPanel','LocalAssetEfficiencyPanel','LocalSupplementalResearchPanel']){
+    const tag='<'+name;
+    assert.ok(main.indexOf(tag)>main.indexOf('{advancedOpened&&<>'),name+' must be inside deferred group');
+    assert.strictEqual(main.split(tag).length,2,name+' must have one mount site');
+  }
 });
 
 console.log(`NO_AMBIENT_GOVERNANCE_WINDOW_INJECTION_V1=PASS checks=${checks}`);

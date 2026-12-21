@@ -35,6 +35,9 @@ jobs:
     runs-on: ubuntu-24.04
     environment: production
     timeout-minutes: 30
+    concurrency:
+      group: startak-real-estate-production-deployment
+      cancel-in-progress: false
     env:
       CF_API_TOKEN_RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
@@ -132,6 +135,7 @@ jobs:
           rm -f "$body"
           jq -e '.success == true' <<<"$project_json" >/dev/null
           jq -e '.result.production_branch == "main"' <<<"$project_json" >/dev/null
+          jq -e '.result.source.config.production_deployments_enabled == false' <<<"$project_json" >/dev/null
           jq -e '.result.deployment_configs.production.fail_open == false' <<<"$project_json" >/dev/null
           jq -e '.result.deployment_configs.production.env_vars.RIAI_PUBLIC_AI_ENABLED.value == "false"' <<<"$project_json" >/dev/null
           echo 'CLOUDFLARE_CREDENTIAL_STATUS=PROJECT_ACCESS_PASS'
@@ -162,6 +166,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node tools/verify-production-target.mjs --repository "$GITHUB_REPOSITORY" --expected-sha "$EXPECTED_MAIN_SHA"
           npx wrangler pages deploy dist --project-name "$CF_PROJECT_NAME" --branch main --commit-hash "$EXPECTED_MAIN_SHA"
 
       - name: Verify provider deployment identity
@@ -173,6 +178,7 @@ jobs:
             deployments="$(curl --fail-with-body --silent --show-error "${auth[@]}" "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT_ID}/pages/projects/${CF_PROJECT_NAME}/deployments?env=production&per_page=10")"
             deployed_sha="$(jq -r '(.result | map(select((.environment // "") == "production" and (.latest_stage.status // "") == "success")) | first | (.source.config.commit_hash // .deployment_trigger.metadata.commit_hash // ""))' <<<"$deployments" | tr '[:upper:]' '[:lower:]')"
             if [[ "$deployed_sha" == "$EXPECTED_MAIN_SHA" ]]; then
+              node tools/verify-production-target.mjs --repository "$GITHUB_REPOSITORY" --expected-sha "$EXPECTED_MAIN_SHA"
               echo "PRODUCTION_DEPLOYMENT_IDENTITY=PASS sha=$deployed_sha"
               exit 0
             fi
@@ -198,11 +204,51 @@ jobs:
           echo 'Production HTTP smoke test failed.'
           exit 1
 
+      - name: Verify all public assets after provider acknowledged exact release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p runtime-evidence/production-publication
+          # Cloudflare can acknowledge a new manifest before every edge delivers
+          # the same entry HTML. Retain EACH bounded failure instead of hiding
+          # the first mismatch; only two consecutive FULL hash/404/entry checks
+          # on the exact current main may qualify stable publication.
+          consecutive=0
+          max_observations=12
+          for attempt in $(seq 1 "$max_observations"); do
+            node tools/verify-production-target.mjs --repository "$GITHUB_REPOSITORY" --expected-sha "$EXPECTED_MAIN_SHA"
+            evidence="runtime-evidence/production-publication/deployed-assets-attempt-${attempt}.json"
+            if node tools/verify-deployed-assets.mjs --url "https://${CF_PRODUCTION_HOST}/" --expected-sha "$EXPECTED_MAIN_SHA" --output "$evidence"; then
+              consecutive=$((consecutive + 1))
+              echo "PRODUCTION_FULL_ASSET_OBSERVATION=PASS attempt=$attempt consecutive=$consecutive"
+              if [[ "$consecutive" -ge 2 ]]; then
+                cp "$evidence" runtime-evidence/production-publication/deployed-assets.json
+                echo "PRODUCTION_ASSET_DELIVERY_VERIFIED=PASS sha=$EXPECTED_MAIN_SHA consecutive_observations=2"
+                exit 0
+              fi
+            else
+              consecutive=0
+              echo "PRODUCTION_FULL_ASSET_OBSERVATION=FAIL attempt=$attempt; bounded SHA evidence preserved"
+            fi
+            if [[ "$attempt" -lt "$max_observations" ]]; then sleep 6; fi
+          done
+          echo "PRODUCTION_ASSET_DELIVERY_VERIFIED=FAIL sha=$EXPECTED_MAIN_SHA; exact-source or public assets did not converge"
+          exit 1
+
+      - name: Preserve bounded production publication evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: production-publication-assets-${{ steps.bind.outputs.expected_main_sha }}
+          path: runtime-evidence/production-publication/
+          if-no-files-found: warn
+
       - name: Publish deployment boundary
         shell: bash
         run: |
-          echo 'Production deployment completed for exact trusted main.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Production deployment and two consecutive bounded full-asset checks passed for exact trusted main.' >> "$GITHUB_STEP_SUMMARY"
           echo "- deployedMainSha: $EXPECTED_MAIN_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "- productionAssetDelivery: verified on two successive complete hash observations; full published browser acceptance remains separate" >> "$GITHUB_STEP_SUMMARY"
           echo "- productionTracker: #$CURRENT_PRODUCTION_TRACKER" >> "$GITHUB_STEP_SUMMARY"
           echo '- publicAIActivated: false' >> "$GITHUB_STEP_SUMMARY"
           echo '- transactionAuthority: false' >> "$GITHUB_STEP_SUMMARY"

@@ -50,44 +50,36 @@ function runV2(registry) {
   });
 }
 
-const fresh = runV2(completeOverride());
-assert.equal(fresh.criticalAssumptionOverrideGovernance.status, 'READY');
-assert.equal(fresh.criticalAssumptionOverrideGovernance.decisionReady, true);
-assert.notEqual(fresh.decisionStatus, 'INCOMPLETE_INPUTS');
-
-// Expired approval/evidence remains analytically observable but cannot support a decision.
-const expired = completeOverride();
-expired[0].expiresAt = '2001-01-01T00:00:00.000Z';
-const expiredResult = runV2(expired);
-assert.equal(expiredResult.NOI, fresh.NOI,
-  'expiry governance must not silently erase or rewrite the analytical override');
-assert.equal(expiredResult.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.equal(expiredResult.analyticalResultsOnly, true);
-assert.ok(expiredResult.decisionBlockers.includes('CRITICAL_OVERRIDE_EXPIRED:maintenanceRate'));
-
-// A malformed expiry date is evidence corruption, not an excuse to ignore freshness governance.
-const invalidExpiry = completeOverride();
-invalidExpiry[0].expiresAt = 'not-a-date';
-const invalidExpiryResult = runV2(invalidExpiry);
-assert.equal(invalidExpiryResult.NOI, fresh.NOI);
-assert.equal(invalidExpiryResult.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.ok(invalidExpiryResult.decisionBlockers.includes('CRITICAL_OVERRIDE_EXPIRY_DATE_INVALID:maintenanceRate'));
-
-// An APPROVED status cannot make a future approval date valid today.
-const futureApproval = completeOverride();
-futureApproval[0].approvedAt = '2099-01-01T00:00:00.000Z';
-const futureApprovalResult = runV2(futureApproval);
-assert.equal(futureApprovalResult.NOI, fresh.NOI);
-assert.equal(futureApprovalResult.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.ok(futureApprovalResult.decisionBlockers.includes('CRITICAL_OVERRIDE_APPROVAL_DATE_IN_FUTURE:maintenanceRate'));
-
-// Likewise, evidence dated in the future cannot support present decision readiness.
-const futureSource = completeOverride();
-futureSource[0].sourceDate = '2099-01-01T00:00:00.000Z';
-const futureSourceResult = runV2(futureSource);
-assert.equal(futureSourceResult.NOI, fresh.NOI);
-assert.equal(futureSourceResult.decisionStatus, 'INCOMPLETE_INPUTS');
-assert.ok(futureSourceResult.decisionBlockers.includes('CRITICAL_OVERRIDE_SOURCE_DATE_IN_FUTURE:maintenanceRate'));
+const { evaluateP25FinancialWhatIf, P25_WHAT_IF_STATUS } = require('../../src/engines');
+const baseline = runV2(undefined);
+const asOf = '2026-09-29T00:00:00.000Z';
+for (const [patch, reason] of [
+  [{}, null],
+  [{ expiresAt: asOf }, null],
+  [{ expiresAt: '2026-09-28T23:59:59.999Z' }, 'EXPIRED'],
+  [{ expiresAt: '2026-02-30' }, 'EXPIRY_DATE_INVALID'],
+  [{ approvedAt: '2026-09-29T00:00:00.001Z' }, 'APPROVAL_DATE_IN_FUTURE'],
+  [{ sourceDate: '2026-09-29T00:00:00.001Z' }, 'SOURCE_DATE_IN_FUTURE'],
+]) {
+  const assumptionRegistry = [{ ...completeOverride()[0], ...patch }];
+  const result = runV2(assumptionRegistry);
+  assert.equal(result.decisionStatus, 'INCOMPLETE_INPUTS');
+  assert.equal(result.appliedCriticalAssumptionOverrides, false);
+  for (const key of ['NOI', 'npv', 'irr']) assert.equal(result[key], baseline[key]);
+  const scenario = evaluateP25FinancialWhatIf({
+    studyType: STUDY_TYPE.EXISTING_BUILDING, inputs: baseInputs, leverageEnabled: false,
+    assumptionModelVersion: ASSUMPTION_MODEL_VERSION.V2, assumptionRegistry, asOf,
+  });
+  assert.equal(scenario.transactionAuthorized, false);
+  if (reason) {
+    assert.equal(scenario.status, P25_WHAT_IF_STATUS.INVALID);
+    assert.equal(scenario.whatIf, null);
+    assert.ok(scenario.reasonCodes.includes('CRITICAL_OVERRIDE_' + reason + ':maintenanceRate'));
+  } else {
+    assert.equal(scenario.status, P25_WHAT_IF_STATUS.ANALYTICAL_HOLD);
+    assert.ok(scenario.whatIf.NOI < baseline.NOI);
+  }
+}
 
 // The lower-level governance helper supports a deterministic as-of boundary for
 // audit/replay tests; callers cannot turn invalid temporal evidence into READY.

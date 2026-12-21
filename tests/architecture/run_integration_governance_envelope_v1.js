@@ -140,6 +140,13 @@ function base(overrides = {}) {
   );
 })();
 
+let reads=0;
+for(const payload of [{get caseId(){reads++;return 'CASE-IA-001';}},JSON.parse('{"__proto__":{"caseId":"OTHER"}}'),{n:NaN},{n:undefined},{items:Array(2)}]){
+ assert.throws(()=>createIntegrationEnvelope(base({payload})),/plain objects only/);
+}
+assert.strictEqual(reads,0);
+for(const observedAt of ['2026-02-30T00:00:00Z','2026-09-05T12:00:00'])assert.throws(()=>createIntegrationEnvelope(base({observedAt})),/valid date/);
+console.log('INTEGRATION_DATA_BOUNDARY=PASS checks=8');
 console.log('INTEGRATION_GOVERNANCE_ENVELOPE_V1=PASS');
 console.log('INTEGRATION_SCOPE_ISOLATION=PASS');
 console.log('INTEGRATION_FORBIDDEN_WRITE_TARGETS=PASS');

@@ -6,7 +6,8 @@ const results = [];
 function check(id, cond, detail) { console.log(`${id} ${cond?'PASS':'FAIL'} -- ${detail}`); results.push(cond); }
 
 const appSrc = fs.readFileSync(require('path').join(__dirname, '../..', 'src/app/App.jsx'), 'utf8');
-const cfSection = appSrc.slice(appSrc.indexOf('function CashFlowTooltip'), appSrc.indexOf('// SENSITIVITY TAB'));
+const chartSrc=fs.readFileSync(require('path').join(__dirname,'../..','src/app/FinancialCharts.jsx'),'utf8');
+const cfSection = chartSrc.slice(chartSrc.indexOf('function CashFlowTooltip'),chartSrc.indexOf('function SensitivityTooltip')) + appSrc.slice(appSrc.indexOf('function CashFlowTable'), appSrc.indexOf('// SENSITIVITY TAB'));
 check('SRC-NO-HARDCODED-ARABIC-LABEL', !/label="[^{]/.test(cfSection.split('function CashFlowTab')[1] || ''), 'no hardcoded label= in CashFlowTab');
 check('SRC-NO-DIRECT-FMTSARSIGNED', !cfSection.includes('fmtSARSigned('), 'zero direct fmtSARSigned calls remain in R4-A scope');
 check('SRC-NO-SCATTERED-CONDITIONALS', !cfSection.includes('locale ==='), 'zero scattered locale conditionals');

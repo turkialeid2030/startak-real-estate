@@ -3,6 +3,18 @@
 // Presentation-only Arabic localization boundary. Engine/domain values remain
 // byte-identical; this module converts only customer-facing labels/statuses.
 const ARABIC_VALUE_LABELS = Object.freeze({
+  LEGACY_DERIVED:'مشتق من افتراضات النموذج السابق',
+  LEGACY_ACQUISITION_RATE_FALLBACK:'استخدام معدل الاستحواذ السابق بديلًا لتكلفة التخارج',
+  LEGACY:'إصدار الافتراضات السابق',
+  CALCULATED: 'محسوب من المدخلات الحالية',
+  MARKET_COMPARABLE: 'المقارنة السوقية',
+  INCOME_DIRECT_CAPITALIZATION: 'رسملة الدخل المباشرة',
+  INCOME_DCF: 'التدفقات النقدية المخصومة',
+  INCOME_OPERATING_BUSINESS: 'دخل النشاط التشغيلي',
+  COST_DEPRECIATED_REPLACEMENT: 'تكلفة الاستبدال بعد الاستهلاك',
+  RESIDUAL: 'القيمة المتبقية',
+  OCCUPIED: 'مشغول بحسب البيانات المدخلة',
+  NOT_CALCULABLE: 'تعذر الحساب؛ راجع المدخلات الناقصة أو غير المؤهلة',
   // Generic workflow / readiness states
   READY_FOR_REVIEW: 'جاهز للمراجعة',
   READY: 'جاهز',
@@ -181,6 +193,8 @@ const ARABIC_TERM_REPLACEMENTS = Object.freeze([
   [/\bPPTX\b/g, 'عرض تقديمي'],
   [/\bCSV\b/g, 'ملف بيانات جدولي'],
   [/\bPDF\b/g, 'ملف مستند'],
+  [/\bPNG\b/g, 'صورة بي إن جي'],
+  [/\bJPEG\b|\bJPG\b/g, 'صورة جي بي جي'],
   [/\bJSON\b/g, 'ملف بيانات'],
   [/\bHTML\b/g, 'صفحة ويب'],
   [/\bSAR\b/g, 'ريال سعودي'],

@@ -86,6 +86,7 @@ function qualification(evaluations, runs, resiliences, overrides = {}) {
   return q.buildPerformanceResilienceQualification({
     qualificationId: overrides.qualificationId || 'W17B-Q-1',
     expectedEnvironment: overrides.expectedEnvironment || q.QUALIFICATION_ENVIRONMENT.CI_TEST,
+    expectedTargetRef: overrides.expectedTargetRef || 'W17B-CANDIDATE',
     exactCommitSha: overrides.exactCommitSha || COMMIT,
     assessedAt: overrides.assessedAt || '2026-09-08T08:00:00Z',
     maximumEvidenceAgeDays: overrides.maximumEvidenceAgeDays ?? 7,
@@ -215,4 +216,111 @@ expectThrow(() => slo(WORKLOADS[0], { maxErrorRatePct: 101 }), /between 0 and 10
 expectThrow(() => qualification(evaluations, runs, resiliences, { requiredWorkloadClasses: [WORKLOADS[0], WORKLOADS[0]] }), /must not contain duplicates/);
 expectThrow(() => qualification(evaluations, runs, resiliences, { requiredResilienceScenarios: [SCENARIOS[0], SCENARIOS[0]] }), /must not contain duplicates/);
 
+
+ // A digest alone does not prove the semantic correctness of a submitted outcome.
+ const forgedEval={...slowEval,status:q.PERFORMANCE_STATUS.PASS,failureCodes:[]};
+ const evalCore={sloId:forgedEval.sloId,sloHashSha256:forgedEval.sloHashSha256,runId:forgedEval.runId,runEvidenceHashSha256:forgedEval.runEvidenceHashSha256,workloadClass:forgedEval.workloadClass,status:forgedEval.status,failureCodes:[]};
+ function stable(v){if(Array.isArray(v))return v.map(stable);if(v&&typeof v==='object')return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])]));return v;}
+ forgedEval.evaluationHashSha256=sha(JSON.stringify(stable(evalCore)));
+ check(()=>assert.strictEqual(qualification([forgedEval,...evaluations.slice(1)],failedRuns,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ const missingSlo={...evaluations[0]};delete missingSlo.sloEvidence;
+ check(()=>assert.strictEqual(qualification([missingSlo,...evaluations.slice(1)],runs,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ check(()=>assert.strictEqual(qualification([evaluations[0],...evaluations],runs,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ check(()=>assert.strictEqual(qualification(evaluations,[runs[0],...runs],resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ const forgedRes={...lateRecovery,status:'PASS',failureCodes:[]};
+ const resCore={...forgedRes};
+ for(const k of ['resilienceEvidenceHashSha256','objectivesCallerSupplied','objectivesInventedByThisModule','productionResilienceValidated','deploymentAuthorized'])delete resCore[k];
+ forgedRes.resilienceEvidenceHashSha256=sha(JSON.stringify(stable(resCore)));
+ check(()=>assert.strictEqual(q.verifyResilienceEvidence(forgedRes).valid,false));
+ check(()=>assert.strictEqual(qualification(evaluations,runs,[forgedRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ expectThrow(()=>slo(WORKLOADS[0],{maxP95LatencyMs:1000,maxP99LatencyMs:900}),/THRESHOLD_ORDER/);
+ expectThrow(()=>slo(WORKLOADS[0],{minimumSampleCount:1.5}),/SAMPLE_COUNT_INVALID/);
+ expectThrow(()=>run(WORKLOADS[0],{sampleCount:1.5}),/COUNTS_MUST_BE_INTEGERS/);
+ expectThrow(()=>run(WORKLOADS[0],{concurrentUsers:1.5}),/COUNTS_MUST_BE_INTEGERS/);
+ const lateSlo=slo(WORKLOADS[0],{effectiveAt:'2026-09-09T00:00:00Z',reviewedAt:'2026-09-10T00:00:00Z'});
+ check(()=>assert.strictEqual(q.evaluatePerformanceRun({slo:lateSlo,runEvidence:runs[0]}).failureCodes.includes('SLO_NOT_APPROVED_BEFORE_RUN'),true));
+ const noObservation={...resiliences[0]};delete noObservation.duplicateSideEffectsObserved;
+ expectThrow(()=>q.createResilienceEvidence(noObservation),/OBSERVATION_FLAGS_REQUIRED/);
+
+// Conflicting current-scope evidence must not be hidden by a passing observation.
+const additionalSlow=run(WORKLOADS[0],{runId:'RUN-ADDITIONAL-SLOW',p95LatencyMs:700,p99LatencyMs:800});
+const additionalSlowEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:additionalSlow});
+const mixedPerf=qualification([...evaluations,additionalSlowEval],[...runs,additionalSlow],resiliences);
+check(()=>assert.strictEqual(mixedPerf.status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_PERFORMANCE_SLO));
+check(()=>assert.ok(mixedPerf.issues.includes('FAILING_WORKLOAD_EVIDENCE:'+WORKLOADS[0])));
+const additionalFailedRes=resilience(SCENARIOS[0],{resilienceEvidenceId:'RES-ADDITIONAL-FAILED',observedRecoveryTimeSeconds:600});
+const mixedRes=qualification(evaluations,runs,[...resiliences,additionalFailedRes]);
+check(()=>assert.strictEqual(mixedRes.status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_RESILIENCE_OBJECTIVE));
+check(()=>assert.ok(mixedRes.issues.includes('FAILING_RESILIENCE_EVIDENCE:'+SCENARIOS[0])));
+
+// Reviewing stale measurements again must not make them fresh.
+const reviewedOldRun=run(WORKLOADS[0],{startedAt:'2026-08-01T04:00:00Z',finishedAt:'2026-08-01T04:10:00Z',reviewedAt:'2026-09-08T05:00:00Z'});
+const reviewedOldEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:reviewedOldRun});
+check(()=>assert.strictEqual(qualification([reviewedOldEval,...evaluations.slice(1)],[reviewedOldRun,...runs.slice(1)],resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+const reviewedOldRes=resilience(SCENARIOS[0],{observedAt:'2026-08-01T04:00:00Z',reviewedAt:'2026-09-08T05:30:00Z'});
+check(()=>assert.strictEqual(qualification(evaluations,runs,[reviewedOldRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+const futureReviewedRun=run(WORKLOADS[0],{reviewedAt:'2026-09-09T00:00:00Z'});
+const futureReviewedEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:futureReviewedRun});
+check(()=>assert.strictEqual(qualification([futureReviewedEval,...evaluations.slice(1)],[futureReviewedRun,...runs.slice(1)],resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+const futureReviewedRes=resilience(SCENARIOS[0],{reviewedAt:'2026-09-09T00:00:00Z'});
+check(()=>assert.strictEqual(qualification(evaluations,runs,[futureReviewedRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_STALE_EVIDENCE));
+check(()=>assert.strictEqual(mixedPerf.deploymentAuthorized,false));
+check(()=>assert.strictEqual(mixedRes.productionResilienceValidated,false));
+// A release candidate cannot combine measurements from different targets,
+// or omit the evaluation of an unfavorable supplied performance run.
+const wrongTargetRun=run(WORKLOADS[0],{targetRef:'OTHER-TARGET'});
+const wrongTargetEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:wrongTargetRun});
+const wrongTargetQ=qualification([wrongTargetEval,...evaluations.slice(1)],[wrongTargetRun,...runs.slice(1)],resiliences);
+check(()=>assert.strictEqual(wrongTargetQ.status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH));
+check(()=>assert.ok(wrongTargetQ.issues.includes('RUN_SCOPE_MISMATCH:'+wrongTargetRun.runId)));
+const wrongTargetRes=resilience(SCENARIOS[0],{targetRef:'OTHER-TARGET'});
+check(()=>assert.strictEqual(qualification(evaluations,runs,[wrongTargetRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH));
+check(()=>assert.strictEqual(qualification(evaluations,runs,resiliences,{expectedTargetRef:'OTHER-TARGET'}).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_SCOPE_MISMATCH));
+check(()=>assert.strictEqual(ready.expectedTargetRef,'W17B-CANDIDATE'));
+const orphan=qualification(evaluations,[...runs,additionalSlow],resiliences);
+check(()=>assert.strictEqual(orphan.status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+check(()=>assert.ok(orphan.issues.includes('RUN_EVALUATION_MISSING:'+additionalSlow.runId)));
+for(const [e,r,z] of [[[null,...evaluations],runs,resiliences],[evaluations,[null,...runs],resiliences],[evaluations,runs,[null,...resiliences]]]){
+ const out=qualification(e,r,z);
+ check(()=>assert.strictEqual(out.status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+ check(()=>assert.strictEqual(out.deploymentAuthorized,false));
+}
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,deploymentAuthorized:true}).valid,false));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,expectedTargetRef:'OTHER-TARGET'}).valid,false));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,issues:{}}).valid,false));
+// A raw reviewer alias must not escape the hashed canonical identity.
+const beforeExactBinding=checks;
+const selfRun=run(WORKLOADS[0],{preparedBy:'SAME',reviewedBy:'SAME'});
+const selfRes=resilience(SCENARIOS[0],{preparedBy:'SAME',reviewedBy:'SAME'});
+const aliasRun={...selfRun,reviewedBy:'SAME '};
+const aliasRes={...selfRes,reviewedBy:' SAME'};
+const selfEval=q.evaluatePerformanceRun({slo:slos[0],runEvidence:selfRun});
+check(()=>assert.strictEqual(qualification([selfEval,...evaluations.slice(1)],[selfRun,...runs.slice(1)],[selfRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_REVIEW_EVIDENCE));
+check(()=>assert.strictEqual(q.verifyPerformanceRunEvidence(aliasRun).valid,false));
+check(()=>assert.strictEqual(q.verifyResilienceEvidence(aliasRes).valid,false));
+check(()=>assert.strictEqual(qualification([selfEval,...evaluations.slice(1)],[aliasRun,...runs.slice(1)],[aliasRes,...resiliences.slice(1)]).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+for(const [record,verify,patches] of [
+ [slos[0],q.verifyPerformanceSlo,[{owner:slos[0].owner+' '},{thresholdsInventedByThisModule:true},{commercialGoLiveAuthorized:true}]],
+ [runs[0],q.verifyPerformanceRunEvidence,[{preparedBy:runs[0].preparedBy+' '},{deploymentAuthorized:true},{productionPerformanceValidated:true},{commercialGoLiveAuthorized:true}]],
+ [resiliences[0],q.verifyResilienceEvidence,[{reviewedBy:resiliences[0].reviewedBy+' '},{deploymentAuthorized:true},{productionResilienceValidated:true},{commercialGoLiveAuthorized:true}]]
+]){
+ for(const patch of patches)check(()=>assert.strictEqual(verify({...record,...patch}).valid,false));
+ const unknown=JSON.parse(JSON.stringify(record));Object.defineProperty(unknown,'__proto__',{value:{synthetic:true},enumerable:true});
+ check(()=>assert.strictEqual(verify(unknown).valid,false));
+ check(()=>assert.strictEqual(verify(JSON.parse(JSON.stringify(record))).valid,true));
+}
+for(const patch of [{deploymentAuthorized:true},{commercialGoLiveAuthorized:true},{thresholdsInventedByThisModule:true}]){
+ check(()=>assert.strictEqual(qualification([{...evaluations[0],...patch},...evaluations.slice(1)],runs,resiliences).status,q.PERFORMANCE_QUALIFICATION_STATUS.HOLD_EVIDENCE_INTEGRITY));
+}
+console.log('W17B_EXACT_EVIDENCE_BINDING=PASS checks='+(checks-beforeExactBinding)+' synthetic_only=true');
+const beforeSummary=checks;
+for(const key of ['commercialGoLiveAuthorized','productionAuthorized','arbitraryExtension']){
+ check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,[key]:true}).valid,false));
+}
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification({...ready,semantics:'AUTHORIZED'}).valid,false));
+const extraSummary=JSON.parse(JSON.stringify(ready));Object.defineProperty(extraSummary,'__proto__',{value:{synthetic:true},enumerable:true});
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(extraSummary).valid,false));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(JSON.parse(JSON.stringify(ready))).valid,true));
+check(()=>assert.strictEqual(q.verifyPerformanceResilienceQualification(perfHold).valid,true));
+console.log('W17B_EXACT_SUMMARY_BINDING=PASS checks='+(checks-beforeSummary)+' synthetic_only=true');
 console.log(`WAVE_17B_PERFORMANCE_RESILIENCE_QUALIFICATION=PASS checks=${checks}`);

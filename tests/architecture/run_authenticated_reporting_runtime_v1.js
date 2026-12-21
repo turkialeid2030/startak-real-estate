@@ -174,6 +174,21 @@ async function main() {
   const persistence = createCanonicalWorkspacePersistence({
     storageProvider: provider,
     now: () => '2026-09-09T16:00:00Z',
+    // Synthetic trusted server-side reviewer assignment. This exact grant
+    // is bound to one actor, tenant, workspace, case and READ action only.
+    trustedRecordGrantResolver: async (scope) => ({
+      // Synthetic grant record echoes the strictly verified tuple; a live
+      // resolver must independently retrieve and validate the actual assignment.
+      ...scope,
+      allowed: scope.tenantId === 'tenant-a'
+        && scope.workspaceId === 'WS-REPORT-001'
+        && scope.caseId === 'CASE-REPORT-001'
+        && scope.actorId === 'ic-1'
+        && scope.ownerActorId === 'analyst-1'
+        && scope.roles.includes('IC_MEMBER')
+        && scope.action === 'READ',
+      grantRef: 'SYNTHETIC-REPORT-REVIEW-001',
+    }),
   });
   const runtime = createCanonicalWorkspaceRuntime({ persistence });
   const workspaceService = createAuthenticatedCanonicalWorkspaceService({
@@ -275,6 +290,91 @@ async function main() {
   await check(async () => assert.strictEqual(revalidated.qa.qaStatus, REPORT_QA_STATUS.READY_FOR_INTERNAL_QA));
   await check(async () => assert.strictEqual(revalidated.authority.externalIssuanceAuthorized, false));
 
+  const reportInputWithFakeEvidence={...reportInput(),appraisalEvidence:{
+    status:'REVIEW_REQUIRED',professionalReportAuthorized:true}};
+  await check(async()=>assert.rejects(reportingService.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInputWithFakeEvidence,
+  }),(e)=>e&&e.code==='CALLER_REPORT_AUTHORITY_OVERRIDE_NOT_ALLOWED'));
+
+  const resolverState={status:'HOLD',workspaceVersion:1,propertyRef:'PROPERTY-INTEREST-001',issues:[]};
+  const resolver={
+    async readForReport(ctx){
+      return {...ctx,reportId:'SYNTHETIC-APPRAISAL-R1',evidenceRef:'EVIDENCE-SYN-1',
+        sourceDigestSha256:'d'.repeat(64),status:resolverState.status,
+        workspaceVersion:resolverState.workspaceVersion,
+        propertyRef:resolverState.propertyRef,issues:resolverState.issues};
+    },
+  };
+  const guarded=createAuthenticatedReportingService({
+    authenticator:auth,workspaceService,standardsHashFn:hashFn,
+    requiredTenantId:'tenant-a',appraisalEvidenceResolver:resolver,
+  });
+  const held=await guarded.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInput(),
+  });
+  await check(async()=>assert.strictEqual(held.status,'REPORT_BLOCKED'));
+  await check(async()=>assert.ok(held.appraisalGate.reasons.includes('CANONICAL_APPRAISAL_REVIEW_HOLD')));
+  await check(async()=>assert.strictEqual(held.authority.externalIssuanceAuthorized,false));
+
+  resolverState.status='REVIEW_REQUIRED';
+  const ready=await guarded.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInput(),
+  });
+  await check(async()=>assert.strictEqual(ready.status,'READY_FOR_INTERNAL_QA'));
+  await check(async()=>assert.strictEqual(ready.appraisalGate.professionalReportAuthorized,false));
+
+  resolverState.status='HOLD';
+  const revoked=await guarded.revalidateReport({
+    authorizationHeader:'Bearer ic-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,preparedReport:ready,
+  });
+  await check(async()=>assert.strictEqual(revoked.status,'REPORT_BLOCKED'));
+  await check(async()=>assert.strictEqual(revoked.appraisalGate.blockInternalQa,true));
+
+  resolverState.status='REVIEW_REQUIRED';resolverState.propertyRef='UNRELATED-PROPERTY';
+  const wrongProperty=await guarded.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInput(),
+  });
+  await check(async()=>assert.strictEqual(wrongProperty.status,'REPORT_BLOCKED'));
+  await check(async()=>assert.ok(wrongProperty.appraisalGate.reasons.includes('CANONICAL_APPRAISAL_SCOPE_OR_VERSION_MISMATCH')));
+  resolverState.propertyRef='PROPERTY-INTEREST-001';
+  resolverState.issues=[{code:'CIRCULAR_VALUATION',severity:'BLOCK'}];
+  const incompatible=await guarded.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInput(),
+  });
+  await check(async()=>assert.strictEqual(incompatible.status,'REPORT_BLOCKED'));
+  await check(async()=>assert.ok(incompatible.appraisalGate.reasons.includes('CANONICAL_APPRAISAL_REVIEW_CONTRADICTS_BLOCKER')));
+  resolverState.issues=[];
+
+  const unavailable=createAuthenticatedReportingService({
+    authenticator:auth,workspaceService,standardsHashFn:hashFn,requiredTenantId:'tenant-a',
+    appraisalEvidenceResolver:{async readForReport(){throw Error('Synthetic storage offline');}},
+  });
+  const unavailableReport=await unavailable.prepareReport({
+    authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',
+    nowEpochSeconds:NOW,reportInput:reportInput(),
+  });
+  await check(async()=>assert.strictEqual(unavailableReport.status,'REPORT_BLOCKED'));
+  await check(async()=>assert.ok(unavailableReport.appraisalGate.reasons.includes('CANONICAL_APPRAISAL_RESOLVER_FAILED')));
+  
+  const detachedInput=structuredClone(reportInput());
+  const pending=guarded.prepareReport({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,reportInput:detachedInput});
+  detachedInput.assignment.valuedPropertyInterestId='OTHER-PROPERTY';
+  const detachedReport=await pending;
+  await check(async()=>assert.strictEqual(detachedReport.report.propertyRef,'PROPERTY-INTEREST-001'));
+  let reads=0;
+  const maliciousInput=reportInput();Object.defineProperty(maliciousInput,'assignment',{enumerable:true,get(){reads++;return reportInput().assignment;}});
+  await check(async()=>assert.rejects(guarded.prepareReport({authorizationHeader:'Bearer analyst-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,reportInput:maliciousInput}),e=>e.code==='AUTHENTICATED_REQUEST_INVALID'));
+  await check(async()=>assert.strictEqual(reads,0));
+  const detachedPrepared=structuredClone(ready);
+  const pendingRevalidation=guarded.revalidateReport({authorizationHeader:'Bearer ic-token',workspaceId:'WS-REPORT-001',nowEpochSeconds:NOW,preparedReport:detachedPrepared});
+  detachedPrepared.report.propertyRef='OTHER-PROPERTY';
+  await check(async()=>assert.strictEqual((await pendingRevalidation).report.propertyRef,'PROPERTY-INTEREST-001'));
   const tampered = {
     ...prepared,
     report: { ...prepared.report, reportVersion: 'forged-version' },

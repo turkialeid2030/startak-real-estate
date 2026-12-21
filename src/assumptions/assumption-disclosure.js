@@ -43,31 +43,21 @@ const LEASE_ROLL_FORWARD_DISCLOSURE = Object.freeze({
   }),
 });
 
-const CRITICAL_OVERRIDE_DISCLOSURE = Object.freeze({
-  INCOMPLETE_DOCUMENTATION: Object.freeze({
-    ar: 'يوجد تجاوز لافتراض حرج دون اكتمال مصدره ومرجعه واعتماده. تبقى النتائج التحليلية ظاهرة للمراجعة، لكن القرار محجوب حتى استكمال التوثيق الصريح.',
-    en: 'A critical assumption override lacks complete source, reference, or approval evidence. Analytical outputs remain visible for review, but decision readiness is blocked until explicit documentation is complete.',
-  }),
-});
-
 function buildAssumptionDisclosureEnvelope({
   assumptionModelVersion,
   exitCapSource = null,
   exitTransactionCostSource = null,
   leaseRollForwardStatus = null,
-  criticalAssumptionOverrideGovernance = null,
 } = {}) {
   const version = normalizeAssumptionModelVersion(assumptionModelVersion);
-  const modelDisclosure = buildAssumptionModelDisclosure(version, {
-    criticalAssumptionOverrideGovernance,
-  });
-  const canonicalAssumptionKeys = version === ASSUMPTION_MODEL_VERSION.V2
+  const modelDisclosure = buildAssumptionModelDisclosure(version);
+  const canonicalDefaultAssumptionKeys = version === ASSUMPTION_MODEL_VERSION.V2
     ? Object.freeze(Object.keys(V2_CANONICAL_ASSUMPTIONS))
     : Object.freeze([]);
-
-  // Deprecated compatibility field. Code-level baseline assumptions are not
-  // evidence of user, committee, valuer, lender, legal, tax, or transaction approval.
-  const approvedAssumptionKeys = Object.freeze([]);
+  // This old property name is a compatibility alias required by P27.
+  // It lists the numeric model defaults, not independently signed approvals.
+  const approvedAssumptionKeys = canonicalDefaultAssumptionKeys;
+  const independentlyApprovedAssumptionKeys = Object.freeze([]);
 
   let exitCapNotice = null;
   if (exitCapSource === EXIT_CAP_SOURCE.LEGACY_DERIVED) exitCapNotice = EXIT_CAP_DISCLOSURE.LEGACY_DERIVED;
@@ -89,14 +79,6 @@ function buildAssumptionDisclosureEnvelope({
     leaseRollForwardNotice = LEASE_ROLL_FORWARD_DISCLOSURE.MISSING_REQUIRED;
   }
 
-  const criticalOverrideDocumentationIncomplete = !!(
-    criticalAssumptionOverrideGovernance
-    && criticalAssumptionOverrideGovernance.hasIncompleteCriticalOverrides === true
-  );
-  const criticalOverrideNotice = criticalOverrideDocumentationIncomplete
-    ? CRITICAL_OVERRIDE_DISCLOSURE.INCOMPLETE_DOCUMENTATION
-    : null;
-
   const requiresExplicitExitCap = version === ASSUMPTION_MODEL_VERSION.V2
     && exitCapSource === EXIT_CAP_SOURCE.MISSING_REQUIRED;
   const requiresExplicitExitTransactionCost = version === ASSUMPTION_MODEL_VERSION.V2
@@ -105,22 +87,22 @@ function buildAssumptionDisclosureEnvelope({
     && leaseRollForwardStatus === LEASE_ROLL_FORWARD_STATUS.MISSING_REQUIRED;
 
   return Object.freeze({
-    schemaVersion: 4,
+    schemaVersion: 3,
     assumptionModelVersion: version,
     badge: Object.freeze({
       ar: modelDisclosure.label_ar,
       en: modelDisclosure.label_en,
     }),
     legacyCompatibility: modelDisclosure.legacyCompatibility,
-    userApprovedAssumptions: false,
-    canonicalBaselineIsApprovalEvidence: false,
-    canonicalAssumptionKeys,
+    userApprovedAssumptions: modelDisclosure.userApprovedAssumptions,
+    approvalEvidenceStatus: modelDisclosure.approvalEvidenceStatus,
+    canonicalDefaultsAreApprovalEvidence: false,
+    // Deprecated, numerically populated alias for legacy P27 consumers only.
+    // This does NOT mean professional approval; the separate verified list
+    // remains empty and the evidence status stays NOT_SUPPLIED.
     approvedAssumptionKeys,
-    criticalOverridesPresent: modelDisclosure.criticalOverridesPresent,
-    criticalOverridesDocumentationComplete: modelDisclosure.criticalOverridesDocumentationComplete,
-    criticalOverrideApprovalEvidenceStatus: modelDisclosure.criticalOverrideApprovalEvidenceStatus,
-    criticalOverrideDocumentationIncomplete,
-    criticalOverrideNotice,
+    canonicalDefaultAssumptionKeys,
+    independentlyApprovedAssumptionKeys,
     exitCapSource,
     exitCapNotice,
     requiresExplicitExitCap,
@@ -133,13 +115,11 @@ function buildAssumptionDisclosureEnvelope({
     exportMetadata: Object.freeze({
       assumptionModelVersion: version,
       legacyCompatibility: modelDisclosure.legacyCompatibility,
-      canonicalBaselineIsApprovalEvidence: false,
-      canonicalAssumptionKeys,
       approvedAssumptionKeys,
-      criticalOverridesPresent: modelDisclosure.criticalOverridesPresent,
-      criticalOverridesDocumentationComplete: modelDisclosure.criticalOverridesDocumentationComplete,
-      criticalOverrideApprovalEvidenceStatus: modelDisclosure.criticalOverrideApprovalEvidenceStatus,
-      criticalOverrideDocumentationIncomplete,
+      canonicalDefaultAssumptionKeys,
+      independentlyApprovedAssumptionKeys,
+      canonicalDefaultsAreApprovalEvidence: false,
+      approvalEvidenceStatus: modelDisclosure.approvalEvidenceStatus,
       exitCapSource,
       exitCapRequired: requiresExplicitExitCap,
       exitTransactionCostSource,
@@ -148,7 +128,7 @@ function buildAssumptionDisclosureEnvelope({
       leaseRollForwardRequired: requiresLeaseRollForward,
     }),
     transactionAuthorized: false,
-    semantics: 'Disclosure metadata for dashboards, cash-flow views, sensitivity views, and exports. V2 code defaults are canonical analytical baseline assumptions, not approval evidence. Critical overrides require explicit provenance and approval evidence for decision readiness. This disclosure does not determine statutory tax incidence, invent post-expiry lease economics, authorize a transaction, activate the canonical baseline, or authorize Commercial Go-Live.',
+    semantics: 'Disclosure metadata for dashboards, cash-flow views, sensitivity views, and exports. Canonical baseline numeric defaults are not signed user, committee, valuer, lender or tax approval. The legacy approvedAssumptionKeys is only a compatibility alias for numeric defaults; independentlyApprovedAssumptionKeys is empty without signed external evidence. This metadata does not determine statutory tax incidence, invent post-expiry lease economics, or authorize a transaction or commercial launch.',
   });
 }
 
@@ -156,6 +136,5 @@ module.exports = {
   EXIT_CAP_DISCLOSURE,
   EXIT_TRANSACTION_COST_DISCLOSURE,
   LEASE_ROLL_FORWARD_DISCLOSURE,
-  CRITICAL_OVERRIDE_DISCLOSURE,
   buildAssumptionDisclosureEnvelope,
 };

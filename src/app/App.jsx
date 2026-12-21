@@ -1,15 +1,28 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
-import {
-  ComposedChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  ReferenceLine,
-} from "recharts";
+import RentalCalendarPanel from "../components/RentalCalendarPanel.jsx";
+import CapitalizationBasisPanel from "../components/CapitalizationBasisPanel.jsx";
+import InputProvenancePanel from "../components/InputProvenancePanel.jsx";
+import OwnerDatedScenarioPanel from "../components/OwnerDatedScenarioPanel.jsx";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import FinancialChartLoader from './FinancialChartLoader.jsx';
 import {
   Building2, Landmark, TrendingUp, CheckCircle2, XCircle, RotateCcw,
   ChevronDown, Layers, Calendar, ArrowUpRight, Percent, Wallet,
   MapPin, AlertTriangle, Bookmark, Save, Trash2,
 } from "lucide-react";
 import ResidentialIncomeAcquisitionPanel from "../components/ResidentialIncomeAcquisitionPanel.jsx";
+import PropertyMarketLocationPanel from "../components/PropertyMarketLocationPanel.jsx";
+const {createInitialMarketSubject}=require('../market/initial-market-subject');
+const {debtSizingNoiDisclosure}=require('./debt-sizing-noi-disclosure');
 import ValuationIntelligencePanel from "../components/ValuationIntelligencePanel.jsx";
+import PersonalInvestmentResearchPanel from "../components/PersonalInvestmentResearchPanel.jsx";
+import PaybackDisclosurePanel from "../components/PaybackDisclosurePanel.jsx";
+import PersonalResearchReadinessPanel from "../components/PersonalResearchReadinessPanel.jsx";
+import PurchasePriceAlternative from "../components/PurchasePriceAlternative.jsx";
+import PurchaseCeilingCertificate from "../components/PurchaseCeilingCertificate.jsx";
+import NumericTextInput from '../components/NumericTextInput.jsx';
+import OwnerFiveStepWizard from '../components/OwnerFiveStepWizard.jsx';
+import {usePersonalCaseSession} from '../components/PersonalCaseSessionContext.jsx';
+import CurrentCalculationBoundary from '../components/CurrentCalculationBoundary.js';
 import { ZakatInputSection, ZakatCashFlowPanel } from "../components/ZakatLayerPanel.jsx";
 
 // ============================================================
@@ -113,7 +126,7 @@ const arDict = require('../i18n/locales/ar-SA.js');
 const enDict = require('../i18n/locales/en.js');
 const { validateSavedDealRecord } = require('../validation/saved-deal-schema.js');
 const { validateEngineInputs } = require('../validation/numeric-safety.js');
-const { buildExportPayload, planRestore, commitRestore } = require('../storage/saved-deals-backup.js');
+const {buildCurrentExportPayload,restoreBackupPayload,saveNewSavedDeal,updateSavedDealRecord,removeSavedDealRecord,initializeSavedDealsStorage,readCurrentSavedDealsIndex,readSavedDealRecord,parseBackupText,serializeBackup,MAX_BACKUP_BYTES}=require('../storage/saved-deals-backup.js');
 // RUNTIME REMEDIATION (Runtime Enablement v1): all 8 window.storage call sites
 // below are replaced by this single centralized abstraction. No storage
 // business logic changes -- same get/set/delete semantics, same keys, same
@@ -128,6 +141,7 @@ const {
 } = require('../residential-income-acquisition');
 const { evaluateExistingBuildingValuation } = require('./existing-building-valuation-runtime');
 const { valuationCaseFromSavedDeal, withValuationCase } = require('./valuation-saved-deal-bridge');
+const { updateValuationEditorDraft, copyValuationEditorDraft, rebaseValuationEditorDraft } = require('./valuation-editor-draft');
 const {
   UI_MODE,
   createUiWorkspace,
@@ -139,6 +153,7 @@ const {
   prepareNewUiDealForSave,
   prepareUpdatedUiDealForSave,
 } = require('../assumptions/ui-integration-controller');
+const { purchaseBoundaryMessage } = require('../assumptions/purchase-boundary-qualification');
 const { ASSUMPTION_MODEL_VERSION } = require('../assumptions/assumption-model');
 const { isFiniteNumber } = require('../assumptions/ui-safe-formatters');
 const { validateUserEnteredZakatCase } = require('../zakat/user-entered-zakat');
@@ -229,26 +244,26 @@ function FieldNote({ note, warning }) {
 }
 
 function NumField({ label, unit, note, value, onChange, step = 1, min, warnBelow, warnAbove, warnText, disabled = false }) {
-  const { t } = useLocale();
-  const warning = rangeWarning(value, warnBelow, warnAbove, warnText, t);
+  const { t, locale } = useLocale();
+  const belowMinimum = min !== undefined && Number.isFinite(value) && value < min;
+  // F01: Never silently clamp a financially invalid price; show its exact
+  // field-level error next to the value as well as letting the engine refuse it.
+  const minWarning = belowMinimum
+    ? (locale === "en"
+      ? `Invalid input: value is below the permitted minimum (${min}). Correct the value.`
+      : `قيمة غير صالحة: القيمة أقل من الحد الأدنى المسموح (${min}). يرجى تصحيح المدخل.`)
+    : null;
+  const warning = minWarning || rangeWarning(value, warnBelow, warnAbove, warnText, t);
   return (
     <Field label={label} unit={unit}>
-      <input
-        type="text"
-        inputMode="decimal"
+      <NumericTextInput
+        locale={locale}
         className="rf-input rf-num w-full px-3 py-2 text-sm"
         style={{ ...baseInputStyle(), opacity: disabled ? 0.65 : 1, cursor: disabled ? "not-allowed" : "text" }}
         value={value}
         disabled={disabled}
-        aria-invalid={warning ? "true" : undefined}
-        onChange={(e) => {
-          if (disabled) return;
-          const raw = e.target.value.replace(/[^\d.\-]/g, "");
-          if (raw === "" || raw === "-" || raw === "." || raw === "-.") return;
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed)) return;
-          onChange(min !== undefined ? Math.max(min, parsed) : parsed);
-        }}
+        warning={warning}
+        onChange={onChange}
       />
       <FieldNote note={note} warning={warning} />
     </Field>
@@ -256,26 +271,19 @@ function NumField({ label, unit, note, value, onChange, step = 1, min, warnBelow
 }
 
 function PercentField({ label, note, value, onChange, warnBelow, warnAbove, warnText, disabled = false }) {
-  const { t } = useLocale();
+  const { t,locale } = useLocale();
   const warning = rangeWarning(value, warnBelow, warnAbove, warnText, t);
   return (
     <Field label={label} unit="%">
-      <input
-        type="text"
-        inputMode="decimal"
+      <NumericTextInput
+        locale={locale}
+        percentage
         className="rf-input rf-num w-full px-3 py-2 text-sm"
         style={{ ...baseInputStyle(), opacity: disabled ? 0.65 : 1, cursor: disabled ? "not-allowed" : "text" }}
-        value={Number((value * 100).toFixed(4))}
+        value={value}
         disabled={disabled}
-        aria-invalid={warning ? "true" : undefined}
-        onChange={(e) => {
-          if (disabled) return;
-          const raw = e.target.value.replace(/[^\d.\-]/g, "");
-          if (raw === "" || raw === "-" || raw === "." || raw === "-.") return;
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed)) return;
-          onChange(parsed / 100);
-        }}
+        warning={warning}
+        onChange={onChange}
       />
       <FieldNote note={note} warning={warning} />
     </Field>
@@ -291,6 +299,7 @@ function OptionalPercentField({ label, note, value, onCommit, min = 0, max = 1, 
   const [error, setError] = useState(null);
 
   useEffect(() => {
+    if(value!==null&&value!==undefined&&(!isFiniteNumber(value)||value<min||value>max))return;
     setRaw(formatRaw(value));
     setError(null);
   }, [value]);
@@ -319,7 +328,7 @@ function OptionalPercentField({ label, note, value, onCommit, min = 0, max = 1, 
         value={raw}
         aria-invalid={error ? "true" : undefined}
         onChange={(e) => {
-          setRaw(e.target.value.replace(/[^\d.\-]/g, ""));
+          setRaw(e.target.value);
           if (error) setError(null);
         }}
         onBlur={commit}
@@ -406,11 +415,14 @@ function Toggle({ label, note, checked, onChange }) {
 
 function Section({ eyebrow, title, defaultOpen = false, children }) {
   const [open, setOpen] = useState(defaultOpen);
+  const panelId = React.useId();
   return (
     <div className="rounded-2xl mb-3 overflow-hidden" style={{ background: COLORS.panel, border: `1px solid ${COLORS.hairline}` }}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        aria-controls={panelId}
         className="w-full flex items-center justify-between px-4 py-3 text-right"
       >
         <div>
@@ -422,7 +434,8 @@ function Section({ eyebrow, title, defaultOpen = false, children }) {
           style={{ color: COLORS.slate, transform: open ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.2s" }}
         />
       </button>
-      <div className={`rf-accordion-body ${open ? "open" : ""}`}>
+      <div id={panelId} className={`rf-accordion-body ${open ? "open" : ""}`}
+        aria-hidden={!open} inert={open ? undefined : ''} style={{ visibility: open ? 'visible' : 'hidden' }}>
         <div className="rf-accordion-inner">
           <div className="px-4 pb-4 pt-1">{children}</div>
         </div>
@@ -447,7 +460,7 @@ function KPIChip({ label, value, icon: Icon, accent, sub, warning }) {
   );
 }
 
-function VerdictSeal({ verdict, metCount, totalCriteria = 4, size = "large" }) {
+function VerdictSeal({ verdict, metCount, totalCriteria = null, size = "large" }) {
   const { t } = useLocale();
   const isIncomplete = verdict === "INCOMPLETE_INPUTS";
   const isGo = verdict === "يوصى بالشراء";
@@ -527,58 +540,6 @@ function CriteriaRow({ ok, label, actual, target }) {
 // ============================================================
 // CASH FLOW CHART + TABLE
 // ============================================================
-function CashFlowTooltip({ active, payload, label }) {
-  const { t } = useLocale();
-  if (!active || !payload || !payload.length) return null;
-  const v = payload[0].value;
-  const formatSigned = (n) => {
-    if (!isFiniteNumber(n)) return "—";
-    const sign = n < 0 ? "-" : "";
-    return `${sign}${Math.round(Math.abs(n)).toLocaleString("en-US")} ${t("units.sar")}`;
-  };
-  return (
-    <div className="rounded-lg px-3 py-2 text-xs" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.parchment }}>
-      <div style={{ color: COLORS.slate }}>{t("cashFlow.tooltipYear", { value: label })}</div>
-      <div className="rf-num font-bold" style={{ color: v < 0 ? COLORS.negative : COLORS.brass }}>{formatSigned(v)}</div>
-    </div>
-  );
-}
-
-function CashFlowChart({ cashflows }) {
-  const { t } = useLocale();
-  const data = cashflows.map((v, i) => ({ year: i, value: v }));
-  return (
-    <div style={{ width: "100%", height: 260 }}>
-      <ResponsiveContainer>
-        <ComposedChart data={data} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke={COLORS.hairlineSoft} strokeDasharray="3 3" vertical={false} />
-          <XAxis
-            dataKey="year"
-            tick={{ fill: COLORS.slate, fontSize: 11 }}
-            tickFormatter={(y) => t("cashFlow.chartYearTick", { value: y })}
-            axisLine={{ stroke: COLORS.hairline }}
-            tickLine={false}
-          />
-          <YAxis
-            tick={{ fill: COLORS.slate, fontSize: 10 }}
-            tickFormatter={(v) => t("cashFlow.chartMillionTick", { value: (v / 1e6).toFixed(0) })}
-            axisLine={false}
-            tickLine={false}
-            width={38}
-          />
-          <ReferenceLine y={0} stroke={COLORS.hairline} />
-          <Tooltip content={<CashFlowTooltip />} cursor={{ fill: COLORS.hairlineSoft, opacity: 0.3 }} />
-          <Bar dataKey="value" radius={[3, 3, 3, 3]}>
-            {data.map((d, i) => (
-              <Cell key={i} fill={d.value < 0 ? COLORS.negative : COLORS.brass} />
-            ))}
-          </Bar>
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 function CashFlowTable({ cashflows }) {
   const { t } = useLocale();
   const formatSigned = (n) => {
@@ -677,42 +638,6 @@ function buildSensitivityData(mode, inputs, t, assumptionModelVersion) {
   return rows;
 }
 
-function SensitivityTooltip({ active, payload }) {
-  const { t } = useLocale();
-  if (!active || !payload || !payload.length) return null;
-  const d = payload[0] && payload[0].payload;
-  if (!d) return null;
-  return (
-    <div className="rounded-lg px-3 py-2 text-xs" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.parchment }}>
-      <div style={{ color: COLORS.slate }}>{d.label}</div>
-      <div className="rf-num">{t("sensitivity.tooltipRange", { lo: fmtPct(d.lo), hi: fmtPct(d.hi) })}</div>
-    </div>
-  );
-}
-
-function SensitivityChart({ data }) {
-  return (
-    <div style={{ width: "100%", height: 220 }}>
-      <ResponsiveContainer>
-        <ComposedChart data={data} layout="vertical" margin={{ top: 5, right: 24, left: 0, bottom: 5 }}>
-          <CartesianGrid stroke={COLORS.hairlineSoft} strokeDasharray="3 3" horizontal={false} />
-          <XAxis
-            type="number"
-            tickFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-            tick={{ fill: COLORS.slate, fontSize: 10 }}
-            axisLine={{ stroke: COLORS.hairline }}
-            tickLine={false}
-          />
-          <YAxis type="category" dataKey="label" width={112} tick={{ fill: COLORS.parchment, fontSize: 11 }} axisLine={false} tickLine={false} />
-          <Tooltip content={<SensitivityTooltip />} cursor={{ fill: COLORS.hairlineSoft, opacity: 0.3 }} />
-          <Bar dataKey="base" stackId="s" fill="transparent" />
-          <Bar dataKey="range" stackId="s" radius={[3, 3, 3, 3]} fill={COLORS.brass} />
-        </ComposedChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
 // ============================================================
 // RECOMMENDATION CARD
 // ============================================================
@@ -765,14 +690,21 @@ function RecommendationCard({ results, criteria }) {
 // ============================================================
 // DASHBOARD TAB
 // ============================================================
-function DashboardTab({ mode, inputs, results }) {
-  const { t } = useLocale();
+function DashboardTab({ mode, inputs, results, inputValid = true }) {
+  const { t,locale } = useLocale();
   // R1B: presentation-only unit localization, used EXCLUSIVELY inside the
   // criteria={[...]} arrays below. Global fmtSAR()/fmtYears() are
   // deliberately left untouched -- every other call site in this file
   // (MetricRow etc.) continues using them exactly as before.
   const formatRecommendationCurrency = (n) => (isFiniteNumber(n) ? `${fmtNum(n)} ${t("units.sar")}` : "—");
-  const formatRecommendationYears = (n) => (isFiniteNumber(n) ? `${n.toFixed(1)} ${t("units.years")}` : "—");
+  const formatRecommendationYears = (n,limit) => {
+    if(!isFiniteNumber(n))return '—';
+    const near=Number.isFinite(limit)&&Math.abs(n-limit)<0.1;
+    const rounded=n.toFixed(near?6:1);
+    const qualifier=near&&n>limit&&Number(rounded)<=limit?(locale==='en'?' (above limit before rounding)':' (أعلى من الحد قبل التقريب)'):'';
+    return `${rounded} ${t('units.years')}${qualifier}`;
+  };
+  const formatPriceBoundary=n=>isFiniteNumber(n)?`${n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})} ${t('units.sar')}`:'—';
   // R2B-1: presentation-only area/currency-per-area helpers, used EXCLUSIVELY
   // for the 23 authorized MetricRow call sites (MR-B01..B12, MR-L01..L11).
   const formatMetricArea = (n) => `${fmtNum(n)} ${t("units.squareMeters")}`;
@@ -829,7 +761,11 @@ function DashboardTab({ mode, inputs, results }) {
           <MetricRow label={t("metricRowR2B2.paybackOnPrice")} value={formatRecommendationYears(r.paybackOnPrice)} strong />
           <MetricRow label={t("metricRowR2B2.marketValueByIncomeCap")} value={formatRecommendationCurrency(r.marketValueByIncomeCap)} />
           <MetricRow label={t("metricRowR2B2.valueGapVsCost")} value={formatMetricCurrencySigned(r.valueGapVsCost)} positiveNegative={r.valueGapVsCost >= 0} />
-          <MetricRow label={t("metricRowR2B2.maxJustifiedPrice")} value={formatRecommendationCurrency(r.maxJustifiedPrice)} />
+          <MetricRow label={t("metricRowR2B2.maxJustifiedPrice")} value={<span data-testid="building-price-boundary" dir="ltr">{formatPriceBoundary(inputValid ? r.purchasePriceQualification?.qualifiedPrice : null)}</span>} />
+          {inputValid&&r.purchasePriceQualification?.status==='NOT_QUALIFIED'&&<p role="status" data-testid="building-price-unqualified" className="text-xs text-amber-300">{locale==='en'?'No qualified purchase ceiling: ':'لا يتوفر حد شراء مؤهل: '}{purchaseBoundaryMessage(r.purchasePriceQualification,locale)}</p>}
+          <PurchasePriceAlternative alternative={r.purchaseAlternative} locale={locale} inputValid={inputValid} />
+          <PurchaseCeilingCertificate certificate={r.purchaseCeilingCertificate} locale={locale} inputValid={inputValid} />
+          {inputValid&&isFiniteNumber(r.maxJustifiedPrice)&&r.maxPriceConstraint&&<p data-testid="building-price-constraint" className="text-xs text-slate-300">{locale==='en'?'Binding purchase constraint: ':'قيد الشراء الحاكم: '}{r.maxPriceConstraint.bindingConstraint==='CUMULATIVE_PAYBACK'?(locale==='en'?'cumulative operating payback':'الاسترداد التشغيلي التراكمي'):(locale==='en'?'minimum net yield':'الحد الأدنى للعائد الصافي')}. {locale==='en'?'This boundary solves these two limits only; IRR, NPV, valuation coverage and financing criteria require their separate checks.':'هذا الحد يحل شرطي العائد الصافي والاسترداد فقط؛ تبقى معايير العائد الداخلي والقيمة الحالية وتغطية القيمة والتمويل بحاجة إلى فحصها المستقل.'}</p>}
         </MetricGroup>
 
         <MetricGroup eyebrow={t("globalApp.section6")} title={t("dashboardR3.sectionAppraisal")}>
@@ -846,6 +782,7 @@ function DashboardTab({ mode, inputs, results }) {
             <MetricRow label={t("metricRowR2B3.equityRequired")} value={formatRecommendationCurrency(r.equityRequired)} strong />
             <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
             <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
             <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
             <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteBuilding", { rate: fmtPct(r.equityDiscountRate) })} />
             <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
@@ -869,7 +806,7 @@ function DashboardTab({ mode, inputs, results }) {
           criteria={[
           { ok: r.c0, label: t("recommendation.criteria.noiPositive"), actual: formatRecommendationCurrency(r.NOI), target: `> 0 ${t("units.sar")}` },
           { ok: r.c1, label: t("recommendation.criteria.ebNetYieldOnCost", { value: fmtPct(inputs.minYieldThreshold, 1) }), actual: fmtPct(r.netYieldOnCost), target: fmtPct(inputs.minYieldThreshold, 1) },
-          { ok: r.c2, label: t("recommendation.criteria.ebPaybackOnCost", { years: inputs.maxPaybackThreshold }), actual: formatRecommendationYears(r.paybackOnCost), target: `${inputs.maxPaybackThreshold} ${t("units.years")}` },
+          { ok: r.c2, label: t("recommendation.criteria.ebPaybackOnCost", { years: inputs.maxPaybackThreshold }), actual: formatRecommendationYears(r.paybackOnCost,inputs.maxPaybackThreshold), target: `${inputs.maxPaybackThreshold} ${t("units.years")}` },
           { ok: r.c3, label: t("recommendation.criteria.ebIrrVsDiscount"), actual: fmtPct(r.irr), target: fmtPct(inputs.discountRate) },
           { ok: r.c6, label: t("recommendation.criteria.npvNonNegative"), actual: formatRecommendationCurrency(r.npv), target: `≥ 0 ${t("units.sar")}` },
           { ok: r.c4, label: t("recommendation.criteria.ebMarketValueVsCost"), actual: formatRecommendationCurrency(r.marketValueByIncomeCap), target: formatRecommendationCurrency(r.totalPurchaseCost) },
@@ -940,6 +877,7 @@ function DashboardTab({ mode, inputs, results }) {
           <MetricRow label={t("metricRowR2B3.constructionLoanBalance")} value={formatRecommendationCurrency(r.constructionLoanBalance)} />
           <MetricRow label={t("metricRowR2B3.debtService")} value={formatRecommendationCurrency(r.debtService)} />
           <MetricRow label={t("metricRowR2B3.dscrMinLabel")} value={r.dscrMin !== null ? fmtX(r.dscrMin) : "—"} positiveNegative={r.dscrMin !== null ? r.dscrMin >= inputs.minDscrThreshold : undefined} />
+<p data-testid="debt-sizing-noi-coverage" className="text-xs text-slate-300">{debtSizingNoiDisclosure(inputValid?r.debtSizingNoiCoverage:null,locale)}</p>
           <MetricRow label={t("metricRowR2B3.leveredIrr")} value={fmtPct(r.leveredIRR)} strong />
           <MetricRow label={t("metricRowR2B3.leveredNpv")} value={formatRecommendationCurrency(r.leveredNPV)} note={t("metricRowR2B3.leveredNpvNoteLand", { rate: fmtPct(r.equityDiscountRate) })} />
           <div className="text-[10px] mt-2 leading-relaxed" style={{ color: COLORS.caution }}>{t("financingInput.proxyBoundaryNote")}</div>
@@ -1026,7 +964,7 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
             <KPIChip label={t("cashFlow.kpiDscrMin")} value={results.dscrMin !== null ? fmtX(results.dscrMin) : "—"} icon={Percent} />
           ) : null}
         </div>
-        <CashFlowChart cashflows={activeCashflows} />
+        <FinancialChartLoader kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} chartProps={{cashflows:activeCashflows,COLORS,isFiniteNumber}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("cashFlow.tableEyebrow")} title={t("cashFlow.tableTitle")}>
         <CashFlowTable cashflows={activeCashflows} />
@@ -1071,12 +1009,14 @@ function SensitivityTab({ mode, inputs, assumptionModelVersion, sensitivityReady
           {t("sensitivity.descLine1", { irrKind: irrKindLabel })}
           {inputs.leverageEnabled ? " " + t("sensitivity.descLine2Levered") : ""}
         </p>
-        <SensitivityChart data={data} />
+        <FinancialChartLoader kind="sensitivity" values={data} colors={COLORS} format={fmtPct} chartProps={{data,COLORS,fmtPct}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("sensitivity.sectionEyebrowDetail")} title={t("sensitivity.sectionTitleDetail", { irrKind: irrKindLabel })}>
-        {data.map((d, i) => (
-          <MetricRow key={i} label={d.label} value={`${fmtPct(d.lo)} — ${fmtPct(d.hi)}`} note={t("sensitivity.rangeNote", { range: fmtPct(d.range) })} />
-        ))}
+        <div data-testid="sensitivity-numeric-results">
+          {data.map((d, i) => (
+            <div key={i} data-testid="sensitivity-numeric-row"><MetricRow label={d.label} value={`${fmtPct(d.lo)} — ${fmtPct(d.hi)}`} note={t("sensitivity.rangeNote", { range: fmtPct(d.range) })} /></div>
+          ))}
+        </div>
       </MetricGroup>
     </div>
   );
@@ -1228,7 +1168,7 @@ function BuildingInputPanel({ inputs, setInputs, assumptionModelVersion, onExitC
 // INPUT PANEL — LAND + DEVELOPMENT
 // ============================================================
 function LandInputPanel({ inputs, setInputs, assumptionModelVersion }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
   const patch = (key, value) => setInputs((prev) => ({ ...prev, [key]: value }));
   const v2Governed = assumptionModelVersion === ASSUMPTION_MODEL_VERSION.V2;
   const governedNote = v2Governed ? t("globalApp.governedAssumptionV2Note") : null;
@@ -1287,6 +1227,13 @@ function LandInputPanel({ inputs, setInputs, assumptionModelVersion }) {
           warnAbove={5}
           note={t("inputLand.constructionPeriodNote")}
         />
+        {Number.isFinite(inputs.constructionPeriod) && !Number.isInteger(inputs.constructionPeriod) && (
+          <p role="status" data-testid="fractional-construction-timing-notice" className="mt-2 text-xs text-amber-200">
+            {locale === 'en'
+              ? `The annual project cash-flow model rounds construction to ${Math.max(1, Math.round(inputs.constructionPeriod))} years. The construction debt schedule uses ${Math.round(inputs.constructionPeriod * 12)} months. These are different timing bases; project returns are not a dated model of the entered fractional duration.`
+              : `نموذج تدفقات المشروع السنوي يقرّب مدة الإنشاء إلى ${Math.max(1, Math.round(inputs.constructionPeriod))} سنة، بينما يستخدم جدول تمويل الإنشاء ${Math.round(inputs.constructionPeriod * 12)} شهرًا. الأساسان الزمنيان مختلفان؛ عوائد المشروع لا تمثل تدفقات مؤرخة للمدة الجزئية المدخلة.`}
+          </p>
+        )}
         <PercentField label={t("inputLand.rentGrowthRate")} value={inputs.rentGrowthRate} onChange={(v) => patch("rentGrowthRate", v)} warnAbove={0.15} />
         <NumField label={t("inputLand.operatingPeriod")} unit={t("inputLand.unitYear")} value={inputs.operatingPeriod} onChange={(v) => patch("operatingPeriod", v)} min={1} warnAbove={25} />
         <PercentField label={t("inputLand.marketCapRate")} value={inputs.marketCapRate} onChange={(v) => patch("marketCapRate", v)} warnBelow={0.04} warnAbove={0.12} />
@@ -1340,6 +1287,8 @@ function ModeSwitch({ mode, setMode }) {
           <button
             key={o.key}
             type="button"
+            data-testid={`study-mode-${o.key}`}
+            aria-pressed={active}
             onClick={() => setMode(o.key)}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-medium transition-colors"
             style={{
@@ -1371,6 +1320,8 @@ function Tabs({ value, onChange }) {
           <button
             key={t.key}
             type="button"
+            data-testid={`financial-tab-${t.key}`}
+            aria-pressed={active}
             onClick={() => onChange(t.key)}
             className="flex-1 rf-display text-xs md:text-sm font-semibold py-2 rounded-lg transition-colors"
             style={{
@@ -1434,6 +1385,8 @@ function KPIRibbon({ mode, results, leverageEnabled }) {
 }
 
 function storageFailureMessage(error, fallback) {
+  const key=error?.reasonCode==='RESTORE_RECOVERY_REQUIRED'?'importRecoveryRequired':error?.reasonCode==='STORAGE_COORDINATION_REQUIRED'?'coordinationRequired':error?.reasonCode==='RESTORE_STORAGE_FAILED_ROLLED_BACK'?'importRolledBack':error?.reasonCode==='RESTORE_STORAGE_CHANGED'?'importStorageChanged':error?.reasonCode==='BACKUP_DEAL_LIMIT'||error?.reasonCode==='BACKUP_SIZE_LIMIT'?'backupLimit':null;
+  if(key)return {code:error.reasonCode,message_ar:arDict.savedDeals[key],message_en:enDict.savedDeals[key]};
   if (error && error.code === "STORAGE_QUOTA_EXCEEDED") {
     return { code: error.code, message_ar: error.message_ar, message_en: error.message_en };
   }
@@ -1446,11 +1399,12 @@ function storageFailureMessage(error, fallback) {
 function DealsPanel({
   open, onClose, savedDeals, dealsLoading, activeDealId, mode,
   onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
-  saveNameInput, setSaveNameInput, savingInProgress, dealsError,
-  onExportBackup, onImportBackup, backupMessage,
+  saveNameInput, setSaveNameInput, savingInProgress: storageBusy, dealsError,
+  onExportBackup, onImportBackup, backupMessage, restoreRecoveryRequired,
 }) {
   const { t, locale } = useLocale();
   if (!open) return null;
+  const savingInProgress=storageBusy||dealsLoading;
   const handleKeyDown = (e) => { if (e.key === "Escape") onClose(); };
   return (
     <div
@@ -1462,6 +1416,7 @@ function DealsPanel({
         role="dialog"
         aria-modal="true"
         aria-label={t("savedDeals.panelTitle")}
+        aria-busy={savingInProgress}
         onKeyDown={handleKeyDown}
         className="w-full md:w-[480px] max-h-[85vh] overflow-y-auto rounded-t-2xl md:rounded-2xl p-5"
         style={{ background: COLORS.panel, border: `1px solid ${COLORS.hairline}` }}
@@ -1478,6 +1433,7 @@ function DealsPanel({
         <div className="flex gap-2 mb-5">
           <button
             type="button"
+            disabled={savingInProgress}
             onClick={() => onLoadBuiltIn("building")}
             className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs"
             style={{
@@ -1489,6 +1445,7 @@ function DealsPanel({
           </button>
           <button
             type="button"
+            disabled={savingInProgress}
             onClick={() => onLoadBuiltIn("land")}
             className="flex-1 flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs"
             style={{
@@ -1513,11 +1470,11 @@ function DealsPanel({
                 className="flex items-center gap-2 px-3 py-2 rounded-xl"
                 style={{ background: activeDealId === d.id ? COLORS.panelRaised : "transparent", border: `1px solid ${COLORS.hairline}` }}
               >
-                <button type="button" onClick={() => onLoadDeal(d.id)} className="flex-1 flex items-center gap-2 text-xs" style={{ color: COLORS.parchment }}>
+                <button type="button" disabled={savingInProgress} onClick={() => onLoadDeal(d.id)} className="flex-1 flex items-center gap-2 text-xs" style={{ color: COLORS.parchment }}>
                   {d.mode === "building" ? <Building2 size={13} style={{ color: COLORS.slate }} /> : <Landmark size={13} style={{ color: COLORS.slate }} />}
-                  {getDealDisplayName(d, t)}
+                  <span data-user-content translate="no" dir="auto">{getDealDisplayName(d, t)}</span>
                 </button>
-                <button type="button" onClick={() => onDeleteDeal(d.id)} aria-label={t("globalApp.deleteDeal")} style={{ color: COLORS.negative }}>
+                <button type="button" disabled={savingInProgress||restoreRecoveryRequired} onClick={() => onDeleteDeal(d.id)} aria-label={t("globalApp.deleteDeal")} style={{ color: COLORS.negative }}>
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -1525,19 +1482,19 @@ function DealsPanel({
           </div>
         )}
 
-        {dealsError ? <div className="text-[11px] mb-3" style={{ color: COLORS.negative }}>{locale === "en" ? dealsError.message_en : dealsError.message_ar}</div> : null}
+        {dealsError ? <div data-testid="saved-deals-error" data-storage-code={dealsError.code} role="alert" className="text-[11px] mb-3" style={{ color: COLORS.negative }}>{locale === "en" ? dealsError.message_en : dealsError.message_ar}</div> : null}
 
-        {backupMessage ? <div className="text-[11px] mb-3" style={{ color: backupMessage.ok ? COLORS.brass : COLORS.negative }}>{locale === "en" ? backupMessage.en : backupMessage.ar}</div> : null}
+        {backupMessage ? <div data-testid="saved-backup-message" data-backup-code={backupMessage.code||''} role={backupMessage.ok?'status':'alert'} className="text-[11px] mb-3" style={{ color: backupMessage.ok ? COLORS.brass : COLORS.negative }}>{locale === "en" ? backupMessage.en : backupMessage.ar}</div> : null}
+        {restoreRecoveryRequired&&backupMessage?.code!=='RESTORE_RECOVERY_REQUIRED'&&dealsError?.code!=='RESTORE_RECOVERY_REQUIRED'?<p data-testid="saved-deals-recovery" role="alert" className="text-[11px] mb-3" style={{color:COLORS.negative}}>{t('savedDeals.importRecoveryRequired')}</p>:null}
+        {savingInProgress?<p role="status" aria-live="polite" className="mb-3 text-xs" style={{color:COLORS.parchment}}>{t('savedDeals.storageBusy')}</p>:null}
 
         <Divider />
         <div className="flex gap-2 mb-3">
-          <button type="button" onClick={onExportBackup} className="flex-1 px-3 py-2 rounded-lg text-xs font-medium" style={{ background: COLORS.panelRaised, color: COLORS.parchment, border: `1px solid ${COLORS.hairline}` }}>
+          <button data-testid="saved-backup-export" type="button" disabled={savingInProgress} onClick={onExportBackup} className="flex-1 px-3 py-2 rounded-lg text-xs font-medium" style={{ background: COLORS.panelRaised, color: COLORS.parchment, border: `1px solid ${COLORS.hairline}` }}>
             {t("savedDeals.exportBackup")}
           </button>
-          <label className="flex-1 px-3 py-2 rounded-lg text-xs font-medium text-center cursor-pointer" style={{ background: COLORS.panelRaised, color: COLORS.parchment, border: `1px solid ${COLORS.hairline}` }}>
-            {t("savedDeals.importRestore")}
-            <input type="file" accept="application/json" className="hidden" onChange={(e) => { if (e.target.files[0]) onImportBackup(e.target.files[0]); e.target.value = ""; }} />
-          </label>
+          <button data-testid="saved-backup-import-button" type="button" disabled={savingInProgress||restoreRecoveryRequired} onClick={()=>document.getElementById('saved-backup-file')?.click()} className="flex-1 px-3 py-2 rounded-lg text-xs font-medium" style={{background:COLORS.panelRaised,color:COLORS.parchment,border:`1px solid ${COLORS.hairline}`}}>{t('savedDeals.importRestore')}</button>
+          <input id="saved-backup-file" data-testid="saved-backup-file" type="file" accept="application/json,.json" hidden disabled={savingInProgress||restoreRecoveryRequired} onChange={e=>{const file=e.target.files[0];e.target.value='';if(file)onImportBackup(file);}}/>
         </div>
         <div className="text-[10px] leading-relaxed mb-3" style={{ color: COLORS.slateDim }}>{t("savedDeals.durabilityDisclosure")}</div>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.saveSectionTitle")}</div>
@@ -1553,7 +1510,7 @@ function DealsPanel({
           <button
             type="button"
             onClick={onSaveNew}
-            disabled={savingInProgress || !saveNameInput.trim()}
+            disabled={savingInProgress || restoreRecoveryRequired || !saveNameInput.trim()}
             className="px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5"
             style={{ background: COLORS.brass, color: COLORS.ink, opacity: savingInProgress || !saveNameInput.trim() ? 0.5 : 1 }}
           >
@@ -1564,7 +1521,7 @@ function DealsPanel({
           <button
             type="button"
             onClick={onUpdateActive}
-            disabled={savingInProgress}
+            disabled={savingInProgress||restoreRecoveryRequired}
             className="w-full mt-2 px-3 py-2 rounded-lg text-xs font-medium"
             style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.brassDim}`, color: COLORS.brass }}
           >
@@ -1582,8 +1539,30 @@ function DealsPanel({
 // ============================================================
 // APP SHELL
 // ============================================================
-export default function App() {
+export default function App({onAdvancedOpened=()=>{}}={}) {
   const { t, dir, locale, setLocale } = useLocale();
+  const {setLinkedCase}=usePersonalCaseSession();
+  // Presentation state only. The valuation and saved-deal state remains canonical.
+  const [ownerView,setOwnerView]=useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced'?'advanced':'simple');
+  const [ownerStep,setOwnerStep]=useState(0);
+  // One market-study subject, shared across simple and advanced owner views.
+  // Its financial inputs remain separate until an explicit reviewed bridge.
+  const [ownerMarketSubject,setOwnerMarketSubject]=useState(createInitialMarketSubject);
+  const [ownerMarketSummary,setOwnerMarketSummary]=useState(null);
+  // The market study's rolling as-of timestamp can refresh per render.
+  // Only propagate changed, user-visible summary fields; otherwise an
+  // App -> market panel -> App feedback cycle can starve lazy workspaces.
+  const updateOwnerMarketSummary=useCallback(next=>{
+    setOwnerMarketSummary(previous=>{
+      if(previous!==null&&next!==null&&JSON.stringify(previous)===JSON.stringify(next))return previous;
+      return next;
+    });
+  },[]);
+  useEffect(()=>{
+    document.body.dataset.startakOwnerView=ownerView;
+    document.body.dataset.startakOwnerStep=String(ownerStep);
+    return ()=>{delete document.body.dataset.startakOwnerView;delete document.body.dataset.startakOwnerStep;};
+  },[ownerView,ownerStep]);
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
@@ -1592,7 +1571,26 @@ export default function App() {
   const [residentialIncomeOperatingCase, setResidentialIncomeOperatingCase] = useState(null);
   const [operatingCaseMessage, setOperatingCaseMessage] = useState(null);
   const [valuationCase, setValuationCase] = useState(null);
+  const [valuationEditorDraft, replaceValuationEditorDraft] = useState(null);
+  const valuationEditorDraftRef = useRef(null);
+  // Validate before scheduling React state. A rejected edit must not throw
+  // from a render-time updater or discard an accepted edit in another group.
+  const setValuationEditorDraft = (next) => {
+    const value = typeof next === 'function' ? next(valuationEditorDraftRef.current) : next;
+    valuationEditorDraftRef.current = value;
+    replaceValuationEditorDraft(value);
+    return value;
+  };
+  const [valuationEditorKey, setValuationEditorKey] = useState(0);
+  const modeContexts = useRef({ building: { activeDealId: null, zakatCase: null }, land: { activeDealId: null, zakatCase: null } });
   const [zakatCase, setZakatCase] = useState(null);
+  const [provenanceByMode,setProvenanceByMode]=useState({building:null,land:null});
+  const inputProvenance=provenanceByMode[mode];
+  const [rentalByMode,setRentalByMode]=useState({building:null,land:null});
+  const rentalContext=rentalByMode[mode];
+  // Preserve historical assumption provenance alongside deal inputs.
+  const [assumptionRegistryByMode,setAssumptionRegistryByMode]=useState({building:null,land:null});
+  const activeAssumptionRegistry=assumptionRegistryByMode[mode];
   const residentialIncomeAcquisitionView = useMemo(
     () => createResidentialIncomeAcquisitionViewModel(residentialIncomeOperatingCase),
     [residentialIncomeOperatingCase],
@@ -1634,6 +1632,7 @@ export default function App() {
         mode: UI_MODE.BUILDING,
         inputs: buildingInputs,
         assumptionModelVersion: buildingAssumptionModelVersion,
+        assumptionRegistry: assumptionRegistryByMode.building,
       });
       lastValidBuildingUiState.current = state;
       if (buildingValidationError) setBuildingValidationError(null);
@@ -1647,7 +1646,7 @@ export default function App() {
       }
       throw e;
     }
-  }, [buildingInputs, buildingAssumptionModelVersion]);
+  }, [buildingInputs, buildingAssumptionModelVersion, assumptionRegistryByMode.building]);
 
   const landUiState = useMemo(() => {
     try {
@@ -1655,6 +1654,7 @@ export default function App() {
         mode: UI_MODE.LAND,
         inputs: landInputs,
         assumptionModelVersion: landAssumptionModelVersion,
+        assumptionRegistry: assumptionRegistryByMode.land,
       });
       lastValidLandUiState.current = state;
       if (landValidationError) setLandValidationError(null);
@@ -1668,7 +1668,7 @@ export default function App() {
       }
       throw e;
     }
-  }, [landInputs, landAssumptionModelVersion]);
+  }, [landInputs, landAssumptionModelVersion, assumptionRegistryByMode.land]);
 
   const buildingResults = buildingUiState.results;
   const landResults = landUiState.results;
@@ -1688,8 +1688,43 @@ export default function App() {
   const [dealsPanelOpen, setDealsPanelOpen] = useState(false);
   const [saveNameInput, setSaveNameInput] = useState("");
   const [savingInProgress, setSavingInProgress] = useState(false);
+  const savedOperationRef=useRef(false),restoreRecoveryRef=useRef(false);
+  const [restoreRecoveryRequired,setRestoreRecoveryRequired]=useState(false);
   const [dealsError, setDealsError] = useState(null);
   const activeDealName = activeDealId ? (savedDeals.find((d) => d.id === activeDealId) || {}).name : null;
+  useEffect(()=>{
+    // A saved deal is the only automatic case identity. Blank/draft studies
+    // remain unlinked until they are saved or manually scoped in Documents.
+    setLinkedCase(activeDealId?{caseId:activeDealId,name:activeDealName||'',mode}:null);
+  },[activeDealId,activeDealName,mode,setLinkedCase]);
+  const switchStudyMode = (nextMode) => {
+    if(savedOperationRef.current)return;
+    if (nextMode === mode) return;
+    modeContexts.current[mode] = { activeDealId, zakatCase };
+    const context = modeContexts.current[nextMode];
+    setMode(nextMode);
+    setActiveDealId(context.activeDealId);
+    setZakatCase(context.zakatCase);
+    setOperatingCaseMessage(null);
+    setActiveTab('dashboard');
+  };
+  const changeValuationCase = (next, appliedGroup = 'base') => {
+    setValuationEditorDraft(current => rebaseValuationEditorDraft(current, appliedGroup, next));
+    setValuationCase(next);
+  };
+  const changeValuationEditorDraft = (group, draft) => {
+    try {
+      setValuationEditorDraft(current => updateValuationEditorDraft(current, group, draft));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, code: error.code || 'INVALID_VALUATION_EDITOR_DRAFT' };
+    }
+  };
+  const financialContext = useMemo(() => ({ mode, inputs, assumptionModelVersion, zakatCase, inputProvenance, rentalContext,
+    operatingCase: mode === 'building' ? residentialIncomeOperatingCase : null,
+    dealName: activeDealName || inputs.projectTitle || '',
+    valuationEditorDraft: mode === 'building' ? valuationEditorDraft : null,
+  }), [mode, inputs, assumptionModelVersion, zakatCase, activeDealName, valuationEditorDraft,inputProvenance,rentalContext,residentialIncomeOperatingCase]);
 
   const valuationRuntimeState = useMemo(() => {
     if (mode !== "building") return { runtime: null, error: null };
@@ -1723,11 +1758,13 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const value = await storageProvider.get("deals-index");
-        const list = value ? JSON.parse(value) : [];
-        setSavedDeals(Array.isArray(list) ? list : []);
+        const state=await initializeSavedDealsStorage(storageProvider);
+        setSavedDeals(state.entries);
+        if(state.recovered)setBackupMessage({ok:true,code:'INTERRUPTED_OPERATION_RECOVERED',ar:arDict.savedDeals.interruptedRecovered,en:enDict.savedDeals.interruptedRecovered});
       } catch (e) {
-        setSavedDeals([]);
+        if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
+        setDealsError(storageFailureMessage(e,{code:'DEAL_INDEX_LOAD_FAILED',message_ar:'تعذر تحميل فهرس الصفقات. راجع التخزين قبل الحفظ.',message_en:'The saved-deal index could not be loaded. Review storage before saving.'}));
+        try{const {entries}=await readCurrentSavedDealsIndex(storageProvider);setSavedDeals(entries);}catch{setSavedDeals([]);}
       } finally {
         setDealsLoading(false);
       }
@@ -1735,7 +1772,12 @@ export default function App() {
   }, []);
 
   const loadBuiltIn = (builtInMode) => {
+    if(savedOperationRef.current)return;
+    if (builtInMode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
     setMode(builtInMode);
+    setProvenanceByMode(current=>({...current,[builtInMode]:null}));
+    setRentalByMode(current=>({...current,[builtInMode]:null}));
+    setAssumptionRegistryByMode(current=>({...current,[builtInMode]:null}));
     if (builtInMode === UI_MODE.BUILDING) {
       const workspace = createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
       setBuildingInputs(workspace.inputs);
@@ -1745,9 +1787,13 @@ export default function App() {
       setLandInputs(workspace.inputs);
       setLandAssumptionModelVersion(workspace.assumptionModelVersion);
     }
-    setResidentialIncomeOperatingCase(null);
+    if (builtInMode === UI_MODE.BUILDING) {
+      setResidentialIncomeOperatingCase(null);
+      setValuationCase(null);
+      setValuationEditorDraft(null);
+      setValuationEditorKey(key => key + 1);
+    }
     setOperatingCaseMessage(null);
-    setValuationCase(null);
     setZakatCase(null);
     setActiveDealId(null);
     setActiveTab("dashboard");
@@ -1755,9 +1801,10 @@ export default function App() {
   };
 
   const loadDeal = async (id) => {
+    if(savedOperationRef.current)return;
     setDealsError(null);
     try {
-      const value = await storageProvider.get("deal:" + id);
+      const value = await readSavedDealRecord(id,storageProvider);
       if (!value) { setDealsError({ code: "DEAL_NOT_FOUND", message_ar: "تعذّر العثور على الصفقة", message_en: "The deal could not be found" }); return; }
       const record = JSON.parse(value);
       validateSavedDealRecord(record); // SDI-001: structural validation boundary -- throws SavedDealValidationError on malformed shape; caught below, mapped to the existing DEAL_LOAD_FAILED public contract
@@ -1765,7 +1812,11 @@ export default function App() {
         record,
         defaultInputs: record.mode === UI_MODE.BUILDING ? DEFAULT_BUILDING_INPUTS : DEFAULT_LAND_INPUTS,
       });
+      if (hydrated.mode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
       setMode(hydrated.mode);
+      setProvenanceByMode(current=>({...current,[hydrated.mode]:record.inputProvenance||null}));
+      setRentalByMode(current=>({...current,[hydrated.mode]:record.rentalContext||null}));
+      setAssumptionRegistryByMode(current=>({...current,[hydrated.mode]:hydrated.assumptionRegistry}));
       if (hydrated.mode === UI_MODE.BUILDING) {
         setBuildingInputs(hydrated.inputs);
         setBuildingAssumptionModelVersion(hydrated.assumptionModelVersion);
@@ -1773,10 +1824,14 @@ export default function App() {
         setLandInputs(hydrated.inputs);
         setLandAssumptionModelVersion(hydrated.assumptionModelVersion);
       }
-      setResidentialIncomeOperatingCase(record.operatingCase
-        ? hydrateResidentialIncomeOperatingCaseSnapshot(record.operatingCase)
-        : null);
-      setValuationCase(valuationCaseFromSavedDeal(record));
+      if (hydrated.mode === UI_MODE.BUILDING) {
+        setResidentialIncomeOperatingCase(record.operatingCase
+          ? hydrateResidentialIncomeOperatingCaseSnapshot(record.operatingCase)
+          : null);
+        setValuationCase(valuationCaseFromSavedDeal(record));
+        setValuationEditorDraft(copyValuationEditorDraft(record.valuationEditorDraft));
+        setValuationEditorKey(key => key + 1);
+      }
       setZakatCase(record.zakatCase ? validateUserEnteredZakatCase(record.zakatCase) : null);
       setOperatingCaseMessage(null);
       setActiveDealId(id);
@@ -1788,14 +1843,19 @@ export default function App() {
   };
 
   const recordWithExtensions = (record) => {
-    let extended = record;
+    let extended = inputProvenance ? {...record,inputProvenance} : record;
+    if(rentalContext) extended={...extended,rentalContext};
+    if (activeAssumptionRegistry != null) extended={...extended,assumptionRegistry:activeAssumptionRegistry};
     if (record.mode === "building" && residentialIncomeOperatingCase) {
       extended = { ...extended, operatingCase: residentialIncomeOperatingCase };
     }
     if (zakatCase) {
       extended = { ...extended, zakatCase: validateUserEnteredZakatCase(zakatCase) };
     }
-    return withValuationCase(extended, valuationCase);
+    const configured = withValuationCase(extended, valuationCase);
+    return record.mode === 'building' && valuationEditorDraft
+      ? { ...configured, valuationEditorDraft: copyValuationEditorDraft(valuationEditorDraft) }
+      : configured;
   };
 
   const importResidentialIncomeOperatingCase = async (file) => {
@@ -1848,6 +1908,7 @@ export default function App() {
   };
 
   const saveCurrentAsNewDeal = async () => {
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
     const name = saveNameInput.trim();
     if (!name) return;
     // SDI-002: block persistence of an invalid current input state. Calls the
@@ -1863,79 +1924,101 @@ export default function App() {
     catch (e) { if (e.name === 'ValidationError') return; throw e; }
     try { validateUserEnteredZakatCase(zakatCase); }
     catch (e) {
+      setBackupMessage(null);
       setDealsError({ code: e.code || "ZAKAT_CASE_INVALID", message_ar: "أكمل مبلغ الزكاة ومصدره قبل الحفظ، أو امسح مبلغ الزكاة.", message_en: "Complete the Zakat amount and its source before saving, or clear the Zakat amount." });
       return;
     }
-    setSavingInProgress(true);
-    setDealsError(null);
+    savedOperationRef.current=true;setSavingInProgress(true);
+    setDealsError(null);setBackupMessage(null);
     try {
-      const id = "deal_" + Date.now();
-      const record = recordWithExtensions(prepareNewUiDealForSave({ id, name, mode, inputs, savedAt: new Date().toISOString() }));
-      await storageProvider.set("deal:" + id, JSON.stringify(record));
-      const newIndex = [...savedDeals, { id, name, mode, savedAt: record.savedAt }];
-      await storageProvider.set("deals-index", JSON.stringify(newIndex));
+      const record=recordWithExtensions(prepareNewUiDealForSave({id:"deal_"+Date.now(),name,mode,inputs,savedAt:new Date().toISOString()}));
+      const {id,index:newIndex}=await saveNewSavedDeal(record,storageProvider);
       setSavedDeals(newIndex);
       setActiveDealId(id);
       setSaveNameInput("");
     } catch (e) {
+      if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
       setDealsError(storageFailureMessage(e, { code: "DEAL_SAVE_FAILED", message_ar: "تعذّر الحفظ، حاول مرة أخرى", message_en: "Save failed, please try again" }));
     } finally {
-      setSavingInProgress(false);
+      savedOperationRef.current=false;setSavingInProgress(false);
     }
   };
 
   const updateActiveDeal = async () => {
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
     if (!activeDealId) return;
     // SDI-002: same persistence-safety boundary as saveCurrentAsNewDeal above.
     try { validateEngineInputs({ ...inputs, leverageEnabled: inputs.leverageEnabled }); }
     catch (e) { if (e.name === 'ValidationError') return; throw e; }
     try { validateUserEnteredZakatCase(zakatCase); }
     catch (e) {
+      setBackupMessage(null);
       setDealsError({ code: e.code || "ZAKAT_CASE_INVALID", message_ar: "أكمل مبلغ الزكاة ومصدره قبل الحفظ، أو امسح مبلغ الزكاة.", message_en: "Complete the Zakat amount and its source before saving, or clear the Zakat amount." });
       return;
     }
-    setSavingInProgress(true);
-    setDealsError(null);
+    savedOperationRef.current=true;setSavingInProgress(true);
+    setDealsError(null);setBackupMessage(null);
     try {
-      const existing = savedDeals.find((d) => d.id === activeDealId);
-      const record = recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion));
-      await storageProvider.set("deal:" + activeDealId, JSON.stringify(record));
-      const newIndex = savedDeals.map((d) => (d.id === activeDealId ? { ...d, savedAt: record.savedAt } : d));
-      await storageProvider.set("deals-index", JSON.stringify(newIndex));
+      const newIndex=await updateSavedDealRecord(activeDealId,existing=>recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion)),storageProvider);
       setSavedDeals(newIndex);
     } catch (e) {
+      if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
       setDealsError(storageFailureMessage(e, { code: "DEAL_UPDATE_FAILED", message_ar: "تعذّر تحديث الصفقة", message_en: "The deal could not be updated" }));
     } finally {
-      setSavingInProgress(false);
+      savedOperationRef.current=false;setSavingInProgress(false);
     }
   };
 
   const deleteDeal = async (id) => {
-    setDealsError(null);
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
+    savedOperationRef.current=true;setSavingInProgress(true);
+    setDealsError(null);setBackupMessage(null);
     try {
-      await storageProvider.delete("deal:" + id);
-      const newIndex = savedDeals.filter((d) => d.id !== id);
-      await storageProvider.set("deals-index", JSON.stringify(newIndex));
+      const newIndex=await removeSavedDealRecord(id,storageProvider);
       setSavedDeals(newIndex);
+      for (const draftMode of ['building', 'land']) {
+        if (modeContexts.current[draftMode].activeDealId === id) {
+          modeContexts.current[draftMode] = { activeDealId: null, zakatCase: null };
+          setProvenanceByMode(current=>({...current,[draftMode]:null}));
+          setRentalByMode(current=>({...current,[draftMode]:null}));
+          setAssumptionRegistryByMode(current=>({...current,[draftMode]:null}));
+          if (draftMode === 'building' && mode !== 'building') {
+            setValuationCase(null);
+            setValuationEditorDraft(null);
+            setValuationEditorKey(key => key + 1);
+            setResidentialIncomeOperatingCase(null);
+          }
+        }
+      }
       if (activeDealId === id) {
+        setProvenanceByMode(current=>({...current,[mode]:null}));
+        setRentalByMode(current=>({...current,[mode]:null}));
+        setAssumptionRegistryByMode(current=>({...current,[mode]:null}));
         setActiveDealId(null);
-        setResidentialIncomeOperatingCase(null);
-        setOperatingCaseMessage(null);
-        setValuationCase(null);
+        if (mode === 'building') {
+          setResidentialIncomeOperatingCase(null);
+          setOperatingCaseMessage(null);
+          setValuationCase(null);
+          setValuationEditorDraft(null);
+          setValuationEditorKey(key => key + 1);
+        }
         setZakatCase(null);
       }
     } catch (e) {
-      setDealsError({ code: "DEAL_DELETE_FAILED", message_ar: "تعذّر الحذف", message_en: "Delete failed" });
-    }
+      if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
+      setDealsError(storageFailureMessage(e, { code: "DEAL_DELETE_FAILED", message_ar: "تعذّر الحذف", message_en: "Delete failed" }));
+    }finally{savedOperationRef.current=false;setSavingInProgress(false);}
   };
 
   const [backupMessage, setBackupMessage] = useState(null);
 
   const exportBackup = async () => {
-    setBackupMessage(null);
+    if(dealsLoading||savedOperationRef.current)return;
+    savedOperationRef.current=true;setSavingInProgress(true);
+    setBackupMessage(null);setDealsError(null);
     try {
-      const payload = await buildExportPayload(savedDeals, storageProvider);
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const payload = await buildCurrentExportPayload(storageProvider);
+      const blob = new Blob([serializeBackup(payload)], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       const dateStr = new Date().toISOString().slice(0, 10);
@@ -1947,32 +2030,32 @@ export default function App() {
       URL.revokeObjectURL(url);
       setBackupMessage({ ok: true, ar: arDict.savedDeals.exportSuccess, en: enDict.savedDeals.exportSuccess });
     } catch (e) {
-      setBackupMessage({ ok: false, ar: arDict.savedDeals.exportFailedCorrupt, en: enDict.savedDeals.exportFailedCorrupt });
-    }
+      const key=e.reasonCode==='BACKUP_SIZE_LIMIT'||e.reasonCode==='BACKUP_DEAL_LIMIT'?'backupLimit':'exportFailedCorrupt';
+      setBackupMessage({ok:false,code:e.reasonCode||'BACKUP_EXPORT_FAILED',ar:arDict.savedDeals[key],en:enDict.savedDeals[key]});
+    }finally{savedOperationRef.current=false;setSavingInProgress(false);}
   };
 
   const importBackup = async (file) => {
-    setBackupMessage(null);
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
+    savedOperationRef.current=true;setSavingInProgress(true);
+    setBackupMessage(null);setDealsError(null);
     try {
-      const text = await file.text();
-      let parsed;
-      try { parsed = JSON.parse(text); } catch (e) { throw new Error("INVALID_JSON"); }
-      const existingRecordsById = new Map();
-      for (const entry of savedDeals) {
-        const raw = await storageProvider.get("deal:" + entry.id);
-        if (raw) existingRecordsById.set(entry.id, raw);
-      }
-      const plan = planRestore(parsed, savedDeals, existingRecordsById); // throws on ANY structural problem -- zero writes happen before this line succeeds
-      const newIndex = await commitRestore(plan, storageProvider);
-      setSavedDeals(newIndex);
-      setBackupMessage({ ok: true, ar: arDict.savedDeals.importSuccess, en: enDict.savedDeals.importSuccess });
+      if(!Number.isSafeInteger(file.size)||file.size>MAX_BACKUP_BYTES)throw Object.assign(new Error('BACKUP_SIZE_LIMIT'),{reasonCode:'BACKUP_SIZE_LIMIT'});
+      const parsed=parseBackupText(await file.text());
+      const restored=await restoreBackupPayload(parsed,storageProvider);
+      setSavedDeals(restored.index);
+      setBackupMessage({ok:true,code:'BACKUP_RESTORED',ar:`${arDict.savedDeals.importSuccess} — أضيفت: ${restored.added}؛ موجودة مطابقة: ${restored.skipped}؛ نسخ عند التعارض: ${restored.renamed}.`,en:`${enDict.savedDeals.importSuccess} — Added: ${restored.added}; existing matches: ${restored.skipped}; conflict copies: ${restored.renamed}.`});
     } catch (e) {
-      setBackupMessage({ ok: false, ar: arDict.savedDeals.importFailedInvalid, en: enDict.savedDeals.importFailedInvalid });
-    }
+      const code=e.reasonCode||'BACKUP_INVALID';
+      const key=code==='RESTORE_RECOVERY_REQUIRED'?'importRecoveryRequired':code==='STORAGE_COORDINATION_REQUIRED'?'coordinationRequired':code==='RESTORE_STORAGE_FAILED_ROLLED_BACK'?'importRolledBack':code==='RESTORE_STORAGE_CHANGED'||code==='RESTORE_TARGET_OCCUPIED'?'importStorageChanged':code==='BACKUP_SIZE_LIMIT'||code==='BACKUP_DEAL_LIMIT'?'backupLimit':'importFailedInvalid';
+      if(code==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
+      setBackupMessage({ok:false,code,ar:arDict.savedDeals[key],en:enDict.savedDeals[key]});
+    }finally{savedOperationRef.current=false;setSavingInProgress(false);}
   };
 
   const resetCurrent = () => {
     setZakatCase(null);
+    if(!activeDealId){setProvenanceByMode(current=>({...current,[mode]:null}));setRentalByMode(current=>({...current,[mode]:null}));}
     if (activeDealId) {
       loadDeal(activeDealId);
     } else if (mode === "building") {
@@ -1982,20 +2065,53 @@ export default function App() {
       setResidentialIncomeOperatingCase(null);
       setOperatingCaseMessage(null);
       setValuationCase(null);
+      setValuationEditorDraft(null);
+      setValuationEditorKey(key => key + 1);
     } else {
       const workspace = createUiWorkspace({ mode: UI_MODE.LAND, defaultInputs: DEFAULT_LAND_INPUTS });
       setLandInputs(workspace.inputs);
       setLandAssumptionModelVersion(workspace.assumptionModelVersion);
-      setValuationCase(null);
     }
   };
 
   return (
     <div dir={dir} className="rf-root min-h-screen" style={{ background: COLORS.ink }}>
       <style>{GLOBAL_STYLE}</style>
+      <style>{`
+        body[data-startak-owner-view="simple"] .owner-advanced-only {display:none !important;}
+        body[data-startak-owner-view="simple"] .owner-market-evidence {display:none !important;}
+        body[data-startak-owner-view="simple"][data-startak-owner-step="2"] .owner-market-evidence {display:block !important;}
+        body[data-startak-owner-view="advanced"] .owner-wizard {display:none !important;}
+      `}</style>
+      <OwnerFiveStepWizard locale={locale} step={ownerStep} onStepChange={setOwnerStep}
+        mode={mode} onModeChange={switchStudyMode} inputs={inputs}
+        marketSubject={ownerMarketSubject} marketSummary={ownerMarketSummary}
+        onMarketSubjectChange={(key,value)=>setOwnerMarketSubject(prior=>({...prior,[key]:value}))}
+        onChangeInput={(key,value)=>(mode==='building'?setBuildingInputs:setLandInputs)(prior=>({...prior,[key]:value}))}
+        results={results} validationError={activeValidationError}
+        onAdvanced={()=>{onAdvancedOpened();setOwnerView('advanced');}}
+        onLocaleSwitch={()=>setLocale(locale==='ar-SA'?'en':'ar-SA')}
+        onExitCapTextCommit={rawText=>{
+          try{
+            const next=applyExitCapInputText({inputs:buildingInputs,rawText,min:0.04,max:0.14});
+            setBuildingInputs(next.inputs);
+            return {ok:next.inputValid!==false,displayValue:next.displayValue,code:next.errorCode};
+          }catch(error){return {ok:false,code:error?.code||'OPTIONAL_PERCENT_INVALID'};}
+        }}
+        onExitTransactionCostTextCommit={rawText=>{
+          try{
+            const next=applyExitTransactionCostInputText({inputs:buildingInputs,rawText,min:0,max:1});
+            setBuildingInputs(next.inputs);
+            return {ok:next.inputValid!==false,displayValue:next.displayValue,code:next.errorCode};
+          }catch(error){return {ok:false,code:error?.code||'OPTIONAL_PERCENT_INVALID'};}
+        }} />
+      {ownerView==='advanced'&&<button type="button" data-testid="owner-simple-mode" onClick={()=>setOwnerView('simple')}
+        className="mb-3 min-h-[44px] rounded-lg border border-amber-400 px-4 text-sm text-amber-100">
+        {locale==='ar-SA'?'الوضع المبسط':'Simple mode'}
+      </button>}
       <div className="max-w-7xl mx-auto px-4 py-6 md:px-8 md:py-8">
         {/* HEADER */}
-        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+        <header className="owner-advanced-only flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
           <div>
             <div className="text-[11px] tracking-[0.2em]" style={{ color: COLORS.brass }}>
               {t("app.title")} · {t("app.subtitle")}
@@ -2005,32 +2121,27 @@ export default function App() {
             </h1>
             <p className="text-xs md:text-sm mt-1 flex items-center gap-1.5" style={{ color: COLORS.slate }}>
               <MapPin size={13} />
-              {activeDealName ? `${activeDealName} — ${getProjectTitleDisplay(inputs.projectTitle, t)}` : getProjectTitleDisplay(inputs.projectTitle, t)}
+              <span data-user-content translate="no" dir="auto">{activeDealName ? `${activeDealName} — ${getProjectTitleDisplay(inputs.projectTitle, t)}` : getProjectTitleDisplay(inputs.projectTitle, t)}</span>
             </p>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
+              data-testid="locale-switch"
               onClick={() => setLocale(locale === "ar-SA" ? "en" : "ar-SA")}
               title={locale === "ar-SA" ? "Switch to English" : "التبديل إلى العربية"}
+              aria-label={locale === "ar-SA" ? "Switch to English" : "التبديل إلى العربية"}
               className="relative p-2.5 rounded-xl text-xs font-semibold"
               style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.slate }}
             >
               {locale === "ar-SA" ? "EN" : "ع"}
             </button>
-            <ModeSwitch mode={mode} setMode={(m) => {
-              setMode(m);
-              setActiveDealId(null);
-              setResidentialIncomeOperatingCase(null);
-              setOperatingCaseMessage(null);
-              setValuationCase(null);
-              setZakatCase(null);
-              setActiveTab("dashboard");
-            }} />
+            <ModeSwitch mode={mode} setMode={switchStudyMode} />
             <button
               type="button"
               onClick={() => setDealsPanelOpen(true)}
               title={t("actions.savedDeals")}
+              aria-label={t("actions.savedDeals")}
               className="relative p-2.5 rounded-xl"
               style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.slate }}
             >
@@ -2048,6 +2159,7 @@ export default function App() {
               type="button"
               onClick={resetCurrent}
               title={activeDealId ? t("savedDeals.resetButtonTitleActive") : t("actions.reset")}
+              aria-label={activeDealId ? t("savedDeals.resetButtonTitleActive") : t("actions.reset")}
               className="p-2.5 rounded-xl"
               style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairline}`, color: COLORS.slate }}
             >
@@ -2056,6 +2168,7 @@ export default function App() {
           </div>
         </header>
 
+        <div className="owner-advanced-only">
         <DealsPanel
           open={dealsPanelOpen}
           onClose={() => setDealsPanelOpen(false)}
@@ -2075,9 +2188,35 @@ export default function App() {
           onExportBackup={exportBackup}
           onImportBackup={importBackup}
           backupMessage={backupMessage}
+          restoreRecoveryRequired={restoreRecoveryRequired}
         />
 
-        <KPIRibbon mode={mode} results={results} leverageEnabled={inputs.leverageEnabled} />
+        </div>
+        <div className="owner-advanced-only">
+        <PersonalResearchReadinessPanel
+          mode={mode}
+          results={results}
+          inputs={inputs}
+          validationError={activeValidationError}
+          locale={locale}
+        />
+        {activeUiState.assumptionOverrideHold ? (
+          <div role="alert" data-testid="historical-assumption-override-hold"
+            className="rounded-2xl mb-3 px-4 py-3"
+            style={{ background: "rgba(220,80,80,0.12)", border: "1px solid rgba(220,80,80,0.4)" }}>
+            <div className="text-sm font-semibold" style={{ color: "#e08080" }}>
+              {locale === "en" ? "Financial approval HOLD — historical assumption override" : "تعليق الاعتماد المالي — تجاوز افتراض محفوظ"}
+            </div>
+            <div className="text-xs mt-1" style={{ color: COLORS.slate }}>
+              {locale === "en"
+                ? "The saved override is not supported by the qualified canonical decision engine. Baseline cash flows are analytical only; purchase ceilings, professional valuation issuance and transaction decisions are not authorized."
+                : "تجاوز الافتراض المحفوظ غير مؤهل في محرك القرار المعتمد. التدفقات الأساسية للتحليل فقط، ولا يجوز إصدار حد شراء أو تقرير تقييم مهني أو قرار استثماري بالاعتماد عليها."}
+            </div>
+          </div>
+        ) : null}
+        <CurrentCalculationBoundary invalid={Boolean(activeValidationError)} locale={locale}>
+          <KPIRibbon mode={mode} results={results} leverageEnabled={inputs.leverageEnabled} />
+        </CurrentCalculationBoundary>
         {mode === UI_MODE.BUILDING ? <AssumptionDisclosureBanner disclosure={assumptionDisclosure} /> : null}
 
         {/* MAIN GRID */}
@@ -2115,6 +2254,9 @@ export default function App() {
             ) : (
               <LandInputPanel inputs={landInputs} setInputs={setLandInputs} assumptionModelVersion={landAssumptionModelVersion} />
             )}
+            <CapitalizationBasisPanel mode={mode} inputs={inputs} onChange={basis=>(mode==='building'?setBuildingInputs:setLandInputs)(current=>({...current,marketCapNoiBasis:basis}))}/>
+            <RentalCalendarPanel key={`${mode}:${activeDealId||"draft"}`} mode={mode} inputs={inputs} result={results} context={rentalContext} onChange={next=>setRentalByMode(current=>({...current,[mode]:next}))}/>
+            <InputProvenancePanel key={mode} mode={mode} inputs={inputs} provenance={inputProvenance} onChange={next=>setProvenanceByMode(current=>({...current,[mode]:next}))}/>
             <ZakatInputSection zakatCase={zakatCase} setZakatCase={setZakatCase} />
           </aside>
 
@@ -2126,7 +2268,8 @@ export default function App() {
               </div>
             ) : null}
             <Tabs value={activeTab} onChange={setActiveTab} />
-            {activeTab === "dashboard" && <DashboardTab mode={mode} inputs={inputs} results={results} />}
+            <CurrentCalculationBoundary invalid={Boolean(activeValidationError)} locale={locale}>
+            {activeTab === "dashboard" && <><DashboardTab mode={mode} inputs={inputs} results={results} inputValid={!activeValidationError} /><PaybackDisclosurePanel mode={mode} results={results} locale={locale} /></>}
             {activeTab === "cashflow" && <CashFlowTab mode={mode} inputs={inputs} results={results} zakatCase={zakatCase} />}
             {activeTab === "sensitivity" && <SensitivityTab
               mode={mode}
@@ -2136,18 +2279,50 @@ export default function App() {
               sensitivityRenderPolicy={mode === UI_MODE.BUILDING ? activeUiState.sensitivityRenderPolicy : 'RENDER_SENSITIVITY_OUTPUTS'}
               unavailableMessage={assumptionDisclosure ? [assumptionDisclosure.exitCapNotice, assumptionDisclosure.exitTransactionCostNotice].filter(Boolean).join(' ') : null}
             />}
+            </CurrentCalculationBoundary>
           </main>
         </div>
 
-        {mode === "building" ? (
+        </div>
+        <div className="owner-market-evidence">
+        <PropertyMarketLocationPanel
+          ownerSubject={ownerMarketSubject}
+          onOwnerSubjectChange={setOwnerMarketSubject}
+          onOwnerMarketSummaryChange={updateOwnerMarketSummary}
+          financialStudy={{
+          mode,inputs,results,validationError:activeValidationError,
+          dealName:activeDealName||inputs.projectTitle||''
+        }} />
+        </div>
+        <div className="owner-advanced-only">
+
+        <div hidden={mode !== "building"} data-testid="building-valuation-draft-container">
           <ValuationIntelligencePanel
+            key={valuationEditorKey}
             locale={locale}
             valuationCase={valuationCase}
-            onChangeValuationCase={setValuationCase}
+            onChangeValuationCase={changeValuationCase}
+            valuationEditorDraft={valuationEditorDraft}
+            onChangeValuationEditorDraft={changeValuationEditorDraft}
+            hidePersonalReport
             runtime={valuationRuntimeState.runtime}
             runtimeError={valuationRuntimeState.error}
           />
-        ) : null}
+        </div>
+        <PersonalInvestmentResearchPanel locale={locale}
+          valuationCase={mode === 'building' ? valuationCase : null}
+          runtime={mode === 'building' ? valuationRuntimeState.runtime : null}
+          financialContext={financialContext} />
+        {mode === "land" && (
+          <OwnerDatedScenarioPanel
+            key={JSON.stringify(['dated-owner',activeDealId||'unsaved',inputs,assumptionModelVersion,activeValidationError])}
+            locale={locale}
+            projectCashflows={activeValidationError?null:results?.cashflows}
+            equityCashflows={activeValidationError?null:results?.leveredCashflows}
+            financialInputs={activeValidationError?null:inputs}
+            assumptionModelVersion={assumptionModelVersion}
+          />
+        )}
 
         {mode === "building" ? (
           <ResidentialIncomeAcquisitionPanel
@@ -2171,8 +2346,10 @@ export default function App() {
           </div>
           <div className="text-[10px] leading-relaxed" style={{ color: COLORS.slateDim }}>
             {t("globalApp.methodologyNote")}
+            {' '}<span data-testid="methodology-criteria-count">{t("globalApp.currentCriteriaCount", { count: Number.isInteger(results.totalCriteria) && !activeValidationError ? results.totalCriteria : '—' })}</span>
           </div>
         </footer>
+        </div>
       </div>
     </div>
   );
