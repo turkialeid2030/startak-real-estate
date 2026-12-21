@@ -217,3 +217,18 @@ equal(verifyProfessionalIncomeForecastInputIntegrity(unsafeForecast),false,'unsa
 equal(forecastReads,0,'no accessor evaluation');
 equal(verifyProfessionalIncomeForecastInputIntegrity(JSON.parse(JSON.stringify(packet))),true,'valid JSON roundtrip');
 console.log('W12A_STRICT_INCOME_BOUNDARY=PASS negative=4 positive=1');
+// RE-FIN integration: invoke actual native engine through the export adapter.
+{
+  const {exportUnifiedNoi}=require('../../integrations/zovo/startak-noi-adapter');
+  const a=exportUnifiedNoi(packet);
+  assert.strictEqual(a.status,'REFERENCE_ONLY');
+  assert.strictEqual(a.periods[0].noi,817575);
+  assert.strictEqual(a.periods[0].income_after_reserve,797575);
+  assert.strictEqual(a.vacancy_basis,'PGI');
+  assert.strictEqual(a.transaction_authorized,false);
+  assert.strictEqual(exportUnifiedNoi(null).status,'HOLD');
+  const b=exportUnifiedNoi(buildPacket(evidence,[period1,period2],NOI_CONVENTION.AFTER_REPLACEMENT_RESERVE,'RE-FIN-AFTER'));
+  assert.strictEqual(b.periods[0].noi,a.periods[0].noi);
+  assert.strictEqual(b.periods[0].income_after_reserve,a.periods[0].income_after_reserve);
+  console.log('RE-FIN native adapter: 8 assertions passed');
+}
