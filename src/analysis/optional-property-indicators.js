@@ -57,6 +57,42 @@ function cashflows(values,code){
 function rate(value,code){
   return requireNumber(value,code,{nonnegative:true});
 }
+// Preserve the decimal values entered in this research tool, including sub-halalas.
+// A tolerance near zero could wrongly accept a genuine shortfall.
+function decimalParts(value){
+  const [mantissa,exponent='0']=String(value).split('e');
+  const [whole,fraction='']=mantissa.split('.');
+  const places=fraction.length-Number(exponent);
+  return {
+    units:BigInt(whole+fraction)*10n**BigInt(Math.max(0,-places)),
+    places:Math.max(0,places),
+  };
+}
+
+function discountedRecovery(flows,rate,terminalSale){
+  const amounts=flows.map(decimalParts);
+  const places=Math.max(...amounts.map(x=>x.places));
+  const units=amounts.map(x=>x.units*10n**BigInt(places-x.places));
+  const r=decimalParts(rate);
+  const scale=10n**BigInt(r.places);
+  const base=scale+r.units;
+  // At t, balance is the cumulative present value multiplied by base^t.
+  let balance=units[0], power=1n;
+  for(let t=1;t<units.length;t++){
+    power*=scale;
+    const outstanding=-balance*base;
+    const inflow=units[t]*power;
+    balance=inflow-outstanding;
+    if(balance<0n)continue;
+    const sale=terminalSale&&t===units.length-1;
+    if(sale||balance===0n)return {year:t,sale};
+    // Convert only the final fraction. Both integers can exceed Number.MAX_VALUE.
+    const digits=inflow.toString().length-outstanding.toString().length+18;
+    const scaled=outstanding*10n**BigInt(digits)/inflow;
+    return {year:t-1+Number(scaled.toString()+'e-'+digits),sale};
+  }
+  throw 'PAYBACK_NOT_RECOVERED_WITHIN_HORIZON';
+}
 function result(id,value,detail={}){
   if(!finite(value))throw 'INDICATOR_ARITHMETIC_NOT_FINITE';
   return Object.freeze({
@@ -110,21 +146,8 @@ function calculateOptionalPropertyIndicator(id,inputs){
         }else if(inputs.terminalSaleYear!==undefined&&inputs.terminalSaleYear!==null){
           throw 'PAYBACK_TERMINAL_SALE_CONFLICT';
         }
-        let balance=flows[0],year=null,includesTerminalSaleInRecovery=false;
-        for(let t=1;t<=n;t++){
-          const pv=flows[t]/Math.pow(1+r,t);
-          if(!finite(pv))throw 'PAYBACK_DISCOUNTING_NON_FINITE';
-          const before=balance;balance+=pv;
-          if(!finite(balance))throw 'PAYBACK_CUMULATIVE_NON_FINITE';
-          if(before<0&&balance>=0){
-            includesTerminalSaleInRecovery=inputs.includesTerminalSale&&t===n;
-            year=includesTerminalSaleInRecovery?t:(t-1)+(-before/pv);
-            break;
-          }
-        }
-        if(year===null)throw 'PAYBACK_NOT_RECOVERED_WITHIN_HORIZON';
-        value=year;
-        return result(id,value,{recoveryIncludesTerminalSale:includesTerminalSaleInRecovery,
+        const recovery=discountedRecovery(flows,r,inputs.includesTerminalSale);
+        return result(id,recovery.year,{recoveryIncludesTerminalSale:recovery.sale,
           annualFlowsCount:n,terminalSaleIncluded:inputs.includesTerminalSale});
       }
       case 'PROFITABILITY_INDEX': {
