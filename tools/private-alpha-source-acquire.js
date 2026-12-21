@@ -27,17 +27,33 @@ function usage() {
   console.error('Usage: node tools/private-alpha-source-acquire.js --provider <ID> --url <https://...> [--mode fetch|file|browser|auth-browser] [--output <path>] [--storage-state <local-path> --authorized-session yes]');
 }
 
-function publicBrowserAdapter({ storageState } = {}) {
+function publicBrowserAdapter({ storageState, launcher } = {}) {
   return async (contract) => {
-    const { chromium } = require('playwright');
-    const browser = await chromium.launch({ headless: true });
+    const chromium = launcher || require('playwright').chromium;
+    const { signal, timeoutMs } = contract;
+    let browser, closing;
+    const closeBrowser = () => {
+      if (browser && !closing) closing = Promise.resolve().then(() => browser.close());
+      return closing || Promise.resolve();
+    };
+    const abort = () => { closeBrowser().catch(() => {}); };
+    signal.throwIfAborted();
+    signal.addEventListener('abort', abort, { once: true });
     try {
+      browser = await chromium.launch({ headless: true, timeout: timeoutMs });
+      signal.throwIfAborted();
       const context = await browser.newContext(storageState ? { storageState } : {});
+      signal.throwIfAborted();
       const page = await context.newPage();
-      await page.goto(contract.sourceUrl, { waitUntil: 'networkidle', timeout: 30_000 });
+      signal.throwIfAborted();
+      await page.goto(contract.sourceUrl, { waitUntil: 'networkidle', timeout: timeoutMs });
+      signal.throwIfAborted();
       const finalUrl = page.url();
       const html = await page.content();
-      await context.close();
+      signal.throwIfAborted();
+      if (Buffer.byteLength(html, 'utf8') > contract.maxBytes) {
+        throw new AcquisitionRuntimeError('C53_ARTIFACT_TOO_LARGE');
+      }
       return {
         finalUrl,
         html,
@@ -48,7 +64,8 @@ function publicBrowserAdapter({ storageState } = {}) {
         rateLimitEvasionUsed: false,
       };
     } finally {
-      await browser.close();
+      signal.removeEventListener('abort', abort);
+      await closeBrowser();
     }
   };
 }
@@ -60,7 +77,7 @@ function materialize(evidence, outputPath) {
   else fs.writeFileSync(resolved, Buffer.from(evidence.artifactBase64, 'base64'));
 }
 
-(async () => {
+async function main() {
   const args = parseArgs(process.argv);
   if (!args.provider || !args.url) { usage(); process.exitCode = 2; return; }
   const mode = args.mode || 'fetch';
@@ -111,7 +128,9 @@ function materialize(evidence, outputPath) {
     commercialUseAuthorized: false,
   };
   console.log(JSON.stringify(summary, null, 2));
-})().catch((error) => {
+}
+
+if (require.main === module) main().catch((error) => {
   if (error instanceof AcquisitionRuntimeError) {
     console.error(JSON.stringify({ error: error.code, message: error.message, details: error.details }, null, 2));
   } else {
@@ -119,3 +138,5 @@ function materialize(evidence, outputPath) {
   }
   process.exitCode = 1;
 });
+
+module.exports = { publicBrowserAdapter };

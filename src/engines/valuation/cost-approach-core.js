@@ -58,6 +58,20 @@ function calculateCostApproachCore(packet, integrityVerified, sha256) {
     return fail(COST_APPROACH_RESULT_STATUS.INVALID_INPUT_PACKET, ['COST_APPROACH_INPUT_PACKET_NOT_READY_OR_INTEGRITY_FAILED'], packet);
   }
 
+  // Shared by Node and local WebCrypto review. An outer digest cannot
+  // legitimize repeated components or unsupported depreciation arithmetic.
+  if (!Array.isArray(packet.costComponents)||!packet.costComponents.length
+      || !Array.isArray(packet.depreciationRecords)
+      || !packet.costComponents.every(c=>c&&typeof c.componentId==='string'&&c.componentId.trim())
+      || new Set(packet.costComponents.map(c=>c.componentId)).size!==packet.costComponents.length
+      || !packet.depreciationRecords.every(d=>d&&typeof d.depreciationId==='string'&&d.depreciationId.trim()
+           &&['PHYSICAL_CURABLE','PHYSICAL_INCURABLE','FUNCTIONAL_CURABLE','FUNCTIONAL_INCURABLE','EXTERNAL_OBSOLESCENCE'].includes(d.type)
+           &&Object.values(DEPRECIATION_METHOD).includes(d.method)
+           &&typeof d.magnitude==='number'&&Number.isFinite(d.magnitude)&&d.magnitude>=0
+           &&(d.method!==DEPRECIATION_METHOD.PERCENT_OF_IMPROVEMENT_COST_NEW||d.magnitude<=1))
+      || new Set(packet.depreciationRecords.map(d=>d.depreciationId)).size!==packet.depreciationRecords.length
+      || new Set(packet.depreciationRecords.map(d=>d.type)).size!==packet.depreciationRecords.length)
+    return fail(COST_APPROACH_RESULT_STATUS.INVALID_INPUT_PACKET,['COST_APPROACH_COMPONENT_SCHEMA_INVALID'],packet);
   let improvementCostNewSar = 0;
   const componentTrace = [];
   for (const component of packet.costComponents) {

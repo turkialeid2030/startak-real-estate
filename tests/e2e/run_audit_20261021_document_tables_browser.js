@@ -8,22 +8,30 @@ const ok=(condition,message)=>{assert.ok(condition,message);checks++;};
 async function download(page,button){const pending=page.waitForEvent('download');await button.click();const file=await pending;return JSON.parse(await fs.readFile(await file.path(),'utf8'));}
 (async()=>{
   await fs.mkdir(DIR,{recursive:true});
-  const preview=await require('./local-tls-preview').localTlsPreview(BASE);BASE=preview.url;closePreview=preview.close;
   const policy=(await fs.readFile('public/_headers','utf8')).split('\n').find(l=>l.includes('Content-Security-Policy:')).trim().slice('Content-Security-Policy:'.length).trim();
+  const preview=await require('./local-tls-preview').localTlsPreview(BASE,{contentSecurityPolicy:policy});BASE=preview.url;closePreview=preview.close;
   const results=[];
   for(const[name,engine]of Object.entries({chromium,firefox,webkit})){
     const browser=await engine.launch({headless:true,...(name==='chromium'?{args:['--no-sandbox']}: {})});
     try{for(const width of [1366,390]){
       const start=checks,context=await browser.newContext({viewport:{width,height:960},locale:'ar-SA',acceptDownloads:true,reducedMotion:'reduce',ignoreHTTPSErrors:preview.local});
       await context.addInitScript(()=>localStorage.setItem('startak.locale','ar-SA'));
-      const page=await context.newPage(),errors=[],external=[],violations=[];
+      const page=await context.newPage(),errors=[],external=[],violations=[],stylesheetEvents=[];
+      const assetPath=url=>{try{const u=new URL(url);return u.origin===new URL(BASE).origin?u.pathname:'EXTERNAL';}catch{return 'INVALID';}};
+      page.on('requestfailed',r=>{if(r.resourceType()==='stylesheet')stylesheetEvents.push({kind:'failed',path:assetPath(r.url()),error:r.failure()?.errorText||'UNKNOWN'});});
+      page.on('response',r=>{if(r.request().resourceType()==='stylesheet')stylesheetEvents.push({kind:'response',path:assetPath(r.url()),status:r.status(),contentType:r.headers()['content-type']||null});});
       page.on('pageerror',e=>errors.push(e.message));
       page.on('request',r=>{if(!r.url().startsWith(BASE)&&!r.url().startsWith('data:')&&!r.url().startsWith('blob:'))external.push({url:r.url(),method:r.method()});});
       page.on('console',m=>{if(m.type()==='error'&&/Content Security Policy|Refused to|wasm/i.test(m.text()))violations.push(m.text());});
       // Apply the actual production CSP to local preview, never relax an
       // existing policy on the public site.
-      await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch({ignoreHTTPSErrors:preview.local}),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
-      await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+      // Loopback TLS bridge already applies the production CSP at the HTTP
+      // response boundary. Avoid redundant browser interception of navigation
+      // (which changes the browser's cache/network path). Preserve the remote
+      // fallback for externally served previews and never relax their CSP.
+      if(!preview.local)await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch(),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
+      const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+      if(preview.local)assert.equal(navigation?.headers()['content-security-policy'],policy,'local TLS response must enforce the unchanged production CSP');
       await expect(page.getByTestId('local-document-evidence-intake')).toBeVisible({timeout:30000});
       const caseId=`SYNTHETIC-TABLE-${name}-${width}`;
       await page.getByTestId('document-case-id').fill(caseId);
@@ -53,7 +61,17 @@ async function download(page,button){const pending=page.waitForEvent('download')
             candidate:document.querySelector('[data-testid="evidence-candidate-result"]')?rect(document.querySelector('[data-testid="evidence-candidate-result"]')):null,
             selects:[...document.querySelectorAll('[data-testid="document-tables"] select')].map(s=>({appearance:getComputedStyle(s).appearance,scheme:getComputedStyle(s).colorScheme,background:getComputedStyle(s).backgroundColor,color:getComputedStyle(s).color}))};
         });
-        await fs.writeFile(`${DIR}/${name}-${width}-table-layout-${stage}.json`,JSON.stringify(layout,null,2));
+        const diagnostic=await page.evaluate(()=>{
+          const styles=[...document.styleSheets].map(s=>{let rules=null;try{rules=s.cssRules.length;}catch{}return {path:s.href?new URL(s.href).pathname:'INLINE',disabled:s.disabled,rules};});
+          const overflow=[...document.querySelectorAll('body *')].map(e=>{const r=e.getBoundingClientRect(),c=getComputedStyle(e);return {tag:e.tagName,testId:e.getAttribute('data-testid'),left:r.left,right:r.right,width:r.width,overflowX:c.overflowX};}).filter(e=>e.width>0&&(e.left< -1||e.right>innerWidth+1)).slice(0,40);
+          return {readyState:document.readyState,bodyMargin:getComputedStyle(document.body).margin,styles,overflow};
+        });
+        await fs.writeFile(`${DIR}/${name}-${width}-table-layout-${stage}.json`,JSON.stringify({...layout,engine:name,width,diagnostic,stylesheetEvents},null,2));
+        const layoutFailed=layout.scrollWidth>layout.viewport+1||layout.table.left< -1||layout.table.right>layout.viewport+1||!layout.selects.every(s=>s.appearance==='none'&&s.scheme==='dark');
+        if(layoutFailed){
+          console.error('DOCUMENT_TABLE_LAYOUT_DIAGNOSTIC='+JSON.stringify({engine:name,width,stage,diagnostic,stylesheetEvents}));
+          try{await page.screenshot({path:`${DIR}/${name}-${width}-layout-failure-${stage}.png`});}catch{}
+        }
         ok(layout.scrollWidth<=layout.viewport+1&&layout.table.left>=-1&&layout.table.right<=layout.viewport+1,'native table and preview stay within viewport at '+stage+': '+JSON.stringify(layout));
         ok(!layout.candidate||(layout.candidate.left>=-1&&layout.candidate.right<=layout.viewport+1),'source candidate stays within viewport at '+stage);
         ok(layout.selects.every(s=>s.appearance==='none'&&s.scheme==='dark'),'explicit dark select rendering is preserved in '+name);

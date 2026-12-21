@@ -1,4 +1,5 @@
 'use strict';
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 
 const VALUATION_CASE_SCHEMA_VERSION = 1;
 
@@ -43,6 +44,7 @@ function validateOptionalObject(container, field) {
 }
 
 function validateValuationCaseExtension(extension) {
+  try{assertPlainJson(extension,{maxNodes:500000});}catch{throw new ValuationCaseValidationError('INVALID_JSON','valuationCase');}
   requireObject(extension, 'valuationCase');
   if (extension.schemaVersion !== VALUATION_CASE_SCHEMA_VERSION) {
     throw new ValuationCaseValidationError('UNSUPPORTED_SCHEMA_VERSION', `schemaVersion=${String(extension.schemaVersion)}`);

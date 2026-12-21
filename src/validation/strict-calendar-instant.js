@@ -29,4 +29,12 @@ function strictCalendarDateMs(input){
   const ms=Date.parse(m[4]===undefined?input+'T00:00:00Z':input);
   return Number.isFinite(ms)?ms:NaN;
 }
-module.exports={strictCalendarDateMs};
+// Public bundle APIs also accept genuine Date objects and integral epoch
+// milliseconds. Do not invoke caller-controlled string/number coercion.
+function strictEvidenceAsOfMs(input){
+  if(typeof input==='string')return strictCalendarDateMs(input);
+  if(typeof input==='number')return Number.isSafeInteger(input)&&Math.abs(input)<=8640000000000000?input:NaN;
+  if(input===null||typeof input!=='object')return NaN;
+  try{return Date.prototype.getTime.call(input);}catch{return NaN;}
+}
+module.exports={strictCalendarDateMs,strictEvidenceAsOfMs};

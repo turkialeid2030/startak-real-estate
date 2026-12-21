@@ -1,6 +1,6 @@
 'use strict';
 const {isPlainJson}=require('../validation/plain-json-boundary');
-const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {strictCalendarDateMs,strictEvidenceAsOfMs}=require('../validation/strict-calendar-instant');
 // Validate record descriptors before reading fields; preserve optional undefined metadata.
 function safeRecord(record){
   try{
@@ -131,9 +131,7 @@ function deriveComparableMetric(evidenceType, normalizedValue) {
 function validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, governedMinimumCountPolicies) {
   const blockers = [];
   const policyId = cleanString(minimumCountPolicyId);
-  const registryValid = governedMinimumCountPolicies
-    && typeof governedMinimumCountPolicies === 'object'
-    && !Array.isArray(governedMinimumCountPolicies);
+  const registryValid = safeRecord(governedMinimumCountPolicies) && isPlainJson(governedMinimumCountPolicies);
 
   if (!registryValid) blockers.push('C2_MINIMUM_COUNT_POLICY_REGISTRY_REQUIRED');
   if (!policyId) blockers.push('C2_MINIMUM_COUNT_POLICY_ID_REQUIRED');
@@ -143,14 +141,15 @@ function validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, gove
     : null;
   if (policyId && !policy) blockers.push(`C2_MINIMUM_COUNT_POLICY_NOT_GOVERNED:${policyId}`);
 
-  if (policy && (typeof policy !== 'object' || Array.isArray(policy))) {
+  const policyValid = safeRecord(policy);
+  if (policy && !policyValid) {
     blockers.push(`C2_MINIMUM_COUNT_POLICY_INVALID:${policyId}`);
   }
 
   const normalized = {};
   for (const type of requiredEvidenceTypes) {
-    const count = policy && typeof policy === 'object' && !Array.isArray(policy) ? policy[type] : undefined;
-    if (!Number.isInteger(count) || count < 1) blockers.push(`C2_MINIMUM_COUNT_REQUIRED:${type}`);
+    const count = policyValid && Object.hasOwn(policy, type) ? policy[type] : undefined;
+    if (!Number.isSafeInteger(count) || count < 1) blockers.push(`C2_MINIMUM_COUNT_REQUIRED:${type}`);
     else normalized[type] = count;
   }
 
@@ -318,7 +317,7 @@ function evaluateMarketEvidenceBundle({
   const contextId = cleanString(marketContextId);
   const geography = cleanString(geographyKey);
   const asset = cleanString(assetType);
-  const asOfMs = new Date(asOf).getTime();
+  const asOfMs = strictEvidenceAsOfMs(asOf);
   if (!Number.isFinite(asOfMs)) throw new TypeError('asOf must be a valid date');
   if (!Array.isArray(requiredEvidenceTypes) || requiredEvidenceTypes.some((type) => !AUTHORITATIVE_TYPES.includes(type))) {
     throw new TypeError('requiredEvidenceTypes must contain only authoritative market evidence types');
@@ -328,6 +327,7 @@ function evaluateMarketEvidenceBundle({
   const policy = validateMinimumPolicy(requiredEvidenceTypes, minimumCountPolicyId, governedMinimumCountPolicies);
 
   const decisionBlockers = [...policy.blockers];
+  if (requiredEvidenceTypes.length === 0) decisionBlockers.push('C2_REQUIRED_EVIDENCE_TYPES_EMPTY');
   const warnings = [];
   if (!contextId) decisionBlockers.push('C2_MARKET_CONTEXT_ID_REQUIRED');
   if (!geography) decisionBlockers.push('C2_GEOGRAPHY_KEY_REQUIRED');

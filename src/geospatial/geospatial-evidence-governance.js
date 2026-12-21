@@ -1,6 +1,6 @@
 'use strict';
 const {isPlainJson}=require('../validation/plain-json-boundary');
-const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {strictCalendarDateMs,strictEvidenceAsOfMs}=require('../validation/strict-calendar-instant');
 // Validate record descriptors before reading fields; preserve optional undefined metadata.
 function safeRecord(record){
   try{
@@ -193,7 +193,7 @@ function evaluateGeospatialEvidenceBundle({
   governedFreshnessPolicyIds = [],
 } = {}) {
   const expectedSubjectId = cleanString(subjectId);
-  const asOfMs = new Date(asOf).getTime();
+  const asOfMs = strictEvidenceAsOfMs(asOf);
   if (!Number.isFinite(asOfMs)) throw new TypeError('asOf must be a valid date');
   if (!Array.isArray(requiredEvidenceTypes) || requiredEvidenceTypes.some((type) => !KNOWN_EVIDENCE_TYPES.includes(type))) {
     throw new TypeError('requiredEvidenceTypes must contain only supported geospatial evidence types');
@@ -210,6 +210,7 @@ function evaluateGeospatialEvidenceBundle({
     governedFreshnessPolicyIds: governedFreshnessPolicies,
   }));
   const decisionBlockers = [];
+  if (requiredEvidenceTypes.length === 0) decisionBlockers.push('C1_REQUIRED_EVIDENCE_TYPES_EMPTY');
   const warnings = [];
 
   if (!expectedSubjectId) decisionBlockers.push('C1_SUBJECT_ID_REQUIRED');

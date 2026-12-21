@@ -171,13 +171,15 @@ function buildFinancialTimingBasisReportDisclosure(result, { locale = 'ar-SA' } 
       xirrUsed: timing.xirrUsed,
       periodsPerYear: timing.periodsPerYear,
     }),
-    reconciliationNote: landDevelopmentTiming
+    reconciliationNote: (landDevelopmentTiming
       ? (lang === 'en'
         ? 'Project/equity return cash flows are annual end-of-period entries. Construction financing is a separate monthly schedule: construction principal is drawn before each month’s interest accrual and interest is capitalized monthly. Annual construction-debt rows are reporting aggregations only.'
         : 'تدفقات عائد المشروع وحقوق الملكية سنوية في نهاية الفترة. أما تمويل الإنشاء فهو جدول شهري مستقل: يُسحب أصل تمويل الإنشاء قبل احتساب فائدة الشهر، وتُرسمل الفائدة شهريًا. صفوف تمويل الإنشاء السنوية تجميعات لأغراض العرض فقط.')
       : (lang === 'en'
         ? 'The model uses equally spaced annual return periods with the initial investment at time zero and terminal value in the final hold-year entry.'
-        : 'يستخدم النموذج فترات عائد سنوية متساوية، مع الاستثمار الأولي عند الزمن صفر والقيمة النهائية ضمن تدفق سنة الاحتفاظ الأخيرة.'),
+        : 'يستخدم النموذج فترات عائد سنوية متساوية، مع الاستثمار الأولي عند الزمن صفر والقيمة النهائية ضمن تدفق سنة الاحتفاظ الأخيرة.')) + (lang === 'en'
+      ? ' When an exit value is calculated, the capitalization basis is forward Year-(N+1) stabilized NOI, not the final operating-year NOI. Where the monthly term-debt model is applied, interest is accrued before each monthly payment and monthly debt service is summed into model years for levered cash flows. These are methodology conventions, not evidence that financing or exit proceeds are available for a particular case.'
+      : ' عند احتساب قيمة التخارج، يكون أساس الرسملة صافي الدخل التشغيلي المستقر للسنة التالية N+1، وليس دخل السنة التشغيلية الأخيرة. وعند تطبيق نموذج الدين لأجل الشهري، تُحتسب الفائدة قبل الدفعة الشهرية، وتُجمع خدمة الدين الشهرية ضمن سنوات النموذج للتدفقات الممولة. هذه منهجية حسابية ولا تثبت توافر التمويل أو متحصلات التخارج لحالة بعينها.'),
     decisionStatus: typeof result.decisionStatus === 'string' ? result.decisionStatus : null,
     analyticalResultsOnly: result.analyticalResultsOnly === true,
     transactionAuthorized: false,

@@ -305,6 +305,14 @@ function createCanonicalWorkspacePersistence({
     // Authorize the individual object before exposing its version or
     // attempting a write; tenant-match plus role alone is not sufficient.
     if (current) await requireWorkspaceRecordAccess(current, identity, 'WRITE', trustedRecordGrantResolver);
+    // A caller-supplied role is descriptive, not an authorization source.
+    // Preserve object-access masking before validating this attribution.
+    // Missing/null roles remain compatible with legacy workspace snapshots.
+    const declaredRole = workspace.attribution?.actorRole;
+    if (declaredRole != null &&
+      (typeof declaredRole !== 'string' || !identity.roles.includes(declaredRole))) {
+      fail('WORKSPACE_ATTRIBUTION_MISMATCH');
+    }
     if (expectedVersion !== currentVersion) fail('WORKSPACE_VERSION_CONFLICT');
     if (current && (
       current.workspace.projectId !== workspace.projectId

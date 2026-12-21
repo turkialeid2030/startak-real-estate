@@ -346,3 +346,15 @@ equal(calculateProfessionalDcfIndication(JSON.parse(JSON.stringify(input))).calc
 equal(calculateProfessionalDcfIndication(JSON.parse(JSON.stringify(midYearInput))).calculationHashSha256,midYearResult.calculationHashSha256,'V634 mid-year roundtrip');
 console.log('W06_V634_DCF_INPUT_SEMANTICS=PASS negative_cases=14 positive_roundtrips=2');
 console.log(`WAVE_12C_PROFESSIONAL_DCF=PASS checks=${checks}`);
+
+
+for(const date of ['2026-09-01T00:00:00','2026-02-30','2026-09-01T00:00:00.0001Z']){
+ equal(verifyProfessionalDcfInputIntegrity(rehashDcfPacket({valuationDate:date})),false,'invalid rehashed DCF valuation date');
+ equal(verifyProfessionalDcfInputIntegrity(rehashDcfPacket({exitCapRateProvenance:{...input.exitCapRateProvenance,reviewedAt:date}})),false,'invalid rehashed exit review timestamp');
+}
+let dcfReads=0;
+const unsafeDcf=Object.defineProperty({...input},'professionalDcfInputHashSha256',{enumerable:true,get(){dcfReads++;return input.professionalDcfInputHashSha256;}});
+equal(verifyProfessionalDcfInputIntegrity(unsafeDcf),false,'accessor denied');
+equal(dcfReads,0,'accessor not read');
+equal(verifyProfessionalDcfInputIntegrity(JSON.parse(JSON.stringify(input))),true,'valid JSON roundtrip');
+console.log('W12C_STRICT_DCF_BOUNDARY=PASS negative=7 positive=1');

@@ -178,3 +178,53 @@ console.log('C62_RESTORED_INPUT_BOUNDARY=PASS checks='+restoredBoundaryChecks+' 
 console.log('C62_ACTUAL_EXISTING_BUILDING_RUNTIME_BOUNDARY=PASS');
 console.log('C62_REAL_EXTERNAL_SOURCE_AUTHENTICATION=FALSE');
 console.log('C62_FULL_REAL_BROWSER_UAT_OR_OFFICIAL_EXPORT=FALSE');
+
+
+// C62 stage/claim scope and precise timestamp matching; no promotion to authority.
+for(const patch of [{caseId:'OTHER'},{projectId:'OTHER'}]){
+ const held=assessInstitutionalValuationDecisionBoundary({request,stage:{...stage,...patch}});
+ assert.equal(held.arithmeticPreliminaryValueSar,null);
+ assert.equal(held.transactionAuthorized,false);
+}
+let c62Reads=0;
+const unsafeClaim=Object.defineProperty({},'specialist',{enumerable:true,get(){c62Reads++;return {};}});
+assert.equal(assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence:unsafeClaim}).arithmeticPreliminaryValueSar,null);
+assert.equal(c62Reads,0);
+for(const valuationDate of ['2026-09-05T01:00:00Z','2026-09-05T00:00:00','2026-02-30']){
+ const held=assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence:{specialist:{caseId:request.caseId,assetType:'HOTEL_FULL_SERVICE',valuationDate}}});
+ assert(held.blockers.includes('C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH'));
+}
+const mixed=assessInstitutionalValuationDecisionBoundary({request:{...request,projectProfile:{...request.projectProfile,assetClasses:['HOSPITALITY','INDUSTRIAL_LOGISTICS']}},stage,institutionalEvidence:{specialist:{caseId:request.caseId,assetType:'HOTEL_FULL_SERVICE',valuationDate:'2026-09-05'}}});
+assert(mixed.blockers.includes('C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH'));
+console.log('C62_REPORT_HANDOFF_SCOPE=PASS negative=7');
+
+// Reject non-plain request/stage data before invoking accessors, and never
+// present a numerical stage value if an AVAILABLE method has no request input.
+{
+ const method=VALUATION_METHOD.INCOME_DIRECT_CAPITALIZATION;
+ const req={caseId:'SYNTH-B13',projectId:'SYNTH-PROJECT',projectProfile:{assetClasses:['OFFICE'],jurisdiction:{city:'Riyadh'}},methodInputs:{[method]:{valuationDate:'2026-09-05',capitalizationRate:0.08}}};
+ const candidate={caseId:req.caseId,projectId:req.projectId,methods:[{method,state:'AVAILABLE'}],readyForDecisionControl:true,finalValue:1000000};
+ let reads=0;
+ const getter=()=>{reads++;throw Error('SYNTHETIC_GETTER_EXECUTED');};
+ const malformed=[
+  {request:Object.defineProperty({...req},'projectProfile',{enumerable:true,get:getter}),stage:candidate},
+  {request:req,stage:Object.defineProperty({...candidate},'methods',{enumerable:true,get:getter})},
+  {request:{...req,methodInputs:Object.defineProperty({},method,{enumerable:true,get:getter})},stage:candidate},
+  {request:{...req,methodInputs:{}},stage:candidate},
+  {request:{...req,methodInputs:{[method]:null}},stage:candidate},
+  {request:{...req,methodInputs:{[method]:'invalid'}},stage:candidate},
+ ];
+ for(const packet of malformed){
+  const held=assessInstitutionalValuationDecisionBoundary(packet);
+  assert.equal(held.status,STATUS.HOLD);
+  assert.equal(held.arithmeticPreliminaryValueSar,null);
+  assert.equal(held.finalValueSar,null);
+  assert.equal(held.publicValuationReportExportAuthorized,false);
+  assert.equal(held.transactionAuthorized,false);
+ }
+ assert.equal(reads,0);
+ const valid=assessInstitutionalValuationDecisionBoundary({request:req,stage:candidate});
+ assert.equal(valid.arithmeticPreliminaryValueSar,1000000);
+ assert.equal(valid.finalValueSar,null);
+ console.log('B13_C62_REQUEST_STAGE_METHOD_BOUNDARY=PASS negative=6 positive=1 getter_reads=0');
+}

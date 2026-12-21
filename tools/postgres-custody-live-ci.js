@@ -59,6 +59,30 @@ async function main(){
   await admin.query('GRANT DELETE ON public.startak_evidence_custody TO custody_ci_runtime');
   try{await assert.rejects(()=>a.loadLedger(scope),/TRANSACTION_FAILED/);}finally{await admin.query('REVOKE DELETE ON public.startak_evidence_custody FROM custody_ci_runtime');}
  });
+ await check('direct in-scope SQL cannot rewrite custody history or identity',async()=>{
+  const mutations=[
+   "revision=1",
+   "ledger=jsonb_set(ledger,'{events,0,event,actorRef}',to_jsonb('FORGED'::text))",
+   "revision=revision+1, ledger=jsonb_set(ledger,'{events}',(ledger->'events') || jsonb_build_array(jsonb_build_object('event',jsonb_build_object('sequence',revision+1,'previousHashSha256',head_sha256))))",
+   "evidence_ref='CI-OTHER-EVIDENCE'",
+   "content_sha256=repeat('b',64)",
+   "revision=revision+2"
+  ];
+  for(const mutation of mutations){
+   const client=await pool.connect();try{
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('startak.tenant_id',$1,true),set_config('startak.case_ref',$2,true)",[scope.tenantId,scope.caseRef]);
+    await assert.rejects(()=>client.query("UPDATE public.startak_evidence_custody SET "+mutation+" WHERE evidence_ref=$1",[scope.evidenceRef]),e=>e.code==='23514'&&e.message==='CUSTODY_APPEND_ONLY_VIOLATION');
+   }finally{await client.query('ROLLBACK');client.release();}
+  }
+  assert.deepEqual(await a.loadLedger(scope),three);
+ });
+ await check('missing or disabled custody append guard fails closed',async()=>{
+  await admin.query('ALTER TABLE public.startak_evidence_custody DISABLE TRIGGER startak_custody_append_only');
+  try{await assert.rejects(()=>a.loadLedger(scope),/TRANSACTION_FAILED/);}
+  finally{await admin.query('ALTER TABLE public.startak_evidence_custody ENABLE TRIGGER startak_custody_append_only');}
+  assert.deepEqual(await a.loadLedger(scope),three);
+ });
  await check('connection restart and cryptographic replay',async()=>{await pool.end();pool=new Pool({...config,user:runtime,max:2});a=store();const actual=await a.loadLedger(scope);assert.deepEqual(actual,three);const verdict=await verifyCustodyChain(actual,{expectedScope:scope,checkpoint:{version:VERSION,scope,revision:3,headHashSha256:head(scope,three)},resolveSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2026-12-31',publicKey}),now:new Date('2026-09-04'),maxAgeSeconds:172800});assert.equal(verdict.integrityVerified,true);assert.equal((await pool.query('SELECT * FROM public.startak_evidence_custody')).rowCount,0);});
  await check('same-name policy expression drift fails closed',async()=>{
   await admin.query('ALTER POLICY startak_custody_scope ON public.startak_evidence_custody USING (true) WITH CHECK (true)');

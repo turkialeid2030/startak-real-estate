@@ -20,6 +20,7 @@ const COPY = Object.freeze({
     next: 'الخطوة التالية',
     complete: 'اكتملت الخطوات المسجلة في هذا المسار.',
     financial: 'التحليل المالي متاح',
+    financialUnavailable: 'التحليل المالي غير متاح',
     noFinalDecision: 'لا يُعرض قرار شراء/رفض قبل اكتمال قرار شامل محكوم.',
     steps: Object.freeze({
       ASSET: 'تعريف الأصل',
@@ -42,6 +43,7 @@ const COPY = Object.freeze({
     next: 'Next step',
     complete: 'All recorded steps in this path are complete.',
     financial: 'Financial analysis available',
+    financialUnavailable: 'Financial analysis unavailable',
     noFinalDecision: 'No buy/reject decision is displayed before a governed overall decision exists.',
     steps: Object.freeze({
       ASSET: 'Asset definition',
@@ -60,11 +62,11 @@ const COPY = Object.freeze({
   }),
 });
 
-export default function GuidedDecisionStatusPanel({ locale = 'ar-SA', runtime = null, valuationCase = null }) {
+export default function GuidedDecisionStatusPanel({ locale = 'ar-SA', runtime = null, valuationCase = null, financialResultPresent = false }) {
   const copy = COPY[locale] || COPY.en;
   const status = useMemo(
-    () => buildGuidedUiStatus({ runtime, valuationCase, financialResultPresent: true }),
-    [runtime, valuationCase],
+    () => buildGuidedUiStatus({ runtime, valuationCase, financialResultPresent }),
+    [runtime, valuationCase, financialResultPresent],
   );
   const nextLabel = status.nextStep ? (copy.steps[status.nextStep] || status.nextStep) : copy.complete;
 
@@ -77,7 +79,7 @@ export default function GuidedDecisionStatusPanel({ locale = 'ar-SA', runtime = 
       <div className="text-sm font-semibold" style={{ color: COLORS.brass }}>{copy.title}</div>
       <div className="text-[10px] mt-1 leading-relaxed" style={{ color: COLORS.slateDim }}>{copy.subtitle}</div>
       <div className="flex flex-wrap gap-3 mt-3 text-[10px]">
-        <span style={{ color: status.financialResultPresent ? COLORS.positive : COLORS.caution }}>{copy.financial}</span>
+        <span style={{ color: status.financialResultPresent ? COLORS.positive : COLORS.caution }}>{status.financialResultPresent ? copy.financial : copy.financialUnavailable}</span>
         <span style={{ color: COLORS.parchment }}>{copy.next}: {nextLabel}</span>
       </div>
       {!status.buyRejectDecisionAllowed ? (

@@ -13,6 +13,7 @@ const CanonicalCaseWorkspacePanel=lazy(()=>import('./components/CanonicalCaseWor
 const LocalDepreciationReviewPanel=lazy(()=>import('./components/LocalDepreciationReviewPanel.jsx'));
 const LocalQuotedFinancingPanel=lazy(()=>import('./components/LocalQuotedFinancingPanel.jsx'));
 const LocalIncomeAssetReviewPanel=lazy(()=>import('./components/LocalIncomeAssetReviewPanel.jsx'));
+const LocalRentalRegulationPanel=lazy(()=>import('./components/LocalRentalRegulationPanel.jsx'));
 const LocalMarketIndicatorPanel=lazy(()=>import('./components/LocalMarketIndicatorPanel.jsx'));
 const LocalPolicyShockReviewPanel=lazy(()=>import('./components/LocalPolicyShockReviewPanel.jsx'));
 const LocalUrbanGrowthReviewPanel=lazy(()=>import('./components/LocalUrbanGrowthReviewPanel.jsx'));
@@ -71,6 +72,11 @@ function OwnerApplication(){
       <WorkspaceErrorBoundary surface="local-income-review">
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
           <div className="mx-auto w-full max-w-7xl px-4"><LocalIncomeAssetReviewPanel /></div>
+        </Suspense>
+      </WorkspaceErrorBoundary>
+      <WorkspaceErrorBoundary surface="local-rental-regulation">
+        <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
+          <div className="mx-auto w-full max-w-7xl px-4"><LocalRentalRegulationPanel /></div>
         </Suspense>
       </WorkspaceErrorBoundary>
       <WorkspaceErrorBoundary surface="local-market-indicators">

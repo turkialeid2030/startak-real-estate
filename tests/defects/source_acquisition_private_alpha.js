@@ -230,6 +230,62 @@ function response({ status = 200, body = '', headers: headerMap = {} } = {}) {
     }), 'C53_ACQUISITION_BOUNDS_INVALID');
   }
 
+  // Whole-operation deadline: deterministic injected stalls at both boundaries.
+  const base = { sourceProvider:'REGA_REAL_ESTATE_INDICATORS', sourceUrl:'https://rei.rega.gov.sa/', timeoutMs:40 };
+  const never = () => new Promise(() => {});
+  let headerSignal;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:(_url,opts)=>{headerSignal=opts.signal;return never();}}),'C53_FETCH_TIMEOUT');
+  eq(headerSignal.aborted,true,'header timeout aborts network signal');
+  let bodySignal,bodyCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async(_url,opts)=>{
+    bodySignal=opts.signal;
+    return {status:200,ok:true,headers:headers({'content-type':'text/plain'}),body:{getReader:()=>({read:never,cancel:()=>{bodyCancelled=true;return never();},releaseLock:()=>{}})}};
+  }}),'C53_FETCH_TIMEOUT');
+  eq(bodySignal.aborted,true,'body deadline remains active');
+  eq(bodyCancelled,true,'stalled reader cancellation is attempted without waiting indefinitely');
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response(),arrayBuffer:never})}),'C53_FETCH_TIMEOUT');
+  let firstSignal,redirectCancelled=false;
+  const done=await acquirePublicArtifact({...base,timeoutMs:500,fetchImpl:async(url,opts)=>{
+    if(!firstSignal){firstSignal=opts.signal;return {...response({status:302,headers:{location:'/final'}}),body:{cancel:()=>{redirectCancelled=true;}}};}
+    eq(opts.signal,firstSignal,'redirect shares whole-operation signal');
+    return response({body:'success'});
+  }});
+  eq(done.text,'success','successful redirect still reads artifact');
+  eq(redirectCancelled,true,'unused redirect body cancelled');
+  eq(firstSignal.aborted,false,'successful completion clears deadline');
+  let declined=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response({status:403}),body:{cancel:()=>{declined=true;}}})}),'C53_HTTP_STATUS_REJECTED');
+  eq(declined,true,'rejected HTTP body cancelled');
+  let wrongTypeCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,fetchImpl:async()=>({...response({headers:{'content-type':'image/png'}}),body:{cancel:()=>{wrongTypeCancelled=true;}}})}),'C53_CONTENT_TYPE_NOT_ALLOWED');
+  eq(wrongTypeCancelled,true,'unsupported content body cancelled');
+  let oversizeCancelled=false;
+  await rejectsCode(() => acquirePublicArtifact({...base,maxBytes:1,fetchImpl:async()=>({...response({body:'too much'}),body:{cancel:()=>{oversizeCancelled=true;}}})}),'C53_ARTIFACT_TOO_LARGE');
+  eq(oversizeCancelled,true,'oversize declared body cancelled');
+
+  const manualBase={sourceProvider:'GASTAT_REAL_ESTATE_INDICES',sourceUrl:'https://www.stats.gov.sa/',bytes:'abc',contentType:'text/plain'};
+  const browserBase={sourceProvider:'REGA_REAL_ESTATE_INDICATORS',sourceUrl:'https://rei.rega.gov.sa/'};
+  for(const invalid of [NaN,Infinity,-1,0,1.2,15*1024*1024+1,'10']){
+    await rejectsCode(async()=>acquireManualArtifact({...manualBase,maxBytes:invalid}),'C53_ACQUISITION_BOUNDS_INVALID');
+    await rejectsCode(()=>acquireWithBrowserAdapter({...browserBase,maxBytes:invalid,browserAdapter:()=>{throw Error('adapter must not run')}}),'C53_ACQUISITION_BOUNDS_INVALID');
+  }
+  await rejectsCode(async()=>acquireManualArtifact({...manualBase,bytes:123}),'C53_ARTIFACT_BYTES_INVALID');
+  await rejectsCode(async()=>acquireManualArtifact({...manualBase,bytes:{length:1000000000}}),'C53_ARTIFACT_BYTES_INVALID');
+  await rejectsCode(async()=>acquireManualArtifact({...manualBase,bytes:'ع',maxBytes:1}),'C53_ARTIFACT_TOO_LARGE');
+  await rejectsCode(async()=>acquireManualArtifact({...manualBase,contentType:'application/x-executable'}),'C53_CONTENT_TYPE_NOT_ALLOWED');
+  for(const [result,code] of [[{html:''},'C53_EMPTY_ARTIFACT'],[{html:{}},'C53_ARTIFACT_BYTES_INVALID'],[{bytes:123},'C53_ARTIFACT_BYTES_INVALID'],[{html:'abc',contentType:'application/x-executable'},'C53_CONTENT_TYPE_NOT_ALLOWED']]){
+    await rejectsCode(()=>acquireWithBrowserAdapter({...browserBase,browserAdapter:async()=>result}),code);
+  }
+  await rejectsCode(()=>acquireWithBrowserAdapter({...browserBase,maxBytes:1,browserAdapter:async()=>({html:'ع'})}),'C53_ARTIFACT_TOO_LARGE');
+  let signalSeen;
+  await rejectsCode(()=>acquireWithBrowserAdapter({...browserBase,timeoutMs:40,browserAdapter:contract=>{signalSeen=contract.signal;return new Promise(()=>{});}}),'C53_FETCH_TIMEOUT');
+  eq(signalSeen.aborted,true,'browser timeout signals adapter cancellation');
+  let healthySignal;
+  const healthy=await acquireWithBrowserAdapter({...browserBase,timeoutMs:500,browserAdapter:async contract=>{healthySignal=contract.signal;eq(contract.maxBytes,15*1024*1024,'adapter receives configured byte cap');return {bytes:new Uint8Array([65]),contentType:'text/plain'};}});
+  eq(healthy.text,'A','typed bytes accepted');
+  eq(healthySignal.aborted,false,'successful adapter completion clears deadline');
+  eq(acquireManualArtifact({...manualBase,bytes:new Uint8Array([65])}).text,'A','manual typed bytes accepted');
+
   console.log(`C53_PRIVATE_ALPHA_SOURCE_ACQUISITION_RUNTIME_CHECKS=${checks}`);
   console.log('C53_PRIVATE_ALPHA_SOURCE_ACQUISITION_RUNTIME_RESULT=PASS');
 })().catch((error) => {

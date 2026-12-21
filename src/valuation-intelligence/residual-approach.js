@@ -66,6 +66,7 @@ function calculateResidualLandValue({
   const totalDeductions = developmentCosts + financeCosts + developerProfit + contingency + sellingCosts;
   const residualAtCompletion = completedAssetValue - totalDeductions;
   const discountFactor = developmentYears === 0 ? 1 : 1 / Math.pow(1 + discountRate, developmentYears);
+  if (!Number.isFinite(discountFactor) || discountFactor <= 0) throw new RangeError('RESIDUAL_DISCOUNT_FACTOR_OUT_OF_RANGE');
   const presentResidualValue = residualAtCompletion * discountFactor;
   const warnings = [];
   if (residualAtCompletion < 0) warnings.push('NEGATIVE_RESIDUAL_AT_COMPLETION');
