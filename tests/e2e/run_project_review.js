@@ -165,6 +165,7 @@ async function exercise(browser,locale,width){
     await challenger.locator('table').waitFor({state:'attached'});
     assert.equal(await challenger.locator('tbody tr').count(),2);
     assert.equal(await challenger.locator('tbody td').first().textContent(),'GREM_AI');
+    assert.ok(!(await challenger.locator("table").textContent()).includes("نص يحتاج استكمال"));
     assert.equal(await challenger.getByTestId('benchmark-misses').locator('li').count(),2);
     await upload([...records,records[0].replace('120','bad')]);
     await challenger.locator('table').waitFor({state:'detached'});

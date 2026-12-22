@@ -48,7 +48,7 @@ export default function ChallengerBenchmarkResearchPanel(){
   {result.status==='RESEARCH_MATH_ONLY_EXTERNAL_VERIFICATION_REQUIRED'&&
    <div className="mt-3 w-full min-w-0 overflow-x-auto">
     <table className="min-w-[650px] w-full text-xs" style={{textAlign:en?'left':'right'}}><thead><tr>
-     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{L("MAE ر.س")}</th><th>{en?"MAPE %":"متوسط الخطأ النسبي المطلق ٪"}</th><th>{en?"MdAPE %":"وسيط الخطأ النسبي المطلق ٪"}</th>
+     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{en?"MAE (SAR)":"متوسط الخطأ المطلق بالريال"}</th><th>{en?"MAPE %":"متوسط الخطأ النسبي المطلق ٪"}</th><th>{en?"MdAPE %":"وسيط الخطأ النسبي المطلق ٪"}</th>
      <th>{en?'Signed bias (SAR)':'الانحياز بالريال'}</th><th>{en?'Outside ±10%':'خارج نطاق ±10٪'}</th>
      <th>{L("ضمن هامش 10%")}</th><th>{L("تكلفة المهمة الناجحة ر.س")}</th>
     </tr></thead><tbody>
