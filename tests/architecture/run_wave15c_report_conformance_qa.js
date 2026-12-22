@@ -245,4 +245,26 @@ check(() => assert.throws(
   /64-character SHA-256/,
 ));
 
+// Exercise the repository map, not only the synthetic section trace.
+{
+  const map = require('../../governance/taqeem-minimum-report-requirements-map-2026.json');
+  const { assessTaqeemMinimumReportRequirementsMap: assessMap, ASSESSMENT_STATUS,
+    verifyTaqeemMinimumReportRequirementsAssessment: verifyMap,
+  } = require('../../src/reporting/taqeem-minimum-report-requirements-map');
+  const mapped = assessMap(map);
+  check(() => assert.deepStrictEqual(mapped.issues, []));
+  check(() => assert.strictEqual(mapped.status, ASSESSMENT_STATUS.READY_FOR_PROFESSIONAL_GAP_REMEDIATION));
+  check(() => assert.ok(verifyMap(mapped).valid));
+  check(() => assert.strictEqual(mapped.totalRequirements, 30));
+  const ids = [...mapped.coveredRequirementIds, ...mapped.partialOrUpstreamRequirementIds,
+    ...mapped.externalOrAuthorityGapRequirementIds];
+  check(() => assert.deepStrictEqual(ids.sort(), map.requirements.map(row => row.requirementId).sort()));
+  check(() => assert.strictEqual(mapped.formalTaqeemReportConformanceEstablished, false));
+  check(() => assert.strictEqual(mapped.externalIssuanceAuthorized, false));
+  check(() => assert.strictEqual(mapped.licensedProfessionalRemediationRequired, true));
+  const stale = assessMap({ ...map, mappingSummary: { ...map.mappingSummary, partialOrUpstreamOnly: 14 } });
+  check(() => assert.ok(stale.issues.includes('MAPPING_SUMMARY_MISMATCH')));
+  check(() => assert.strictEqual(stale.status, ASSESSMENT_STATUS.HOLD_SOURCE_OR_MAPPING_INTEGRITY));
+}
+
 console.log(`WAVE_15C_REPORT_CONFORMANCE_QA=PASS checks=${checks}`);
