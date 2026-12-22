@@ -212,7 +212,7 @@ function ModelReview({t}){
   const reasonLabels={MISSED_ABSTENTION:t('إخفاق في الامتناع','Missed abstention'),COST:t('تجاوز التكلفة','Over budget'),
     ACCURACY:t('دقة دون الحد','Low accuracy'),CALIBRATION:t('تجاوز خطأ المعايرة','High Brier score')};
   const [pinned,setPinned]=useState([]);
-  const [limits,setLimits]=useState({maxCostMicros:'',minimumAccuracy:'',maximumBrier:''});
+  const [limits,setLimits]=useState({maxCostMicros:'',minimumAccuracy:'',maximumBrier:'',minimumPerClass:'1',minimumAnsweredLowerBound:'0'});
   let score=null,run=null,comparison=null;
   if(rows.length&&rows.every(r=>r.confidence!==''&&r.cost!=='')){
     try{
@@ -224,7 +224,8 @@ function ModelReview({t}){
   }
   if(pinned.length>=2&&Object.values(limits).every(x=>x!=='')){
     try{comparison=compareReviews({runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
-      minimumAccuracy:Number(limits.minimumAccuracy)/100,maximumBrier:Number(limits.maximumBrier)});}catch{}
+      minimumAccuracy:Number(limits.minimumAccuracy)/100,maximumBrier:Number(limits.maximumBrier),
+      minimumPerClass:Number(limits.minimumPerClass),minimumAnsweredLowerBound:Number(limits.minimumAnsweredLowerBound)/100});}catch{}
   }
   function switchModel(next){
     setId(next.id);
@@ -270,8 +271,10 @@ function ModelReview({t}){
       {pinned.length>=2&&<>
         <div className={grid}>{Object.entries({
           maxCostMicros:t('أقصى تكلفة بأجزاء المليون من الدولار','Cost ceiling in USD micros'),
-          minimumAccuracy:t('أدنى دقة ٪','Minimum accuracy %'),maximumBrier:t('أقصى خطأ معايرة من 0 إلى 1','Maximum Brier score from 0 to 1')
-        }).map(([k,label])=><label key={k}>{label}<input data-review={k} type="number" min="0" step={k==='maxCostMicros'?1:'any'} value={limits[k]} className={field}
+          minimumAccuracy:t('أدنى دقة ٪','Minimum accuracy %'),maximumBrier:t('أقصى خطأ معايرة من 0 إلى 1','Maximum Brier score from 0 to 1'),
+          minimumPerClass:t('أقل عدد حالات لكل فئة','Minimum cases per class'),
+          minimumAnsweredLowerBound:t('أدنى حد مقبول لطرف فاصل ويلسون السفلي ٪','Minimum lower Wilson bound for answered accuracy %')
+        }).map(([k,label])=><label key={k}>{label}<input data-review={k} type="number" min={k==='minimumPerClass'?1:0} step={k==='maxCostMicros'||k==='minimumPerClass'?1:'any'} value={limits[k]} className={field}
           onChange={e=>setLimits({...limits,[k]:e.target.value})}/></label>)}</div>
         <p data-review="ranking" role="status">{!comparison?t('أدخل حدودًا صالحة للمقارنة.','Enter valid comparison limits.'):
           comparison.eligible.length?<>{t('للمراجعة البحثية فقط','Offline review only')} · <bdi translate="no">{comparison.eligible.map(s=>s.modelId).join(' · ')}</bdi></>:t('لا نتيجة مؤهلة','No eligible result')}</p>
@@ -293,6 +296,8 @@ function ModelReview({t}){
             <p>{t('الإجابات دون الامتناع','Non-abstaining answers')} {coverage.answered}/{score.count} · {t('دقتها','Accuracy on answers')} {coverage.answeredAccuracy===null?'—':(100*coverage.answeredAccuracy).toFixed(1)+'%'}</p>
             <p>{t('التكلفة لكل إجابة صحيحة بأجزاء المليون من الدولار','USD micros per correct answer')} {coverage.costPerCorrectAnswerMicros?.toFixed(2)??'—'}</p>
             {screening.missingLabels.length>0&&<p>{t('فئات غائبة عن العينة','Missing reference classes')} · {screening.missingLabels.map(k=>options[k]).join(' · ')}</p>}
+            {screening.thinLabels.length>0&&<p data-review="thin">{t('فئات دون عدد الحالات المطلوب','Classes below the sample minimum')} · {screening.thinLabels.map(k=>options[k]).join(' · ')}</p>}
+            {screening.belowLowerBound&&screening.answeredWilson95&&<p data-review="uncertain">{t('الطرف السفلي لفاصل الدقة دون الحد المطلوب','Lower accuracy bound below the selected minimum')}</p>}
             {screening.missedLabels.length>0&&<p>{t('فئات بلا إجابة صحيحة','Classes with no correct result')} · {screening.missedLabels.map(k=>options[k]).join(' · ')}</p>}
             <p>{t('الدقة المتوازنة','Balanced accuracy')} · {screening.balancedAccuracy===null?'—':(100*screening.balancedAccuracy).toFixed(1)+'%'}</p>
             {screening.answeredWilson95&&<p>{t('فاصل ويلسون الوصفي لدقة الإجابات عند 95٪','Descriptive 95% Wilson interval on answers')} · <bdi>{(100*screening.answeredWilson95.low).toFixed(1)}% – {(100*screening.answeredWilson95.high).toFixed(1)}%</bdi></p>}

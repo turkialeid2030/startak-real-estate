@@ -57,3 +57,22 @@ for(const model of CANDIDATES)for(const task of model.tasks){
   pairings++;
 }
 console.log('SYNTHETIC_MODEL_TASK_CONTRACTS',pairings);
+
+// Descriptive sample limits must never turn a shortlist into deployment approval.
+for(const model of CANDIDATES)for(const task of model.tasks){
+ const cases=[yes,no,skip].map((expected,i)=>({id:String(i),expected}));
+ const run={modelId:model.id,task,dataClass:'PUBLIC_SYNTHETIC',referenceId:'small-sample',cases,
+  outputs:cases.map(({id,expected})=>({id,answer:expected,confidence:1,costMicros:0}))};
+ const review=limits=>compareReviews({runs:[run],maxCostMicros:0,minimumAccuracy:1,maximumBrier:0,...limits});
+ const thin=review({minimumPerClass:2});
+ assert.deepEqual(thin.details[0].screening.thinLabels,[yes,no,skip]);
+ assert.equal(thin.eligible.length,1);
+ assert.deepEqual(thin.screenedModelIds,[]);
+ const low=thin.details[0].screening.answeredWilson95.low;
+ assert.deepEqual(review({minimumAnsweredLowerBound:low}).screenedModelIds,[model.id]);
+ assert.deepEqual(review({minimumAnsweredLowerBound:low+1e-6}).screenedModelIds,[]);
+ for(const bad of [0,1.5,NaN,'2'])assert.throws(()=>review({minimumPerClass:bad}),/INVALID_SAMPLE_LIMITS/);
+ for(const bad of [-1,1.1,NaN,'1'])assert.throws(()=>review({minimumAnsweredLowerBound:bad}),/INVALID_SAMPLE_LIMITS/);
+ assert.equal(thin.productionAuthorized,false);
+}
+console.log('OFFLINE_UNCERTAINTY_LIMITS',pairings);

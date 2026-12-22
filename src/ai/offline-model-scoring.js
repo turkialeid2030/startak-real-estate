@@ -66,6 +66,10 @@ function wilson95(correct,count){
 
 // Only use labels and IDs from the common sample. Never return raw prompts.
 function compareReviews(options){
+  const {minimumPerClass=1,minimumAnsweredLowerBound=0}=options;
+  if(!Number.isSafeInteger(minimumPerClass)||minimumPerClass<1||
+    !Number.isFinite(minimumAnsweredLowerBound)||minimumAnsweredLowerBound<0||minimumAnsweredLowerBound>1)
+    throw Error('INVALID_SAMPLE_LIMITS');
   const comparison=shortlist(options);
   const {runs,maxCostMicros,minimumAccuracy,maximumBrier}=options;
   const details=runs.map(run=>{
@@ -98,10 +102,13 @@ function compareReviews(options){
     const missingLabels=Object.keys(byLabel).filter(label=>!byLabel[label].count);
     const missedLabels=Object.keys(byLabel).filter(label=>byLabel[label].count&&!byLabel[label].correct);
     const balancedAccuracy=missingLabels.length?null:Object.values(byLabel).reduce((sum,x)=>sum+x.recall,0)/3;
+    const thinLabels=Object.keys(byLabel).filter(k=>byLabel[k].count>0&&byLabel[k].count<minimumPerClass);
+    const answeredWilson95=wilson95(correctAnswers,answered);
+    const belowLowerBound=!answeredWilson95||answeredWilson95.low<minimumAnsweredLowerBound;
     const screening={
-      status:excluded.length||missingLabels.length||missedLabels.length?'HOLD':'OFFLINE_SAMPLE_ONLY',
+      status:excluded.length||missingLabels.length||missedLabels.length||thinLabels.length||belowLowerBound?'HOLD':'OFFLINE_SAMPLE_ONLY',
       missingLabels,missedLabels,balancedAccuracy,
-      answeredWilson95:wilson95(correctAnswers,answered),...authority,
+      thinLabels,belowLowerBound,answeredWilson95,...authority,
     };
     return {score,excluded,calibration,coverage,screening};
   });
@@ -122,6 +129,6 @@ function compareReviews(options){
     }
     pairs.push({left:runs[i].modelId,right:runs[j].modelId,...counts});
   }
-  return {...comparison,screenedModelIds,pairs,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
+  return {...comparison,screenedModelIds,pairs,sampleLimits:{minimumPerClass,minimumAnsweredLowerBound},limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
 }
 module.exports.compareReviews=compareReviews;

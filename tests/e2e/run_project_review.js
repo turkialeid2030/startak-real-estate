@@ -102,6 +102,10 @@ async function exercise(browser,locale,width){
     assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
     assert.ok((await ai('sample-screen').textContent()).includes(en?'No qualifying sample':'لا توجد عينة مؤهلة'));
     await ai('diagnostics').locator('summary').click();
+    await ai('minimumPerClass').fill('2');
+    assert.ok(await ai('thin').count()>0);
+    await ai('minimumPerClass').fill('1');
+    assert.equal(await ai('thin').count(),0);
     assert.ok((await ai('paired-decisions').first().textContent()).includes(en?'Both correct':'كلاهما صحيح'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missing reference classes':'فئات غائبة عن العينة'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missed abstention':'إخفاق في الامتناع'));

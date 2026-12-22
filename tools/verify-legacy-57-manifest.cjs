@@ -6,14 +6,19 @@ const fs=require('node:fs');
 const path=require('node:path');
 const EXPECTED_HEADER='id,old,source_blob,versions,domain,modern_anchor,status,inspection,priority,acceptance';
 const STATUS={
- MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:20,
- RESTORED_SOURCE_PARITY_UNVERIFIED:26,
+ MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:15,
+ RESTORED_SOURCE_PARITY_UNVERIFIED:31,
  OLD_STAGING_CONTRACT_NOT_PRODUCTION_VAULT:10,
  SAFE_RETIREMENT_REVIEW:1,
 };
 // Explicit reviewed restoration allowlist. Historic blob IDs identify
 // source origins, not byte identity or functional parity of modern code.
 const RESTORED=Object.freeze(Object.fromEntries(Object.entries({
+ "LEG-005":{"path":"src/app/specialist-document-intake.js","sourceBlob":"5ff016ebd8cc1a57fb953b08cc4ea8ed49deda40","modernAnchor":"src/components/SpecialistDocumentHashPanel.jsx"},
+ "LEG-006":{"path":"src/app/specialist-live-hold.js","sourceBlob":"ee4eb137f468f1ae55358356f5f4ca9f57630e81","modernAnchor":"src/components/SpecialistEvidenceReview.jsx"},
+ "LEG-007":{"path":"src/app/specialist-reference-intake.js","sourceBlob":"0e17f6d4e2037974a525505303528487778a0433","modernAnchor":"src/components/SpecialistEvidenceIntakePanel.jsx"},
+ "LEG-012":{"path":"src/components/SpecialistDocumentHashPanel.jsx","sourceBlob":"8327d18fdd2b617926d08d38027cb00f40049ed1","modernAnchor":"src/components/SpecialistEvidenceReview.jsx"},
+ "LEG-013":{"path":"src/components/SpecialistEvidenceIntakePanel.jsx","sourceBlob":"bc621ec0d0c15f7664ae4d28d99f82abc2c5dccc","modernAnchor":"src/components/SpecialistEvidenceReview.jsx"},
  "LEG-004":{"path":"src/app/land-development-institutional-boundary.js","sourceBlob":"032cc2b27214403eeb4bdefcd322455fe76000bc","modernAnchor":"src/components/LandDevelopmentInstitutionalNotice.jsx"},
  "LEG-011":{"path":"src/components/LandDevelopmentInstitutionalNotice.jsx","sourceBlob":"18f38920bb82cc1f761858711f408a488d7d38f4","modernAnchor":"src/app/App.jsx"},
  "LEG-003":{"path":"src/app/institutional-valuation-reason-presentation.js","sourceBlob":"15daddb534d497c6cf58d336b38083630ec51339","modernAnchor":"src/components/ValuationIntelligenceBasePanel.jsx"},

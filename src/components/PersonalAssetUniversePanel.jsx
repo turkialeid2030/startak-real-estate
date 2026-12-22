@@ -1,4 +1,5 @@
 import React, {useState} from 'react';
+import SpecialistEvidenceReview from './SpecialistEvidenceReview.jsx';
 import PersonalSectorValuationWorkbench from './PersonalSectorValuationWorkbench.jsx';
 import LocalSectorOperatingResearchPanel from './LocalSectorOperatingResearchPanel.jsx';
 import LocalSectorPropertyDcfPanel from './LocalSectorPropertyDcfPanel.jsx';
@@ -47,6 +48,7 @@ export default function PersonalAssetUniversePanel({locale='ar-SA'}) {
       <ExternalThreeGatesReadinessPanel locale={locale}/>
       {assetClass==='SPECIAL_PURPOSE'&&<label className="block text-xs mt-3">{ar?'نوع الأصل الخاص':'Special-purpose subtype'}<select data-testid="special-purpose-subtype" className="block w-full p-2 rounded mt-1" style={{background:'#F3F3F1',color:'#172033'}} value={specialSubtype} onChange={e=>setSpecialSubtype(e.target.value)}><option value="SPECIAL_PURPOSE">{ar?'أصل خاص عام':'General special-purpose asset'}</option><option value="FUEL_STATION">{ar?'محطة وقود':'Fuel station'}</option></select></label>}
       <LocalSectorOperatingResearchPanel key={operatingClass+'-operating'} assetClass={operatingClass} locale={locale}/>
+      <SpecialistEvidenceReview key={operatingClass+'-evidence'} assetClass={operatingClass} locale={locale}/>
       <LocalSectorPropertyDcfPanel key={operatingClass+'-dcf'} assetClass={operatingClass} locale={locale}/>
       <PersonalSectorValuationWorkbench key={assetClass} assetClass={assetClass} locale={locale}/>
       <PersonalLimitedInterestDcfPanel key={assetClass+'-rights'} assetClass={assetClass} locale={locale}/>
