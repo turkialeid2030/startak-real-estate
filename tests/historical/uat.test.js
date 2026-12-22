@@ -2,7 +2,7 @@
 
 const assert=require('assert');
 const {STATUS,EXTERNAL_STATUS,createUatPlan,verifyUatPlan,createExternalUatRecord,verifyExternalUatRecord,evaluateInternalUatReadiness,evaluateExternalUatForGateIngestion}=require('../../src/uat/human-uat-readiness');
-const SHA='1234567890abcdef1234567890abcdef12345678'; const AS_OF='2026-10-04T12:00:00.000Z'; let checks=0;
+const SHA=require('./workflow-fixture.cjs').revision('1234567890abcdef1234567890abcdef12345678'); const AS_OF='2026-10-04T12:00:00.000Z'; let checks=0;
 function check(fn){fn();checks++;}
 const scenarios=[
   {scenarioId:'UAT-DECISION-REVIEW',userRole:'AUTHORIZED_REAL_ESTATE_REVIEWER',expectedOutcomeRef:'EXPECTED-GOVERNED-DECISION-REVIEW'},
@@ -30,7 +30,7 @@ check(()=>assert.throws(()=>record(EXTERNAL_STATUS.SUPPLIED_VERIFIED,{unresolved
 const rejected=record(EXTERNAL_STATUS.REJECTED); const rr=evaluateExternalUatForGateIngestion({uatPlan:p,uatRecord:rejected,asOf:AS_OF}); check(()=>assert.strictEqual(rr.status,STATUS.REJECTED)); check(()=>assert.strictEqual(rr.humanUatApproved,false));
 const mismatch=record(EXTERNAL_STATUS.SUPPLIED_VERIFIED,{candidateHeadSha:'abcdefabcdefabcdefabcdefabcdefabcdefabcd'}); const mr=evaluateExternalUatForGateIngestion({uatPlan:p,uatRecord:mismatch,asOf:AS_OF}); check(()=>assert(mr.blockers.includes('C50_EXTERNAL_BINDING_MISMATCH:candidateHeadSha')));
 
-const {review}=require('../../tools/offline-qualification-review.cjs');
+const {review}=require('./workflow-fixture.cjs');
 const input={mode:'HISTORICAL',workflow:'RELEASE',revision:SHA,uatPlan:p,asOf:AS_OF,
  integration:{qualificationId:'fixture',candidateHeadSha:SHA,checks:[],evaluatedAt:AS_OF},
  release:{releaseCandidateId:'fixture',candidateHeadSha:SHA,frozenAt:AS_OF}};

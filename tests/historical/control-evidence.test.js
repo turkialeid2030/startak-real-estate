@@ -17,7 +17,7 @@ let checks = 0;
 function check(fn) { fn(); checks += 1; }
 function sha(value) { return crypto.createHash('sha256').update(String(value)).digest('hex'); }
 
-const commitSha = 'a'.repeat(40);
+const commitSha=require('./workflow-fixture.cjs').revision('a'.repeat(40));
 const upstreamReady = Object.freeze({ status: SECURITY_EVIDENCE_TRUST_STATUS.READY_FOR_INDEPENDENT_SECURITY_REVIEW });
 const upstreamHold = Object.freeze({ status: SECURITY_EVIDENCE_TRUST_STATUS.HOLD_ATTESTATION_EVIDENCE });
 const controlDefs = [
@@ -123,7 +123,7 @@ check(() => assert.strictEqual(verifySecurityQualificationEnvelope({ ...ready, r
 console.log(`WAVE_17A_SECURITY_QUALIFICATION=PASS checks=${checks}`);
 
 {
- const {review}=require('../../tools/offline-qualification-review.cjs');
+ const {review}=require('./workflow-fixture.cjs');
  const {createPerformanceEvidence}=require('../../src/qualification/performance-resilience');
  const {createCanonicalReleaseEvidence}=require('../../src/qualification/independent-release');
  const security=envelopeInput({});

@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {
   PLANNING_CONSTRAINT_TYPE,
   PLANNING_EVIDENCE_STATUS,
@@ -57,7 +57,7 @@ function stableClone(value) {
 }
 
 function sha256(value) {
-  return crypto.createHash('sha256').update(JSON.stringify(stableClone(value))).digest('hex');
+  return sha256Hex(JSON.stringify(stableClone(value)));
 }
 
 function deepFreeze(value) {

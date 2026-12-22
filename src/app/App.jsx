@@ -1425,6 +1425,7 @@ function storageFailureMessage(error, fallback) {
 // ============================================================
 // SAVED DEALS PANEL (multi-deal persistence)
 // ============================================================
+const LocalWorkflowReview = React.lazy(() => import('../components/LocalWorkflowReview.jsx'));
 const SavedDecisionReview = React.lazy(() => import('../components/SavedDecisionReview.jsx'));
 function DealsPanel({
   storageProvider,
@@ -1434,6 +1435,7 @@ function DealsPanel({
   onExportBackup, onImportBackup, backupMessage, restoreRecoveryRequired,
 }) {
   const { t, locale } = useLocale();
+  const [localReview,setLocalReview] = useState(false);
   const [reviewDeal,setReviewDeal] = useState(null);
   if (!open) return null;
   const savingInProgress=storageBusy||dealsLoading;
@@ -1461,12 +1463,21 @@ function DealsPanel({
           </button>
         </div>
 
-        {reviewDeal ? (
+        {localReview ? (
+          <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
+            <LocalWorkflowReview locale={locale} onBack={()=>setLocalReview(false)} />
+          </React.Suspense>
+        ) : reviewDeal ? (
           <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
             <SavedDecisionReview key={reviewDeal.id} deal={reviewDeal} provider={storageProvider}
               locale={locale} onBack={()=>setReviewDeal(null)} />
           </React.Suspense>
         ) : <>
+        <button type="button" data-testid="open-workflow-review" disabled={savingInProgress}
+          className="w-full mb-4 p-3 rounded-xl border text-sm font-semibold"
+          style={{ color: COLORS.brass, borderColor: COLORS.hairline }} onClick={()=>setLocalReview(true)}>
+          {locale==="en" ? "Review a local study or qualification file" : "مراجعة ملف دراسة أو تأهيل محليًا"}
+        </button>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.referenceStudies")}</div>
         <div className="flex gap-2 mb-5">
           <button

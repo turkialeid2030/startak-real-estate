@@ -89,3 +89,23 @@ even if an individual historic stage returns a positive status. The report does
 not authenticate records, call providers, save evidence or authorize actions.
 See tests/historical for synthetic input shapes and tests/historical/saved-review.e2e.cjs
 for a browser exercise using only a local server and synthetic saved records.
+
+### Local browser review
+
+In the advanced owner view, open **Saved deals → Review a local study or
+qualification file**. Use the same HISTORICAL JSON object described above.
+Choose an authorized, non-sensitive file of at most 2 MiB. The application
+reads the file on this device. It shows selected fields only and discards the
+review when you go back. There is no save, upload or approval action.
+
+Use the exact 40-character source revision displayed in the panel. If the
+build lacks a source revision the input is disabled. Do not relabel old
+evidence to satisfy this check. Revision matching does not authenticate
+evidence. HOLD_NOT_AUTHORIZED applies even when a stage is ready for review.
+
+To run the synthetic integration test, build a clean checkout with
+`STARTAK_SOURCE_COMMIT=$(git rev-parse HEAD) npm run build`. Serve dist on
+127.0.0.1:4252, then run `node tests/historical/workflow-review.e2e.cjs`
+with Playwright browsers installed. The test compares visible summaries
+to the offline tool, covers rejected inputs and checks for HTTP requests
+during review.

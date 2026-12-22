@@ -325,8 +325,8 @@ check(isolation.status === PLOT_FEASIBILITY_STATUS.HOLD_UPSTREAM_EVIDENCE, 'case
 console.log(`C9_GOVERNED_URBAN_CODE_PLOT_FEASIBILITY=PASS checks=${checks}`);
 
 const titleFixture=require('./title-fixture');
-const {review}=require('../../tools/offline-qualification-review.cjs');
-const revision='d'.repeat(40);
+const {review}=require('./workflow-fixture.cjs');
+const revision=require('./workflow-fixture.cjs').revision('d'.repeat(40));
 const title={caseId:CASE_ID,propertyRef:PROPERTY_REF,evidenceRecords:titleFixture.buildGoodEvidence(1000),
  policy:titleFixture.policy(),asOf:EVALUATED_AT};
 const plot={caseId:CASE_ID,propertyRef:PROPERTY_REF,planningEvidenceSet:planning,urbanCodeProfile:adoptedProfile,

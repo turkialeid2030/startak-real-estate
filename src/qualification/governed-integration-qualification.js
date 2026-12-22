@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto=require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 
 const RESULT=Object.freeze({PASS:'PASS',FAIL:'FAIL',NOT_EVALUATED:'NOT_EVALUATED'});
 const STATUS=Object.freeze({
@@ -25,7 +25,7 @@ const EXTERNAL_GATE=Object.freeze({
 const SHA256=/^[a-f0-9]{64}$/;
 const GIT_SHA=/^[a-f0-9]{40}$/;
 function canon(v){if(Array.isArray(v))return v.map(canon);if(v&&typeof v==='object')return Object.keys(v).sort().reduce((o,k)=>{o[k]=canon(v[k]);return o;},{});return v;}
-function hash(v){return crypto.createHash('sha256').update(JSON.stringify(canon(v))).digest('hex');}
+function hash(v){return sha256Hex(JSON.stringify(canon(v)));}
 function text(v,c){if(typeof v!=='string'||!v.trim())throw new Error(c);return v;}
 function sha256(v,c){if(typeof v!=='string'||!SHA256.test(v))throw new Error(c);return v;}
 function gitSha(v,c){if(typeof v!=='string'||!GIT_SHA.test(v))throw new Error(c);return v;}

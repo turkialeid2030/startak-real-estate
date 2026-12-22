@@ -3,7 +3,7 @@
 // LEG-026 historical replay only. Current release reviews must use
 // performance-resilience-qualification.js and independent measurements.
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 
 const PERFORMANCE_QUALIFICATION_STATUS = Object.freeze({
   READY_FOR_INDEPENDENT_RELEASE_QUALIFICATION: 'READY_FOR_INDEPENDENT_RELEASE_QUALIFICATION',
@@ -26,7 +26,7 @@ const PERFORMANCE_EVIDENCE_CLASS = Object.freeze({
 function req(v, f) { if (typeof v !== 'string' || !v.trim()) throw new TypeError(`${f} must be a non-empty string`); return v.trim(); }
 function ts(v, f) { const s = req(v, f); const m = strictCalendarDateMs(s); if (!Number.isFinite(m)) throw new TypeError(`${f} must be a timestamp`); return { s, m }; }
 function canon(v) { if (Array.isArray(v)) return v.map(canon); if (v && typeof v === 'object') return Object.keys(v).sort().reduce((a,k)=>{a[k]=canon(v[k]);return a;},{}); return v; }
-function hash(v) { return crypto.createHash('sha256').update(JSON.stringify(canon(v))).digest('hex'); }
+function hash(v) { return sha256Hex(JSON.stringify(canon(v))); }
 function isHash(v) { return typeof v === 'string' && /^[a-f0-9]{64}$/i.test(v); }
 
 function createPerformanceEvidence(input = {}) {

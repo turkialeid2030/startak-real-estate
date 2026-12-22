@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 
 const GIT_SHA_RE = /^[a-f0-9]{40}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/;
@@ -50,7 +50,7 @@ function canonicalize(value) {
   return value;
 }
 function stableJson(value) { return JSON.stringify(canonicalize(value)); }
-function sha256(value) { return crypto.createHash('sha256').update(typeof value === 'string' ? value : stableJson(value)).digest('hex'); }
+function sha256(value) { return sha256Hex(typeof value === 'string' ? value : stableJson(value)); }
 function requireText(value, code) { if (typeof value !== 'string' || value.trim() === '') throw new Error(code); return value.trim(); }
 function requireGitSha(value, code) { if (typeof value !== 'string' || !GIT_SHA_RE.test(value)) throw new Error(code); return value; }
 function requireSha256(value, code) { if (typeof value !== 'string' || !SHA256_RE.test(value)) throw new Error(code); return value; }

@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const { SECURITY_QUALIFICATION_STATUS, verifySecurityQualificationEnvelope } = require('../security/security-qualification-envelope.js');
 const { PERFORMANCE_QUALIFICATION_STATUS, verifyPerformanceResilienceQualification } = require('./performance-resilience.js');
 
@@ -15,7 +15,7 @@ const INDEPENDENT_RELEASE_STATUS = Object.freeze({
 
 function req(v,f){if(typeof v!=='string'||!v.trim())throw new TypeError(`${f} must be a non-empty string`);return v.trim();}
 function canon(v){if(Array.isArray(v))return v.map(canon);if(v&&typeof v==='object')return Object.keys(v).sort().reduce((a,k)=>{a[k]=canon(v[k]);return a;},{});return v;}
-function hash(v){return crypto.createHash('sha256').update(JSON.stringify(canon(v))).digest('hex');}
+function hash(v){return sha256Hex(JSON.stringify(canon(v)));}
 function isHash(v){return typeof v==='string'&&/^[a-f0-9]{64}$/i.test(v);}
 
 function createCanonicalReleaseEvidence(input={}){

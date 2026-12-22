@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const { SECURITY_EVIDENCE_TRUST_STATUS } = require('./security-evidence-trust-gate.js');
 
 const SECURITY_QUALIFICATION_STATUS = Object.freeze({
@@ -56,7 +56,7 @@ function canonicalize(value) {
 }
 
 function hashObject(value) {
-  return crypto.createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex');
+  return sha256Hex(JSON.stringify(canonicalize(value)));
 }
 
 function isSha256(value) {

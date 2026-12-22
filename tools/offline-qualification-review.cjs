@@ -136,7 +136,7 @@ function models(input,head){
 function review(input,head){
  try{
   if(typeof head!=='string'||!/^[a-f0-9]{40}$/.test(head)||input.revision!==head)return fail('REVISION');
-  if(input.mode==='HISTORICAL')return {...require('./linked-historical-review.cjs').linkedReview(input,head),revision:head,...limits};
+  if(input.mode==='HISTORICAL')return require('./linked-historical-review.cjs').linkedReview(input,head);
   if(input.mode==='Q02')return market(input,head);
   if(input.mode==='Q07')return models(input,head);
   return fail('UNKNOWN_MODE');

@@ -213,8 +213,8 @@ const withoutProfile = calculateStrategicAssetIntelligence(buildCase({ strategic
 assert.strictEqual(withoutProfile.status, STRATEGIC_ASSET_INTELLIGENCE_STATUS.NOT_AVAILABLE);
 assert.strictEqual(withoutProfile.strategicAssetIntelligenceCalculated, false);
 
-const revision='b'.repeat(40);
-const linked=require('../../tools/offline-qualification-review.cjs').review({
+const revision=require('./workflow-fixture.cjs').revision('b'.repeat(40));
+const linked=require('./workflow-fixture.cjs').review({
  mode:'HISTORICAL',workflow:'STRATEGIC',revision,operatingCase:JSON.parse(JSON.stringify(complete))
 },revision);
 assert.equal(linked.strategicStatus,result.status);

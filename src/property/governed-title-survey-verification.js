@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 const {
   EVIDENCE_SOURCE_ROLE,
   ADMISSIBILITY_TARGET,
@@ -61,7 +61,7 @@ function stableString(value) {
 }
 
 function sha256(value) {
-  return crypto.createHash('sha256').update(stableString(value)).digest('hex');
+  return sha256Hex(stableString(value));
 }
 
 function deepFreeze(value) {

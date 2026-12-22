@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const {sha256Hex}=require('../crypto/sha256');
 
 const CAPABILITY = 'C50_INTERNAL_HUMAN_UAT_READINESS_V1';
 const POLICY_VERSION = 'C50_UAT_HUMAN_APPROVAL_PREP_V1';
@@ -21,7 +21,7 @@ const COMMIT_RE = /^[a-f0-9]{40}$/i;
 const nonEmpty = (v) => typeof v === 'string' && v.trim().length > 0;
 const clean = (v) => nonEmpty(v) ? v.trim() : '';
 function stable(v) { if (Array.isArray(v)) return v.map(stable); if (!v || typeof v !== 'object') return v; return Object.keys(v).sort().reduce((o,k)=>{o[k]=stable(v[k]);return o;},{}); }
-function sha256(v) { return crypto.createHash('sha256').update(JSON.stringify(stable(v))).digest('hex'); }
+function sha256(v) { return sha256Hex(JSON.stringify(stable(v))); }
 function frozen(v) { if (!v || typeof v !== 'object' || Object.isFrozen(v)) return v; Object.values(v).forEach(frozen); return Object.freeze(v); }
 function iso(v, field) { if (!nonEmpty(v) || !Number.isFinite(Date.parse(v))) throw new TypeError(`${field} must be a valid date/time`); return new Date(v).toISOString(); }
 function commit(v, field) { const x=clean(v).toLowerCase(); if (!COMMIT_RE.test(x)) throw new TypeError(`${field} must be a 40-character Git commit SHA`); return x; }
