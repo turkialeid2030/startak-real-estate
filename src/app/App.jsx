@@ -919,6 +919,32 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
 // ============================================================
 // CASH FLOW TAB
 // ============================================================
+function FinancialMethodology({mode, results}) {
+  const { locale } = useLocale();
+  const en = locale === 'en';
+  const { getAboutMethodology } = require('../decision-governance/model-card');
+  const { buildCashflowTimingConvention } = require('../engines/financial/timing-conventions');
+  const about = getAboutMethodology(locale);
+  let timing;
+  if (results?.timingBasis && ['building', 'land'].includes(mode)) {
+    try {
+      timing = buildCashflowTimingConvention({
+        studyType: mode === 'building' ? STUDY_TYPE.EXISTING_BUILDING : STUDY_TYPE.LAND_DEVELOPMENT,
+        result: results,
+      });
+    } catch (error) {
+      if (error.message !== 'TIMING_BASIS_MISMATCH') throw error;
+    }
+  }
+  return <details data-testid="cashflow-methodology" className="mb-4 rounded-lg border border-slate-600 p-3 text-sm leading-relaxed">
+    <summary className="cursor-pointer">{en ? 'How cash flows are timed' : 'كيف تُحتسب توقيتات التدفقات النقدية؟'}</summary>
+    <p className="mt-2">{timing ? timing.disclosure[en ? 'en' : 'ar']
+      : (en ? 'Timing could not be confirmed for this result.' : 'تعذّر التحقق من توقيت التدفقات لهذه النتيجة.')}</p>
+    <p className="mt-2">{about.notice}</p>
+    <p>{en ? 'Decision methodology version' : 'إصدار منهجية القرار'} <bdi translate="no">{about.modelVersion}</bdi></p>
+  </details>;
+}
+
 function CashFlowTab({ mode, inputs, results, zakatCase }) {
   const { t } = useLocale();
   // R7: fmtSAR() is the global formatter, hardcoded to "ريال" -- it has no
@@ -969,6 +995,7 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
         <FinancialChartLoader kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} chartProps={{cashflows:activeCashflows,COLORS,isFiniteNumber}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("cashFlow.tableEyebrow")} title={t("cashFlow.tableTitle")}>
+        <FinancialMethodology mode={mode} results={results} />
         <CashFlowTable cashflows={activeCashflows} />
       </MetricGroup>
       <ZakatCashFlowPanel

@@ -15,6 +15,16 @@ for(const fixtureRef of corpus.cases){
   const result=calculateInvestmentCase(request);
   const expected=buildFinancialTimingBasis(studyType);
   assert.deepEqual(result.timingBasis,expected);
+  const {buildCashflowTimingConvention}=require('../../src/engines/financial/timing-conventions');
+  const timing=buildCashflowTimingConvention({studyType,result});
+  assert.equal(timing.financingModelApplied,Boolean(result.financingEngineVersion));
+  assert.equal(timing.npvConvention,expected.npvConvention);
+  assert.equal(timing.irrConvention,expected.irrConvention);
+  assert.equal(timing.transactionAuthorized,false);
+  assert.ok(timing.disclosure.ar && timing.disclosure.en);
+  assert.throws(()=>buildCashflowTimingConvention({studyType,result:{
+    ...result,timingBasis:{...expected,xirrUsed:true}}}),/TIMING_BASIS_MISMATCH/);
+  checks+=6;
   assert.equal(expected.periodsPerYear,1);
   assert.equal(expected.datedCashflowMethod,false);
   assert.equal(expected.xirrUsed,false);
@@ -39,3 +49,10 @@ for(const fixtureRef of corpus.cases){
   }
 }
 console.log('FINANCIAL_TIMING_BASIS_DISCLOSURE_P26=PASS checks='+checks+' reference=VALIDATION_ONLY');
+
+const {getAboutMethodology,buildModelCardVerification}=require('../../src/decision-governance/model-card');
+assert.notEqual(getAboutMethodology('ar-SA').notice,getAboutMethodology('en-US').notice);
+const card=buildModelCardVerification({regressionTestCount:0,lastVerifiedCommit:'a'.repeat(40),validationStatus:'VERIFIED'});
+assert.equal(card.independentlyVerified,false);
+assert.equal(card.validationStatus,'REVIEW_PENDING');
+assert.equal(card.transactionAuthorized,false);
