@@ -6,14 +6,16 @@ const fs=require('node:fs');
 const path=require('node:path');
 const EXPECTED_HEADER='id,old,source_blob,versions,domain,modern_anchor,status,inspection,priority,acceptance';
 const STATUS={
- MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:15,
- RESTORED_SOURCE_PARITY_UNVERIFIED:31,
+ MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:13,
+ RESTORED_SOURCE_PARITY_UNVERIFIED:33,
  OLD_STAGING_CONTRACT_NOT_PRODUCTION_VAULT:10,
  SAFE_RETIREMENT_REVIEW:1,
 };
 // Explicit reviewed restoration allowlist. Historic blob IDs identify
 // source origins, not byte identity or functional parity of modern code.
 const RESTORED=Object.freeze(Object.fromEntries(Object.entries({
+ "LEG-030":{"path":"src/replay/historical-replay-readiness.js","sourceBlob":"a066c7b9e443b832fd5909d49e978f7ccd86562e","modernAnchor":"src/market/appraisal-market-validation.js"},
+ "LEG-031":{"path":"src/replay/saudi-historical-cohort.js","sourceBlob":"dc57978c1cca473a50f96c18a58f8762a1f99899","modernAnchor":"src/market/appraisal-market-validation.js"},
  "LEG-005":{"path":"src/app/specialist-document-intake.js","sourceBlob":"5ff016ebd8cc1a57fb953b08cc4ea8ed49deda40","modernAnchor":"src/components/SpecialistDocumentHashPanel.jsx"},
  "LEG-006":{"path":"src/app/specialist-live-hold.js","sourceBlob":"ee4eb137f468f1ae55358356f5f4ca9f57630e81","modernAnchor":"src/components/SpecialistEvidenceReview.jsx"},
  "LEG-007":{"path":"src/app/specialist-reference-intake.js","sourceBlob":"0e17f6d4e2037974a525505303528487778a0433","modernAnchor":"src/components/SpecialistEvidenceIntakePanel.jsx"},
