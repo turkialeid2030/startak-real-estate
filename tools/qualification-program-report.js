@@ -20,10 +20,33 @@ if(process.argv[2]){
    console.error('Evidence metadata index invalid or exceeds 64 KiB; provide a sanitized index only.');
    process.exit(2);
  }
- evidence=JSON.parse(fs.readFileSync(evidencePath,'utf8'));
+ try { evidence=JSON.parse(fs.readFileSync(evidencePath,'utf8')); }
+ catch { console.error('EVIDENCE_INDEX_UNREADABLE');process.exit(2); }
 }
-const status=assessQualificationProgram(program,evidence);
-console.log(JSON.stringify(status,null,2));
+// The reporting day and evidence slots must match the acquisition pack.
+// Old unbound metadata can be inventoried, never attributed to this checkout.
+const pack=require('./qcr-evidence-acquisition').execute([]);
+if(pack.status!=='REQUEST_PACK_READY_NOT_SENT') {
+ console.error('QCR_REQUEST_PACK_UNAVAILABLE');process.exit(2);
+}
+let head=null;
+try {
+ const git=require('node:child_process').execFileSync;
+ const revision=git('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+ if(/^[a-f0-9]{40}$/.test(revision))head=revision;
+} catch { /* Source archive without a checkout. */ }
+const status=assessQualificationProgram(program,evidence,{asOf:pack.asOf});
+const missing=new Set(status.missingEvidenceIds||[]);
+const coverage=status.status!=='HOLD_NOT_AUTHORIZED'?[]:pack.requests.map(({requestId,streamId})=>{
+ const row=evidence[requestId];
+ const state=missing.has(requestId)?'MISSING_OR_INVALID':
+  !head||!row.candidateCommit?'UNBOUND_METADATA':
+  row.candidateCommit===head?'MATCHED_UNVERIFIED':'OTHER_REVISION';
+ return {requestId,streamId,state};
+});
+console.log(JSON.stringify({...status,asOf:pack.asOf,checkoutHead:head,coverage,
+ matchedUnverified:coverage.filter(item=>item.state==='MATCHED_UNVERIFIED').length,
+ acceptanceGranted:false},null,2));
 // HOLD due to genuine outstanding external evidence is a correct program
 // state, not a software-test failure. Invalid policy must fail.
 if(status.status==='INVALID_PROGRAM'||status.status==='INVALID_EVIDENCE_INDEX')process.exitCode=2;
