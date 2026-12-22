@@ -8,7 +8,7 @@ const path=require('node:path');
 const {Pool}=require('pg');
 const {makePostgresCustodyStore}=require('../src/market/postgres-custody-store');
 const chain=require('../src/market/signed-evidence-custody');
-const {makeDisposableWitness}=require('./disposable-witness.cjs');
+const {makeRecoveryCustodian}=require('./disposable-recovery-custodian.cjs');
 const inventory=require('../src/market/signed-restore-inventory');
 const {makeCustodyReviewHandler,issuerBytes,approvalBytes}=require('../src/market/custody-review');
 
@@ -71,7 +71,7 @@ async function run(){
  const command=(name,args)=>execFileSync(path.join(bin,name),args,{env,stdio:['ignore','pipe','pipe']});
  const evidence={revision,localOnly:true,synthetic:true,productionAuthorized:false,
   independentlyQualified:false,decision:'HOLD_NOT_AUTHORIZED',steps:[],witnessRecoveries:[]};
- const service=makeDisposableWitness(rootDir,revision);
+ const service=makeRecoveryCustodian(rootDir,revision);
  let active,pool,store;
  const dump=path.join(rootDir,'backup.dump');
  const connection=['-h',rootDir,'-p',String(port),'-U','postgres','-d',database];
@@ -117,6 +117,8 @@ async function run(){
   assert.deepEqual([...results].sort(),[false,true]);
   const winner=contenders[results.indexOf(true)];
   await service.provision(scope,winner.checkpoint);
+  assert.equal(await service.resolve({tenantId:other.tenantId,signerKeyRef:service.id}),null);
+  assert.equal(await service.resolve({tenantId,signerKeyRef:'UNKNOWN'}),null);
   const review=reviewFixture(revision,winner.checkpoint,service);
   await review(store,writer,true);
   await assert.rejects(service.loadReceipt({scope:other,challenge:'a'.repeat(64)}),/WITNESS_REFUSED/);
@@ -171,6 +173,14 @@ async function run(){
   assert.equal(await write(scope,contenders[results.indexOf(false)],first),false);
   evidence.steps.push('STALE_APPEND_REFUSED_AFTER_RESTORE');
   evidence.restoreAndReviewMs=Math.round(performance.now()-restore);
+  await service.dispose();
+  await assert.rejects(service.restore(),/CUSTODIAN_OFFLINE/);
+  assert.equal(await service.resolve({tenantId,signerKeyRef:service.id}),null);
+  await review(store,writer,false);
+  evidence.steps.push('CUSTODIAN_EXIT_HOLDS_REVIEW');
+  evidence.custodian={separateProcess:true,registrationPinned:true,
+   wrongTenantRejected:true,unknownSignerRejected:true,closedReviewHeld:true,
+   externalIdentityVerified:false,hostLossRecoveryTested:false};
   evidence.backupSha256=backupRef;
   evidence.completedAt=new Date().toISOString();
  }finally{

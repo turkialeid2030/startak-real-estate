@@ -1,7 +1,7 @@
 'use strict';
 // Local test fixture only. The child has no database connection or network
 // endpoint. Only synthetic checkpoint data is persisted, with an encrypted
-// signing key. The recovery secret and snapshot pin live in the test parent.
+// signing key. The recovery secret and snapshot pin live in the custodian process.
 const assert=require('node:assert/strict');
 const {fork}=require('node:child_process');
 const crypto=require('node:crypto');

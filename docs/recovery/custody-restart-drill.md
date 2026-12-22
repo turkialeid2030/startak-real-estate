@@ -27,22 +27,30 @@ document contents or exercise a remote witness.
 
 ## Witness recovery boundary
 
-A separate local Node process generates an ephemeral witness identity. It
-stores the synthetic checkpoint and an encrypted PKCS#8 signing key in a
-private file outside the database. The parent pins the snapshot digest and
-public key. The parent keeps the random test passphrase in memory and
-passes it over private IPC. No key material is included in the report.
+Three local Node processes have distinct roles:
 
-At each of the three database stages the drill waits for the witness
-process to exit, confirms the review stays on hold, then starts a fresh
-process with only the backup path, digest and passphrase. The child must
-recover the original identity and sign a new challenge against the stored
-checkpoint. The drill also checks an absent backup and a different tenant
-scope. The first-stage timer excludes the missing-backup test.
+1. The drill runs the review handler. It pins the initial public registration
+   and checks it on every recovery. Its IPC interface has no operation for
+   obtaining the signing key or recovery passphrase.
+2. The disposable custodian generates a random test passphrase, retains the
+   snapshot digest, starts the witness and passes recovery inputs directly
+   to it over a private child channel.
+3. The witness generates an ephemeral signing identity and writes a synthetic
+   checkpoint and an encrypted PKCS#8 signing key outside the database. On
+   restart it reads that file, then signs a fresh challenge. No key material
+   is included in the report.
 
-All records and authorities are synthetic. Both processes run under the
-same local OS account. The parent, reviewer, issuer registry and recovery
-passphrase remain available during the test. This does not establish
-managed key recovery, a separate identity provider, machine-loss recovery,
-an independent witness service or production readiness. Timings include
-local assertions and are not recovery objectives. No result authorizes release.
+At each database stage the custodian waits for the witness to exit. The
+review must hold until a new process recovers the pinned identity and
+confirms the checkpoint. The drill also checks an absent backup, a different
+tenant and an unknown signer. Finally the custodian exits. A new recovery
+request must fail and the review must stay on hold even though the database
+is still available. No replacement authority is created.
+
+All records and authorities are synthetic. The processes share an OS
+account. This tests process separation, not independent administrative
+control. The custodian remains alive during the three recoveries. Its own
+exit discards the test recovery secret. The test cannot establish durable
+managed key recovery, external identity, host-loss resilience or production
+readiness. Timings include local assertions and are not recovery objectives.
+No result authorizes release.
