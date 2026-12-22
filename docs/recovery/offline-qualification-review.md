@@ -32,3 +32,14 @@ node tools/offline-qualification-review.cjs < "$LOCAL_REVIEW_FILE"
 يحتوي segmentCounts على أعداد الشرائح المتجاوزة لحد الخطأ وحده p90Only أو الانحياز وحده biasOnly أو كليهما both. مجموعها يساوي failedSegments. لا تورد الأداة أسماء الشرائح أو معرفات العقارات. يُحسب نقص حجم العينة بصورة منفصلة وقد يتداخل مع هذه الأعداد.
 
 يقبل حقل «أدنى نسبة إجابات صحيحة لكل فئة» في واجهة مراجعة المشروع نسبة مئوية، فتعادل 95 في الواجهة القيمة 0.95 في minimumClassRecall للأداة المحلية. يظهر اسم الفئة التي لم تستوف الحد في التشخيصات. ينطبق شرط الفئة على اجتياز فحص العينة، ويبقى ترتيب الدقة والتكلفة العام منفصلًا.
+
+Q07 reports matchedPairs for each pair of models across disjoint batches.
+The left and right IDs use lexical order even if a later batch reverses
+the roster. Counts include abstentions compared with the reference label.
+They do not alter per-batch holds, cost limits or independent review.
+
+LEG-026 in src/qualification/performance-resilience.js is for local historical
+replay only. Rebuild from measurements. A matching record digest does not
+establish recency or independent review. Age runs from observation time,
+and the preparer and reviewer must differ. Use the current
+performance-resilience-qualification.js contract for new qualification work.

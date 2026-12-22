@@ -13,7 +13,7 @@ const good=verifyLegacyManifest(source,{fileExists:exists});
 assert.equal(good.sourcePaths,57);
 assert.equal(good.uniqueSourcePaths,57);
 assert.equal(good.modernAnchorsPresent,46);
-assert.equal(good.restoredSourcePaths,34);
+assert.equal(good.restoredSourcePaths,35);
 assert.equal(good.oldStagingNotProduction,10);
 assert.equal(good.oldCryptoRequiresRetirement,1);
 assert.equal(good.equivalentFeaturesVerified,0);
@@ -71,7 +71,7 @@ for(const blob of ["5ff016ebd8cc1a57fb953b08cc4ea8ed49deda40", "ee4eb137f468f1ae
  assert.ok(source.includes(blob));
  rejects(source.replace(blob,'e'.repeat(40)),'RESTORED_SOURCE_BLOB_MISMATCH');
 }
-for(const blob of ['db382a78ad46327447273edfe9ed4bdacacef963','a066c7b9e443b832fd5909d49e978f7ccd86562e','dc57978c1cca473a50f96c18a58f8762a1f99899']){
+for(const blob of ['b8d0dd612f13f183335e7555251502da8dbb41dd','db382a78ad46327447273edfe9ed4bdacacef963','a066c7b9e443b832fd5909d49e978f7ccd86562e','dc57978c1cca473a50f96c18a58f8762a1f99899']){
  rejects(source.replace(blob,'e'.repeat(40)),'RESTORED_SOURCE_BLOB_MISMATCH');
 }
-console.log('LEGACY_57_MANIFEST_INTEGRITY=PASS rows=57 modern_anchors=46 restored_unqualified=34 old_staging=10 safe_retire=1 parity_unverified=true land_restoration_negatives=4');
+console.log('LEGACY_57_MANIFEST_INTEGRITY=PASS rows=57 modern_anchors=46 restored_unqualified=35 old_staging=10 safe_retire=1 parity_unverified=true land_restoration_negatives=4');

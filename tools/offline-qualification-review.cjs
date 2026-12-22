@@ -78,7 +78,7 @@ function models(input,head){
   return fail('INVALID_RECALL_LIMIT');
  if(!Array.isArray(batches)||batches.length<2||batches.length>50)return fail('BATCH_COUNT');
  const ids=new Set(),references=new Set();
- const scores=new Map();
+ const scores=new Map(),matched=new Map();
  let task,roster;
  for(const runs of batches){
   if(!Array.isArray(runs)||runs.length<2||runs.length>20)return fail('MODEL_COUNT');
@@ -93,6 +93,18 @@ function models(input,head){
    ids.add(item.id);
   }
   const result=compareReviews({...input.thresholds,runs});
+  // A roster can arrive in a different order in each batch.
+  for(const pair of result.pairs){
+   const swapped=pair.left>pair.right;
+   const [left,right]=swapped?[pair.right,pair.left]:[pair.left,pair.right];
+   const key=JSON.stringify([left,right]);
+   const total=matched.get(key)||{left,right,bothCorrect:0,leftOnly:0,rightOnly:0,bothWrong:0};
+   total.bothCorrect+=pair.bothCorrect;
+   total.bothWrong+=pair.bothWrong;
+   total.leftOnly+=swapped?pair.rightOnly:pair.leftOnly;
+   total.rightOnly+=swapped?pair.leftOnly:pair.rightOnly;
+   matched.set(key,total);
+  }
   for(const {score,screening} of result.details){
    const lowest=screening.worstClassRecall;
    const id=score.modelId;
@@ -109,7 +121,7 @@ function models(input,head){
   }
  }
  const summaries=[...scores.values()];
- return {...limits,revision:head,task,batches:batches.length,minimumClassRecall,summaries,
+ return {...limits,revision:head,task,batches:batches.length,minimumClassRecall,summaries,matchedPairs:[...matched.values()],
   offlineOnly:summaries.filter(s=>!s.batchesHeld&&s.costMicros<=input.thresholds.maxCostMicros).map(s=>s.modelId)};
 }
 

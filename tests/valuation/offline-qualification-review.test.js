@@ -146,3 +146,19 @@ test('Q07 measures the weakest class in every batch, with inclusive boundaries',
   assert.equal(run(f).reason,'INVALID_RECALL_LIMIT');
  }
 });
+test('Q07 matched decisions stay aligned across changes in model order',()=>{
+ const task=CANDIDATES[0].tasks[0];
+ const models=CANDIDATES.filter(m=>m.tasks.includes(task)).slice(0,2);
+ const f=samples(task,models);
+ f.batches[1][0].outputs[0].answer='ABSTAIN';
+ for(const r of f.batches[0])r.outputs[1].answer='ABSTAIN';
+ f.batches[1].reverse();
+ const {matchedPairs}=run(f);
+ assert.equal(matchedPairs.length,1);
+ const [p]=matchedPairs;
+ assert.deepEqual([p.left,p.right],models.map(m=>m.id).sort());
+ assert.equal(p.bothWrong,1);
+ assert.equal(p.bothCorrect,4);
+ assert.equal(p.leftOnly,Number(p.left===models[1].id));
+ assert.equal(p.rightOnly,Number(p.right===models[1].id));
+});
