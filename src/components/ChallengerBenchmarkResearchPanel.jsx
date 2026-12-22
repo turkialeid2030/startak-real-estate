@@ -1,5 +1,5 @@
 import DiagnosticText from './DiagnosticText.jsx';
-import React,{useState} from 'react';
+import React,{useState,useRef} from 'react';
 const ResearchCsvUpload=require('./ResearchCsvUpload');
 const {MODEL_IDS,parseChallengerCsv,evaluateChallengers}=
  require('../market/challenger-benchmark-research');
@@ -11,17 +11,26 @@ export default function ChallengerBenchmarkResearchPanel(){
  const L=value=>researchSourceLabel(value,locale);
  const fmt=value=>researchNumber(value,locale);
  const [result,setResult]=useState(()=>evaluateChallengers());
+ const latest=useRef(0);
  const [notice,setNotice]=useState('');
  async function onFile(file){
   if(!file)return;
+  const request=++latest.current;
+  setResult(evaluateChallengers());setNotice('');
   if(file.size>MAX_CSV_BYTES){setNotice({ar:'حجم الملف غير مسموح',en:'CSV exceeds the size limit'});return;}
   try{
    const parsed=parseChallengerCsv(await file.text());
+   if(request!==latest.current)return;
+   if(parsed.rejected.length){
+    setNotice({ar:'توقفت المقارنة لتفادي استبعاد صفوف من العينة. راجع الأسطر '+parsed.rejected.map(x=>x.row).slice(0,20).join('، '),
+     en:'Comparison held to preserve the cohort. Check lines '+parsed.rejected.map(x=>x.row).slice(0,20).join(', ')});
+    return;
+   }
    const evaluated=evaluateChallengers({observations:parsed.records});
    setResult(evaluated);
    setNotice({ar:'سجلات مقبولة '+parsed.records.length+'؛ مرفوضة '+parsed.rejected.length+'؛ حالة الموازنة: بحثية غير معتمدة. النتائج رياضية بحثية وليست دقة سوقية معتمدة.',
     en:'Accepted '+parsed.records.length+'; rejected '+parsed.rejected.length+'; comparison status: research-only. Research mathematics only; market accuracy is not independently validated.'});
-  }catch{setNotice({ar:'تعذرت مقارنة النماذج؛ تحقق من أعمدة الملف وأسعار التنفيذ والتواريخ.',en:'Model comparison failed; check CSV columns, executed prices, and dates.'});}
+  }catch{if(request!==latest.current)return;setNotice({ar:'تعذرت مقارنة النماذج؛ تحقق من أعمدة الملف وأسعار التنفيذ والتواريخ.',en:'Model comparison failed; check CSV columns, executed prices, and dates.'});}
  }
  return <section data-testid="challenger-benchmark-research" dir={en?'ltr':'rtl'}
   className="mt-5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-slate-700 bg-slate-950 p-4 text-slate-100">
@@ -39,14 +48,23 @@ export default function ChallengerBenchmarkResearchPanel(){
   {result.status==='RESEARCH_MATH_ONLY_EXTERNAL_VERIFICATION_REQUIRED'&&
    <div className="mt-3 w-full min-w-0 overflow-x-auto">
     <table className="min-w-[650px] w-full text-xs" style={{textAlign:en?'left':'right'}}><thead><tr>
-     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{L("MAE ر.س")}</th><th>MdAPE %</th>
+     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{L("MAE ر.س")}</th><th>MAPE %</th><th>MdAPE %</th>
+     <th>{en?'Signed bias (SAR)':'الانحياز بالريال'}</th><th>{en?'Outside ±10%':'خارج نطاق ±10٪'}</th>
      <th>{L("ضمن هامش 10%")}</th><th>{L("تكلفة المهمة الناجحة ر.س")}</th>
     </tr></thead><tbody>
      {Object.entries(result.metricsByModel).map(([id,v])=><tr key={id}>
       <td>{id}</td><td>{fmt(v.sampleSize)}</td><td>{fmt(v.maeSar)}</td>
-      <td>{fmt(v.medianApePct)}</td><td>{fmt(v.within10Pct)}%</td>
+      <td>{fmt(v.mapePct)}</td><td>{fmt(v.medianApePct)}</td>
+      <td>{fmt(v.biasSar)}</td><td>{fmt(v.outside10Count)}</td><td>{fmt(v.within10Pct)}%</td>
       <td>{fmt(v.costPerCorrectCompletedTaskSar)}</td>
      </tr>)}</tbody></table>
+    <p className="my-2 text-xs">{en?'Bias = prediction minus sale price. Cases follow the first appearance of each property.':'الانحياز هو التقدير ناقص سعر البيع. ترقيم الحالات بحسب أول ظهور للعقار.'}</p>
+    {Object.entries(result.metricsByModel).map(([id,v])=><details key={id} className="text-xs">
+     <summary className="cursor-pointer py-3">{id} · {en?'Cases outside ±10%':'الحالات خارج نطاق ±10٪'} ({v.outside10Count})</summary>
+     <ol data-testid="benchmark-misses" className="max-h-52 overflow-auto">
+      {v.caseErrors.filter(x=>!x.within10).map(x=><li key={x.row}>#{x.row+1} · <bdi>{fmt(x.signedErrorSar)}</bdi> {en?'SAR':'ر.س'} · <bdi>{fmt(x.apePct)}%</bdi></li>)}
+     </ol>
+    </details>)}
    </div>}
   {notice&&<p role="status" data-testid="challenger-import-status"
    className="mt-2 text-xs text-sky-200">{en?notice.en:notice.ar}</p>}

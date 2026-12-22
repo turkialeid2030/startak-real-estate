@@ -73,7 +73,19 @@ function compareReviews(options){
     }
     const calibration=bins.map((b,i)=>({lower:i/5,upper:(i+1)/5,count:b.count,
       meanConfidence:b.count?b.confidence/b.count:null,accuracy:b.count?b.correct/b.count:null}));
-    return {score,excluded,calibration};
+    // Correct abstentions count toward overall accuracy, never answered accuracy.
+    const byLabel=Object.fromEntries(['SUPPORTED','CONTRADICTED','ABSTAIN'].map(k=>[k,{count:0,correct:0}]));
+    for(const row of run.outputs){
+      const expected=truth.get(row.id);
+      byLabel[expected].count++;
+      byLabel[expected].correct+=Number(row.answer===expected);
+    }
+    for(const label of Object.values(byLabel))label.recall=label.count?label.correct/label.count:null;
+    const answered=score.count-score.abstentions;
+    const correctAnswers=score.correct-byLabel.ABSTAIN.correct;
+    const coverage={byLabel,answered,correctAnswers,answeredAccuracy:answered?correctAnswers/answered:null,
+      costPerCorrectAnswerMicros:correctAnswers?score.costMicros/correctAnswers:null};
+    return {score,excluded,calibration,coverage};
   });
   const outputs=runs.map(run=>new Map(run.outputs.map(r=>[r.id,r.answer])));
   const disagreements=runs[0].cases.flatMap(c=>{

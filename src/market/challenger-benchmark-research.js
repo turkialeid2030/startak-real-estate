@@ -2,6 +2,7 @@
 // Mathematically fair same-cohort model-challenger sandbox.
 // Reuses STARTAK independent holdout calculator but DOES NOT independently
 // authenticate any externally supplied sale price or claim a calibrated model.
+const {errorAt,segments}=require('./paired-errors');
 const {calculateResearchErrorMetrics}=require('./appraisal-market-validation');
 const {rowsFromCsv,MAX_CSV_BYTES}=require('./public-dataset-import');
 const VERSION='STARTAK_CHALLENGER_SANDBOX_V1';
@@ -42,8 +43,8 @@ function parseChallengerCsv(csv){
   const bad= !MODEL_IDS.includes(x.modelId)||!x.propertyRef||x.propertyRef.length>120||
    !x.assetType||x.assetType.length>90||!x.city||x.city.length>120||
    !x.district||x.district.length>120||!predictedAsOf||!executionDate||
-   predictedAsOf>executionDate||!(prediction>0)||!(executed>0)||
-   prediction>1e15||executed>1e15||Number.isNaN(runCost)||
+   predictedAsOf>=executionDate||!(prediction>0)||!(executed>0)||
+   prediction>1e13||executed>1e13||Number.isNaN(runCost)||
    (runCost!==null&&(runCost<0||runCost>1e7))||
    Number.isNaN(rangeLow)||Number.isNaN(rangeHigh)||
    (rangeLow===null)!==(rangeHigh===null)||
@@ -68,7 +69,7 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
   !Array.isArray(trainingPropertyRefs)){
   hold.reasons.push('BENCHMARK_CONTRACT_INVALID');return hold;}
  if(!observations.length){hold.reasons.push('NO_BENCHMARK_ROWS');return hold;}
- const models=[...new Set(observations.map(x=>x.modelId))].sort();
+ const models=[...new Set(observations.map(x=>x?.modelId))].sort();
  if(models.length<2||models.some(m=>!MODEL_IDS.includes(m))){
   hold.reasons.push('AT_LEAST_TWO_SUPPORTED_MODELS_REQUIRED');return hold;}
  hold.models=models;
@@ -76,9 +77,10 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
  const subjectIdentity=new Map(),subjectCaseCount=new Map();
  for(let i=0;i<observations.length;i++){
   const r=observations[i];
-  if(!r||!models.includes(r.modelId)||!(r.predictedValueSar>0)||
+  if(!r||!models.includes(r.modelId)||!Number.isFinite(r.predictedValueSar)||r.predictedValueSar>1e13||!(r.predictedValueSar>0)||
+     !Number.isFinite(r.executedPriceSar)||r.executedPriceSar>1e13||
      !(r.executedPriceSar>0)||!date(r.predictedAsOf)||!date(r.executionDate)||
-     r.predictedAsOf>r.executionDate||!r.propertyRef||training.has(norm(r.propertyRef))||
+     r.predictedAsOf>=r.executionDate||!r.propertyRef||training.has(norm(r.propertyRef))||
      !r.assetType||!r.city||!r.district||
      (r.rangeLowSar!==null&&r.rangeLowSar!==undefined&&
        (!(r.rangeLowSar>0)||!(r.rangeHighSar>0)||
@@ -116,8 +118,8 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
   if(!math||math.count!==cases.size){
    hold.reasons.push('SANDBOX_METRICS_REJECTED_'+modelId);return hold;
   }
-  const success=rows.filter(r=>Math.abs(r.predictedValueSar-r.executedPriceSar)/
-    r.executedPriceSar<=0.10).length;
+  const success=math.within10Count;
+  const caseErrors=rows.map((r,i)=>errorAt(r.predictedValueSar,r.executedPriceSar,i));
   const hasCosts=rows.every(r=>typeof r.runCostSar==='number'&&Number.isFinite(r.runCostSar));
   const withBounds=rows.filter(r=>Number.isFinite(r.rangeLowSar)&&Number.isFinite(r.rangeHighSar));
   const intervalCoveragePct=withBounds.length===rows.length?
@@ -126,7 +128,8 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
   hold.metricsByModel[modelId]={
    sampleSize:rows.length,maeSar:math.maeSar,
    mapePct:math.mapePct,medianApePct:math.medianApePct,
-   within10Pct:success/rows.length*100,
+   within10Pct:math.within10Pct,biasSar:math.biasSar,outside10Count:math.outside10Count,
+   caseErrors,segments:segments(rows,caseErrors,minimum),
    indicativeIntervalCoveragePct:intervalCoveragePct,
    intervalReportedCases:withBounds.length,
    costPerCorrectCompletedTaskSar:hasCosts&&success?

@@ -277,8 +277,11 @@ function ModelReview({t}){
           comparison.eligible.length?<>{t('للمراجعة البحثية فقط','Offline review only')} · <bdi translate="no">{comparison.eligible.map(s=>s.modelId).join(' · ')}</bdi></>:t('لا نتيجة مؤهلة','No eligible result')}</p>
         {comparison&&<details data-review="diagnostics" className="rounded-lg border border-slate-600 p-3">
           <summary className="cursor-pointer">{t('تفاصيل الاستبعاد والاختلاف','Exclusions and disagreements')} · {comparison.disagreements.length}</summary>
-          {comparison.details.map(({score,excluded,calibration})=><div key={score.modelId} className="my-3 break-words">
+          {comparison.details.map(({score,excluded,calibration,coverage})=><div key={score.modelId} className="my-3 break-words">
             <bdi translate="no">{score.modelId}</bdi> · {excluded.length?excluded.map(k=>reasonLabels[k]).join(' · '):t('مؤهل للمقارنة','Eligible for review')}
+            <p>{t('الإجابات دون الامتناع','Non-abstaining answers')} {coverage.answered}/{score.count} · {t('دقتها','Accuracy on answers')} {coverage.answeredAccuracy===null?'—':(100*coverage.answeredAccuracy).toFixed(1)+'%'}</p>
+            <p>{t('التكلفة لكل إجابة صحيحة بأجزاء المليون من الدولار','USD micros per correct answer')} {coverage.costPerCorrectAnswerMicros?.toFixed(2)??'—'}</p>
+            {Object.entries(coverage.byLabel).map(([label,item])=><p key={label}><bdi translate="no">{label}</bdi> · {item.count?item.correct+'/'+item.count:'—'}</p>)}
             {calibration.filter(b=>b.count).map(b=><p key={b.lower}>
               {t('عدد العينات','Samples')} {b.count} · {t('متوسط الثقة','Mean confidence')} {(100*b.meanConfidence).toFixed(1)}% · {t('الدقة','Accuracy')} {(100*b.accuracy).toFixed(1)}%
             </p>)}

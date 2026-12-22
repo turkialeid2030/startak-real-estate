@@ -103,6 +103,7 @@ async function exercise(browser,locale,width){
     await ai('diagnostics').locator('summary').click();
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missed abstention':'إخفاق في الامتناع'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Sample 1':'عينة 1'));
+    assert.ok((await ai('diagnostics').textContent()).includes(en?'Non-abstaining answers':'الإجابات دون الامتناع'));
     await ai('maxCostMicros').fill('9');
     assert.equal(await ai('ranking').textContent(),en?'No eligible result':'لا نتيجة مؤهلة');
     await ai('clear').click();
@@ -152,6 +153,21 @@ async function exercise(browser,locale,width){
     assert.deepEqual(await study('result').locator('[data-user-content]').allTextContents(),['market','sample']);
     assert.ok(!(await study('result').textContent()).includes('نص يحتاج استكمال التعريب'));
     assert.ok(await panel.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'panel overflow');
+    const challenger=page.getByTestId('challenger-benchmark-research');
+    const header='modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate';
+    const records=Array.from({length:30},(_,i)=>['STARTAK','GREM_AI'].map(model=>
+      [model,'SYN-'+i,'OFFICE','Riyadh','District','2026-01-01',i?100:120,100,'2026-02-01'].join(','))).flat();
+    async function upload(rows){
+      await page.getByTestId('challenger-csv').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',
+        buffer:Buffer.from([header,...rows].join('\n'))});
+    }
+    await upload(records);
+    await challenger.locator('table').waitFor({state:'attached'});
+    assert.equal(await challenger.locator('tbody tr').count(),2);
+    assert.equal(await challenger.getByTestId('benchmark-misses').locator('li').count(),2);
+    await upload([...records,records[0].replace('120','bad')]);
+    await challenger.locator('table').waitFor({state:'detached'});
+    await challenger.getByTestId('challenger-import-status').filter({hasText:en?'held':'توقفت'}).waitFor({state:'attached'});
     console.log('PASS',locale,width);
   }finally{await context.close();}
 }
