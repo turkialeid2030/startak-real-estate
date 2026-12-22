@@ -108,9 +108,14 @@ test('Q02 opposite biases cannot hide segment failure, even with zero pooled bia
  assert.equal(ok.worstSegmentAbsoluteBias,.1);
  f.validationPolicy.maxSegmentAbsoluteBias=.099;
  assert.equal(run(f).failedSegments,2);
+ assert.deepEqual(run(f).segmentCounts,{biasOnly:2,p90Only:0,both:0});
  assert.equal(run(f).screen,'HOLD_INDEPENDENT_PERFORMANCE');
  f.validationPolicy.maxSegmentAbsoluteBias=.1;
  f.validationPolicy.maxSegmentP90=.09;
+ assert.equal(run(f).failedSegments,2);
+ assert.deepEqual(run(f).segmentCounts,{biasOnly:0,p90Only:2,both:0});
+ f.validationPolicy.maxSegmentAbsoluteBias=.09;
+ assert.deepEqual(run(f).segmentCounts,{biasOnly:0,p90Only:0,both:2});
  assert.equal(run(f).failedSegments,2);
  for(const v of [-1,null,'0.1',NaN,Infinity]){
   f.validationPolicy.maxSegmentP90=v;

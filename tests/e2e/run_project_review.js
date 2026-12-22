@@ -102,6 +102,10 @@ async function exercise(browser,locale,width){
     assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
     assert.ok((await ai('sample-screen').textContent()).includes(en?'No qualifying sample':'لا توجد عينة مؤهلة'));
     await ai('diagnostics').locator('summary').click();
+    await ai('minimumClassRecall').fill('100');
+    assert.equal(await ai('low-recall').count(),1);
+    await ai('minimumClassRecall').fill('0');
+    assert.equal(await ai('low-recall').count(),0);
     await ai('minimumPerClass').fill('2');
     assert.ok(await ai('thin').count()>0);
     await ai('minimumPerClass').fill('1');

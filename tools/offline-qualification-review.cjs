@@ -54,11 +54,18 @@ function market(input,head){
  const metrics=[result.overall,...slices];
  if(metrics.some(m=>!Object.values(m).every(x=>typeof x==='boolean'||Number.isFinite(x))))return fail('INVALID_METRIC');
  // Evaluate each slice before aggregation so opposite biases cannot cancel.
- const failedSegments=slices.filter(s=>
-  (maxSegmentP90!==undefined&&s.p90AbsolutePercentageError>maxSegmentP90)||
-  (maxSegmentAbsoluteBias!==undefined&&Math.abs(s.meanSignedPercentageError)>maxSegmentAbsoluteBias)).length;
+ // Disjoint counts are safe to report without row IDs or segment names.
+ const segmentCounts={p90Only:0,biasOnly:0,both:0};
+ for(const slice of slices){
+  const tail=maxSegmentP90!==undefined&&slice.p90AbsolutePercentageError>maxSegmentP90;
+  const bias=maxSegmentAbsoluteBias!==undefined&&Math.abs(slice.meanSignedPercentageError)>maxSegmentAbsoluteBias;
+  if(tail&&bias)segmentCounts.both++;
+  else if(tail)segmentCounts.p90Only++;
+  else if(bias)segmentCounts.biasOnly++;
+ }
+ const failedSegments=segmentCounts.both+segmentCounts.p90Only+segmentCounts.biasOnly;
  return {...limits,revision:head,screen:failedSegments?STATUS.HOLD_PERFORMANCE:result.status,overall:result.overall,
-  failedSegments,segmentLimits:{maxSegmentP90,maxSegmentAbsoluteBias},
+  failedSegments,segmentCounts,segmentLimits:{maxSegmentP90,maxSegmentAbsoluteBias},
   worstSegmentAbsoluteBias:Math.max(...slices.map(s=>Math.abs(s.meanSignedPercentageError))),
   segmentCount:slices.length,thinSegments:slices.filter(s=>s.insufficientSliceSize).length,
   worstSegmentP90:Math.max(...slices.map(s=>s.p90AbsolutePercentageError))};
@@ -86,16 +93,15 @@ function models(input,head){
    ids.add(item.id);
   }
   const result=compareReviews({...input.thresholds,runs});
-  for(const {score,screening,coverage} of result.details){
-   const recalls=Object.values(coverage.byLabel).map(label=>label.recall??0);
-   const lowest=Math.min(...recalls);
+  for(const {score,screening} of result.details){
+   const lowest=screening.worstClassRecall;
    const id=score.modelId;
    const entry=scores.get(id)||{modelId:id,count:0,correct:0,costMicros:0,unsafeAnswers:0,
     batchesHeld:0,lowRecallBatches:0,worstClassRecall:1,worstAccuracy:1,worstAnsweredLowerBound:1};
    for(const k of ['count','correct','costMicros','unsafeAnswers'])entry[k]+=score[k];
    if(!Number.isSafeInteger(entry.costMicros))return fail('COST_OVERFLOW');
    if(lowest<minimumClassRecall)entry.lowRecallBatches++;
-   if(!result.screenedModelIds.includes(id)||lowest<minimumClassRecall)entry.batchesHeld++;
+   if(!result.screenedModelIds.includes(id))entry.batchesHeld++;
    entry.worstClassRecall=Math.min(entry.worstClassRecall,lowest);
    entry.worstAccuracy=Math.min(entry.worstAccuracy,score.accuracy);
    entry.worstAnsweredLowerBound=Math.min(entry.worstAnsweredLowerBound,screening.answeredWilson95?.low??0);

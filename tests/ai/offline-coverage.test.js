@@ -73,6 +73,8 @@ for(const model of CANDIDATES)for(const task of model.tasks){
  assert.deepEqual(review({minimumAnsweredLowerBound:low+1e-6}).screenedModelIds,[]);
  for(const bad of [0,1.5,NaN,'2'])assert.throws(()=>review({minimumPerClass:bad}),/INVALID_SAMPLE_LIMITS/);
  for(const bad of [-1,1.1,NaN,'1'])assert.throws(()=>review({minimumAnsweredLowerBound:bad}),/INVALID_SAMPLE_LIMITS/);
+ assert.deepEqual(review({minimumClassRecall:1}).screenedModelIds,[model.id]);
+ for(const bad of [-1,1.1,NaN,'1'])assert.throws(()=>review({minimumClassRecall:bad}),/INVALID_SAMPLE_LIMITS/);
  assert.equal(thin.productionAuthorized,false);
 }
 console.log('OFFLINE_UNCERTAINTY_LIMITS',pairings);
