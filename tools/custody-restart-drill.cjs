@@ -8,7 +8,7 @@ const path=require('node:path');
 const {Pool}=require('pg');
 const {makePostgresCustodyStore}=require('../src/market/postgres-custody-store');
 const chain=require('../src/market/signed-evidence-custody');
-const witness=require('../src/market/signed-witness-checkpoint');
+const {makeDisposableWitness}=require('./disposable-witness.cjs');
 const inventory=require('../src/market/signed-restore-inventory');
 const {makeCustodyReviewHandler,issuerBytes,approvalBytes}=require('../src/market/custody-review');
 
@@ -36,25 +36,20 @@ function append(writer,recordScope,previous,actorRef,observedAt){
   checkpoint:{revision:event.sequence,headHashSha256:chain.custodyEventHash(recordScope,event,signature)}
  };
 }
-function reviewFixture(revision,checkpoint){
+function reviewFixture(revision,checkpoint,service){
  const roots=['ROOT-1','ROOT-2','ROOT-3'].map(id=>signer(id,'ROOT'));
- const service=signer('WITNESS','EVIDENCE_WITNESS_SIGNING');
  const issuer=signer('REVIEWER','INDEPENDENT_ASSURANCE');
  const policy={tenantId,environment,revision,epoch:1,roots:roots.map(x=>x.trusted),
-  issuer:issuer.trusted,witnessId:service.trusted.id};
+  issuer:issuer.trusted,witnessId:service.id};
  const votes=roots.slice(0,2).map(x=>({id:x.trusted.id,signature:x.sign(issuerBytes(policy,policy.issuer))}));
  const review={observedAt:iso(0),expiresAt:iso(1800000)};
  review.signature=issuer.sign(approvalBytes(policy,policy.issuer,scope,checkpoint,review));
  return async(store,writer,available)=>{
   const handle=makeCustodyReviewHandler({
    origin,revision,environment,authenticate:async()=>({id:'READER',permission:'CUSTODY_REVIEW_READ',tenantId,scope}),
-   loadPolicy:async()=>policy,resolveSigner:async()=>writer.trusted,resolveWitnessSigner:async()=>service.trusted,
+   loadPolicy:async()=>policy,resolveSigner:async()=>writer.trusted,resolveWitnessSigner:service.resolve,
    loadReview:async s=>({votes,review,ledger:await store.loadLedger(s)}),
-   loadReceipt:async({challenge})=>{
-    if(!available)throw Error('WITNESS_OFFLINE');
-    const receipt={version:witness.VERSION,scope,challenge,...checkpoint,signerKeyRef:service.trusted.id,observedAt:iso(0)};
-    return {receipt,signature:service.sign(witness.witnessReceiptBytes(receipt))};
-   }
+   loadReceipt:service.loadReceipt
   });
   const response=await handle(new Request(origin+'/v1/custody/review'));
   assert.equal(response.status,available?200:409);
@@ -75,7 +70,8 @@ async function run(){
  const env={HOME:rootDir,LC_ALL:'C',PATH:'/usr/bin:/bin'};
  const command=(name,args)=>execFileSync(path.join(bin,name),args,{env,stdio:['ignore','pipe','pipe']});
  const evidence={revision,localOnly:true,synthetic:true,productionAuthorized:false,
-  independentlyQualified:false,decision:'HOLD_NOT_AUTHORIZED',steps:[]};
+  independentlyQualified:false,decision:'HOLD_NOT_AUTHORIZED',steps:[],witnessRecoveries:[]};
+ const service=makeDisposableWitness(rootDir,revision);
  let active,pool,store;
  const dump=path.join(rootDir,'backup.dump');
  const connection=['-h',rootDir,'-p',String(port),'-U','postgres','-d',database];
@@ -120,14 +116,28 @@ async function run(){
   const results=await Promise.all(contenders.map(c=>write(scope,c,first)));
   assert.deepEqual([...results].sort(),[false,true]);
   const winner=contenders[results.indexOf(true)];
-  const review=reviewFixture(revision,winner.checkpoint);
+  await service.provision(scope,winner.checkpoint);
+  const review=reviewFixture(revision,winner.checkpoint,service);
+  await review(store,writer,true);
+  await assert.rejects(service.loadReceipt({scope:other,challenge:'a'.repeat(64)}),/WITNESS_REFUSED/);
+  evidence.steps.push('INITIAL_SIGNED_REVIEW_AND_SCOPE_BINDING');
   evidence.steps.push('ONE_APPEND_COMMITTED_OF_TWO');
   async function confirm(stage){
    assert.deepEqual(await store.loadLedger(scope),winner.ledger);
    assert.deepEqual(await store.loadLedger(other),second.ledger);
    assert.equal(await store.loadLedger({...scope,caseRef:'EMPTY'}),null);
+   await service.stop();
    await review(store,writer,false);
+   if(!evidence.missingBackupHeld){
+    await service.checkMissingBackup();
+    await review(store,writer,false);
+    evidence.missingBackupHeld=true;
+   }
+   const started=performance.now();
+   await service.restore();
    await review(store,writer,true);
+   evidence.witnessRecoveries.push({stage,samePublicKey:true,checkpointConfirmed:true,
+    offlineReviewHeld:true,restoreAndReviewMs:Math.round(performance.now()-started)});
    evidence.steps.push(stage);
   }
   await confirm('PRIMARY_SCOPES_AND_SIGNED_REVIEW');
@@ -164,7 +174,7 @@ async function run(){
   evidence.backupSha256=backupRef;
   evidence.completedAt=new Date().toISOString();
  }finally{
-  await stop();
+  try{await service.dispose();}finally{await stop();}
   fs.rmSync(rootDir,{recursive:true});
  }
  evidence.temporaryClusterRemoved=!fs.existsSync(rootDir);

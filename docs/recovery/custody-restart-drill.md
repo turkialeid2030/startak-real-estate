@@ -25,8 +25,24 @@ when the signed response returns. The signed inventory covers one reference
 in the first tenant and binds the dump digest. This test does not restore
 document contents or exercise a remote witness.
 
-All records and authorities are synthetic. Keys and the witness checkpoint
-stay in the test process across database restarts. This is not a witness
-service restart, durable key management, external identity verification or
-independent recovery certification. Timings include local assertions and
-are not a production recovery objective. No result authorizes release.
+## Witness recovery boundary
+
+A separate local Node process generates an ephemeral witness identity. It
+stores the synthetic checkpoint and an encrypted PKCS#8 signing key in a
+private file outside the database. The parent pins the snapshot digest and
+public key. The parent keeps the random test passphrase in memory and
+passes it over private IPC. No key material is included in the report.
+
+At each of the three database stages the drill waits for the witness
+process to exit, confirms the review stays on hold, then starts a fresh
+process with only the backup path, digest and passphrase. The child must
+recover the original identity and sign a new challenge against the stored
+checkpoint. The drill also checks an absent backup and a different tenant
+scope. The first-stage timer excludes the missing-backup test.
+
+All records and authorities are synthetic. Both processes run under the
+same local OS account. The parent, reviewer, issuer registry and recovery
+passphrase remain available during the test. This does not establish
+managed key recovery, a separate identity provider, machine-loss recovery,
+an independent witness service or production readiness. Timings include
+local assertions and are not recovery objectives. No result authorizes release.
