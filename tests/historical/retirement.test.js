@@ -13,7 +13,7 @@ for(const item of blank.items)for(const id of item.requests){
  assert.deepEqual(row.missing,[id]);
 }
 assert.throws(()=>retirementReview({checkoutHead:'b'.repeat(40),missingEvidenceIds:[]},head));
-assert.equal(blank.items.filter(i=>i.contractTest).length,7);
+assert.equal(blank.items.filter(i=>i.contractTest).length,11);
 for(const i of blank.items){
  assert.equal(Boolean(i.contractTest),Boolean(i.localSource));
  assert(i.limitation.length>20);
