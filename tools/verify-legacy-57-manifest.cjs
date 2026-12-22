@@ -6,14 +6,25 @@ const fs=require('node:fs');
 const path=require('node:path');
 const EXPECTED_HEADER='id,old,source_blob,versions,domain,modern_anchor,status,inspection,priority,acceptance';
 const STATUS={
- MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:11,
- RESTORED_SOURCE_PARITY_UNVERIFIED:35,
+ MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED:0,
+ RESTORED_SOURCE_PARITY_UNVERIFIED:46,
  OLD_STAGING_CONTRACT_NOT_PRODUCTION_VAULT:10,
  SAFE_RETIREMENT_REVIEW:1,
 };
 // Explicit reviewed restoration allowlist. Historic blob IDs identify
 // source origins, not byte identity or functional parity of modern code.
 const RESTORED=Object.freeze(Object.fromEntries(Object.entries({
+ "LEG-009":{"path":"src/components/GovernedDecisionOperationsPanel.jsx","sourceBlob":"666e7dd5c42b3ccd317110ad574f82bc50ef9882","modernAnchor":"src/decision-governance/guided-decision-flow.js"},
+ "LEG-010":{"path":"src/components/GovernedHumanReviewPanel.jsx","sourceBlob":"1b59b5ad831a6f90a7ec7df703983ce4da4bd6c8","modernAnchor":"src/components/IntegratedCaseReviewPanel.jsx"},
+ "LEG-022":{"path":"src/planning/governed-plot-feasibility.js","sourceBlob":"360b9387d053035e7c7cd04c35793e4b409c8beb","modernAnchor":"src/planning/guarded-plot-envelope.js"},
+ "LEG-023":{"path":"src/property/governed-title-survey-verification.js","sourceBlob":"3688335d0598060ec5bd95cc8ef5671007592f24","modernAnchor":"src/title-intelligence/cross-document-consistency.js"},
+ "LEG-024":{"path":"src/qualification/governed-integration-qualification.js","sourceBlob":"e89e389e3c64dbb4888779c1638e3cdc99f81f10","modernAnchor":"src/qualification/final-engineering-release-candidate.js"},
+ "LEG-025":{"path":"src/qualification/independent-release.js","sourceBlob":"1839dde6d09701ff180a47361dea503f9e883b51","modernAnchor":"src/qualification/final-engineering-release-candidate.js"},
+ "LEG-028":{"path":"src/release/governed-release-candidate.js","sourceBlob":"48728fe55366f76e5addf22dbab0f8c3d0b5b873","modernAnchor":"src/qualification/final-engineering-release-candidate.js"},
+ "LEG-029":{"path":"src/release/private-alpha-operating-mode.js","sourceBlob":"f22f28b251e47fa8f8f0b198e77914b8a4727c0a","modernAnchor":"src/source-intelligence/private-alpha-acquisition-runtime.js"},
+ "LEG-032":{"path":"src/residential-income-acquisition/strategic-asset-intelligence.js","sourceBlob":"a890e5ff1fe7e56ba3423384d10b39622a4ab770","modernAnchor":"src/residential-income-acquisition/strategic-evidence-governance.js"},
+ "LEG-044":{"path":"src/security/security-qualification-envelope.js","sourceBlob":"e71ac0b2c48dcdebcc9e4efdda1be90b323e743f","modernAnchor":"src/security/security-qualification-evidence.js"},
+ "LEG-053":{"path":"src/uat/human-uat-readiness.js","sourceBlob":"05026eba248aa0a08ab0b9f93411d309087ba6c7","modernAnchor":"src/qualification/independent-security-uat-evidence-gate.js"},
  "LEG-026":{"path":"src/qualification/performance-resilience.js","sourceBlob":"b8d0dd612f13f183335e7555251502da8dbb41dd","modernAnchor":"src/qualification/performance-resilience-qualification.js"},
  "LEG-016":{"path":"src/financing/governed-financing-optimization.js","sourceBlob":"db382a78ad46327447273edfe9ed4bdacacef963","modernAnchor":"src/financing/quoted-financing-comparison.js"},
  "LEG-030":{"path":"src/replay/historical-replay-readiness.js","sourceBlob":"a066c7b9e443b832fd5909d49e978f7ccd86562e","modernAnchor":"src/market/appraisal-market-validation.js"},
@@ -79,11 +90,11 @@ function verifyLegacyManifest(csv,{fileExists}){
   }
  }
  for(const [k,count] of Object.entries(STATUS)){
-  if(counts[k]!==count)fail('DISPOSITION_COUNT_CHANGED');
+  if((counts[k]??0)!==count)fail('DISPOSITION_COUNT_CHANGED');
  }
  return Object.freeze({
   sourcePaths:57,uniqueSourcePaths:seenOld.size,
-  modernAnchorsPresent:counts.MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED+counts.RESTORED_SOURCE_PARITY_UNVERIFIED,
+  modernAnchorsPresent:(counts.MODERN_ANCHOR_EXISTS_PARITY_UNVERIFIED??0)+counts.RESTORED_SOURCE_PARITY_UNVERIFIED,
   restoredSourcePaths:counts.RESTORED_SOURCE_PARITY_UNVERIFIED,
   oldStagingNotProduction:counts.OLD_STAGING_CONTRACT_NOT_PRODUCTION_VAULT,
   oldCryptoRequiresRetirement:counts.SAFE_RETIREMENT_REVIEW,

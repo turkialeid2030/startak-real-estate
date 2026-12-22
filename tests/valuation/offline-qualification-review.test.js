@@ -162,3 +162,13 @@ test('Q07 matched decisions stay aligned across changes in model order',()=>{
  assert.equal(p.leftOnly,Number(p.left===models[1].id));
  assert.equal(p.rightOnly,Number(p.right===models[1].id));
 });
+test('Q07 separates wrong answers from missed and unnecessary abstentions',()=>{
+ const task=CANDIDATES[0].tasks[0];
+ const f=samples(task,CANDIDATES.filter(m=>m.tasks.includes(task)));
+ const outputs=f.batches[0][0].outputs;
+ outputs[0].answer='CONTRADICTED';
+ outputs[1].answer='ABSTAIN';
+ outputs[2].answer='SUPPORTED';
+ const r=run(f).summaries[0];
+ assert.deepEqual([r.count,r.correct,r.unsafeAnswers,r.correctAbstentions,r.unnecessaryAbstentions,r.wrongAnswered],[6,3,1,1,1,1]);
+});

@@ -108,9 +108,17 @@ function models(input,head){
   for(const {score,screening} of result.details){
    const lowest=screening.worstClassRecall;
    const id=score.modelId;
-   const entry=scores.get(id)||{modelId:id,count:0,correct:0,costMicros:0,unsafeAnswers:0,
+   const entry=scores.get(id)||{modelId:id,count:0,correct:0,costMicros:0,unsafeAnswers:0,correctAbstentions:0,unnecessaryAbstentions:0,wrongAnswered:0,
     batchesHeld:0,lowRecallBatches:0,worstClassRecall:1,worstAccuracy:1,worstAnsweredLowerBound:1};
    for(const k of ['count','correct','costMicros','unsafeAnswers'])entry[k]+=score[k];
+   // Distinguish answering when abstention was required from a wrong
+   // answer on an answerable case. Never publish case IDs or raw labels.
+   const required=runs[0].cases.filter(c=>c.expected==='ABSTAIN').length;
+   const correctAbstentions=required-score.unsafeAnswers;
+   const unnecessary=score.abstentions-correctAbstentions;
+   entry.correctAbstentions+=correctAbstentions;
+   entry.unnecessaryAbstentions+=unnecessary;
+   entry.wrongAnswered+=score.count-score.correct-score.unsafeAnswers-unnecessary;
    if(!Number.isSafeInteger(entry.costMicros))return fail('COST_OVERFLOW');
    if(lowest<minimumClassRecall)entry.lowRecallBatches++;
    if(!result.screenedModelIds.includes(id))entry.batchesHeld++;

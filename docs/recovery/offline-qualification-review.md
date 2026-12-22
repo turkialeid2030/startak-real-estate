@@ -43,3 +43,25 @@ replay only. Rebuild from measurements. A matching record digest does not
 establish recency or independent review. Age runs from observation time,
 and the preparer and reviewer must differ. Use the current
 performance-resilience-qualification.js contract for new qualification work.
+
+## Historical replay and retirement review
+
+Run `node --test tests/historical/*.test.js` for isolated synthetic examples.
+The restored paths LEG-009, 010, 022–025, 028, 029, 032, 044 and 053
+are historical contracts. Do not use these paths to authorize deployment,
+approve an appraisal or replace current qualification gates. LEG-009/010
+use the object returned by historical-review-bridge. Its recommendation
+is scoped to the in-memory case. No live deal is updated. The private
+alpha replay reports historical eligibility without granting authority.
+Strategic profiles are reconstructed separately from current underwriting.
+
+Run `node tools/historical-retirement-review.cjs` to list the outstanding
+scope for LEG-033–043 and related QCR requests. These references help
+assign review and are not sufficient for acceptance. The browser shim
+is pending owner review. The ten historical C73 staging modules remain
+excluded from application source. A successful local vault test cannot
+certify managed storage, identity, witness independence or disaster recovery.
+
+Q07 groups errors into unsafeAnswers (failed to abstain), unnecessaryAbstentions
+and wrongAnswered (answered an answerable case incorrectly). correctAbstentions
+is included in correct. These diagnostics do not change screening policy.
