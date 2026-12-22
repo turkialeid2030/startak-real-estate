@@ -250,3 +250,11 @@ console.log('C62_REPORT_HANDOFF_SCOPE=PASS negative=7');
  assert.ok(!panel.includes('institutionalDecision.blockers.slice(0,20)'));
  console.log('C62_BILINGUAL_REASONS',Object.keys(reasons.AR).length);
 }
+{
+ const {knownBlockerText}=require('../../src/app/institutional-valuation-reason-presentation');
+ const source=fs.readFileSync(path.join(__dirname,'../../src/app/institutional-valuation-decision-boundary.js'),'utf8');
+ for(const code of new Set(source.match(/C62_[A-Z_0-9]+/g))){
+  if(code.endsWith('_BOUNDARY_V1'))continue;
+  for(const lang of ['ar-SA','en'])assert.ok(knownBlockerText(code,lang),code);
+ }
+}

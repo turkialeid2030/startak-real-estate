@@ -4,6 +4,12 @@
 const { getValuationMethodLabel } = require('./valuation-labels');
 
 const AR=Object.freeze({
+  C62_INDEPENDENT_PROPERTY_BINDING_REQUIRED:'يلزم تحقق مستقل من أن الأدلة تخص العقار محل التقييم.',
+  C62_C59_CASE_OR_DATE_MISMATCH:'مرجع الحالة أو تاريخ الدليل لا يطابق طلب التقييم.',
+  C62_LIVE_RUNTIME_INPUT_REQUIRED:'يلزم طلب تقييم صالح ونتائج حسابية متطابقة من الحالة الحالية.',
+  C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH:'تحقق من تطابق الحالة وفئة الأصل والتاريخ في أدلة المختص.',
+  C62_GOVERNED_REPORT_EXPORT_BLOCKED:'تصدير التقرير معلّق لحين استيفاء شروط الاعتماد.',
+  C62_EXTERNAL_AUTHORIZED_REPORT_PIPELINE_NOT_IMPLEMENTED:'مسار إصدار التقارير المعتمدة خارجيًا غير متاح.',
   C69_SPECIALIZED_VALUATION_ADAPTER_NOT_IMPLEMENTED:'لا يوجد محول تقييم متخصص يعمل لهذا النوع من العقار؛ يُحظر استخدام مؤشر المباني العامة بدلًا منه.',
   C69_INDEPENDENT_PROPERTY_INTEREST_AND_SOURCE_RIGHTS_NOT_VERIFIED:'لم يُتحقق استقلاليًا من نطاق الحق العقاري وحقوق استخدام الأدلة.',
   C69_LICENSED_SPECIALIST_REPORT_NOT_APPROVED:'يلزم تقييم صادر أو مراجع من مقيم مهني مخول وتقرير مستقل.',
@@ -33,6 +39,12 @@ const AR=Object.freeze({
   NO_QUALIFIED_VALUATION_METHOD:'لا توجد منهجية تقييم مؤهلة.',
 });
 const EN=Object.freeze({
+  C62_INDEPENDENT_PROPERTY_BINDING_REQUIRED:'An independent reviewer must confirm that the evidence belongs to the property being valued.',
+  C62_C59_CASE_OR_DATE_MISMATCH:'The case reference or evidence date does not match the valuation request.',
+  C62_LIVE_RUNTIME_INPUT_REQUIRED:'A valid valuation request and matching calculation results from the current case are required.',
+  C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH:'Check the case, asset class and date in the specialist evidence.',
+  C62_GOVERNED_REPORT_EXPORT_BLOCKED:'Report export is on hold pending approval.',
+  C62_EXTERNAL_AUTHORIZED_REPORT_PIPELINE_NOT_IMPLEMENTED:'The externally authorized report workflow is unavailable.',
   HOTEL_REAL_PROPERTY_NOI_BRIDGE_INCOMPLETE:'Hotel real estate income has not been reconciled with operating business income.',
   NO_QUALIFIED_VALUATION_METHOD:'No valuation method meets the requirements for this case.',
   C69_SPECIALIZED_VALUATION_ADAPTER_NOT_IMPLEMENTED:'A specialist property method adapter is not operational; generic building indicators cannot substitute for it.',
