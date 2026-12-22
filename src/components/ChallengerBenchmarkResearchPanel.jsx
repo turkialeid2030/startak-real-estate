@@ -48,19 +48,19 @@ export default function ChallengerBenchmarkResearchPanel(){
   {result.status==='RESEARCH_MATH_ONLY_EXTERNAL_VERIFICATION_REQUIRED'&&
    <div className="mt-3 w-full min-w-0 overflow-x-auto">
     <table className="min-w-[650px] w-full text-xs" style={{textAlign:en?'left':'right'}}><thead><tr>
-     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{L("MAE ر.س")}</th><th>MAPE %</th><th>MdAPE %</th>
+     <th>{L("النموذج")}</th><th>{L("عدد الحالات")}</th><th>{L("MAE ر.س")}</th><th>{en?"MAPE %":"متوسط الخطأ النسبي المطلق ٪"}</th><th>{en?"MdAPE %":"وسيط الخطأ النسبي المطلق ٪"}</th>
      <th>{en?'Signed bias (SAR)':'الانحياز بالريال'}</th><th>{en?'Outside ±10%':'خارج نطاق ±10٪'}</th>
      <th>{L("ضمن هامش 10%")}</th><th>{L("تكلفة المهمة الناجحة ر.س")}</th>
     </tr></thead><tbody>
      {Object.entries(result.metricsByModel).map(([id,v])=><tr key={id}>
-      <td>{id}</td><td>{fmt(v.sampleSize)}</td><td>{fmt(v.maeSar)}</td>
+      <td><bdi translate="no">{id}</bdi></td><td>{fmt(v.sampleSize)}</td><td>{fmt(v.maeSar)}</td>
       <td>{fmt(v.mapePct)}</td><td>{fmt(v.medianApePct)}</td>
       <td>{fmt(v.biasSar)}</td><td>{fmt(v.outside10Count)}</td><td>{fmt(v.within10Pct)}%</td>
       <td>{fmt(v.costPerCorrectCompletedTaskSar)}</td>
      </tr>)}</tbody></table>
     <p className="my-2 text-xs">{en?'Bias = prediction minus sale price. Cases follow the first appearance of each property.':'الانحياز هو التقدير ناقص سعر البيع. ترقيم الحالات بحسب أول ظهور للعقار.'}</p>
     {Object.entries(result.metricsByModel).map(([id,v])=><details key={id} className="text-xs">
-     <summary className="cursor-pointer py-3">{id} · {en?'Cases outside ±10%':'الحالات خارج نطاق ±10٪'} ({v.outside10Count})</summary>
+     <summary className="cursor-pointer py-3"><bdi translate="no">{id}</bdi> · {en?'Cases outside ±10%':'الحالات خارج نطاق ±10٪'} ({v.outside10Count})</summary>
      <ol data-testid="benchmark-misses" className="max-h-52 overflow-auto">
       {v.caseErrors.filter(x=>!x.within10).map(x=><li key={x.row}>#{x.row+1} · <bdi>{fmt(x.signedErrorSar)}</bdi> {en?'SAR':'ر.س'} · <bdi>{fmt(x.apePct)}%</bdi></li>)}
      </ol>
