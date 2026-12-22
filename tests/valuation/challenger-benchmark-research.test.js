@@ -1,6 +1,6 @@
 'use strict';
 const assert=require('node:assert/strict');
-const {parseChallengerCsv,evaluateChallengers,MODEL_IDS}=
+const {parseChallengerBatch,parseChallengerCsv,evaluateChallengers,MODEL_IDS}=
  require('../../src/market/challenger-benchmark-research');
 let n=0;function test(label,f){f();n++;console.log('PASS '+label);}
 const fields='modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate,runCostSar';
@@ -93,5 +93,21 @@ test('CSV only allows named model providers and never declares verified prices',
  const invalid=parseChallengerCsv([fields,'FAKE,SYN-X,LAND,الرياض,الملقا,2026-06-01,100000,100000,2026-07-01,5'].join('\n'));
  assert.equal(invalid.records.length,0);assert.equal(invalid.verifiedExecutedLabels,0);
  assert.ok(MODEL_IDS.includes('BAYUT_TRUVALUE'));
+});
+test('five model files share one matched cohort, never a partial import',()=>{
+ const files=MODEL_IDS.map(id=>[fields,...Array.from({length:120},(_,i)=>
+  [id,'SYN-'+i,'OFFICE','Riyadh','District','2026-01-01',100,100,'2026-02-01',1].join(','))].join('\n'));
+ const result=parseChallengerBatch(files);
+ assert.equal(result.records.length,600);
+ const summary=evaluateChallengers({observations:result.records});
+ assert.equal(summary.cohortSize,120);assert.equal(summary.rankingAuthorized,false);
+ assert.equal(summary.publishableAccuracyClaim,false);
+ const rejected=parseChallengerBatch([files[0],files[1].replace(',100,',',bad,')]);
+ assert.equal(rejected.records.length,0);assert.equal(rejected.rejected[0].file,2);
+ assert.throws(()=>parseChallengerBatch([...files,files[0]]),/FILE_COUNT/);
+ assert.throws(()=>parseChallengerBatch([files[0],fields]),/CSV_EMPTY/);
+ assert.throws(()=>parseChallengerBatch([files[0],'ا'.repeat(262144)]),/SIZE_LIMIT/);
+ assert.throws(()=>parseChallengerBatch([files.join('\n')]),/CSV_ROW_LIMIT/);
+ assert.match(evaluateChallengers({observations:parseChallengerBatch([files[0],files[0],files[1]]).records}).status,/^HOLD/);
 });
 console.log('CHALLENGER_SAME_COHORT_SANDBOX_TESTS='+n+'/'+n);

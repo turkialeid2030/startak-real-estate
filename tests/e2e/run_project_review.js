@@ -176,6 +176,22 @@ async function exercise(browser,locale,width){
     await upload([...records,records[0].replace('120','bad')]);
     await challenger.locator('table').waitFor({state:'detached'});
     await challenger.getByTestId('challenger-import-status').filter({hasText:en?'held':'توقفت'}).waitFor({state:'attached'});
+    const csvFile=(model,rows)=>({name:model+'.csv',mimeType:'text/csv',buffer:Buffer.from([header,...rows].join('\n'))});
+    const files=['STARTAK','GREM_AI'].map(id=>csvFile(id,records.filter(r=>r.startsWith(id+','))));
+    await page.getByTestId('challenger-csv').setInputFiles(files);
+    await challenger.locator('table').waitFor({state:'attached'});
+    assert.equal(await challenger.locator('tbody tr').count(),2);
+    await page.getByTestId('challenger-csv').setInputFiles([files[0],csvFile('bad',[records[1].replace('120','bad')])]);
+    await challenger.locator('table').waitFor({state:'detached'});
+    await challenger.getByTestId('challenger-import-status').filter({hasText:'2/'}).waitFor({state:'attached'});
+    const notice=page.getByTestId('land-development-institutional-hold');
+    await page.getByTestId('study-mode-land').click();
+    await notice.waitFor({state:'visible'});
+    assert.equal(await notice.getAttribute('dir'),en?'ltr':'rtl');
+    assert.equal(await notice.getAttribute('data-c64-status'),'HOLD_LAND_DEVELOPMENT_INSTITUTIONAL_EVIDENCE');
+    assert.equal(await notice.locator('li').count(),4);
+    await page.getByTestId('study-mode-building').click();
+    await notice.waitFor({state:'detached'});
     console.log('PASS',locale,width);
   }finally{await context.close();}
 }

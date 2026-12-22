@@ -58,6 +58,22 @@ function parseChallengerCsv(csv){
  }
  return {records:rows,rejected,verifiedExecutedLabels:0};
 }
+// A selection is one cohort. Never silently drop a file or release partial metrics.
+function parseChallengerBatch(texts){
+ if(!Array.isArray(texts)||!texts.length||texts.length>MODEL_IDS.length)throw Error('CHALLENGER_FILE_COUNT');
+ const records=[],rejected=[];
+ let bytes=0;
+ for(const [i,text] of texts.entries()){
+  if(typeof text!=='string'||(bytes+=new TextEncoder().encode(text).length)>MAX_CSV_BYTES)
+   throw Error('CHALLENGER_SIZE_LIMIT');
+  const parsed=parseChallengerCsv(text);
+  if(!parsed.records.length&&!parsed.rejected.length)throw Error('CHALLENGER_EMPTY_FILE');
+  for(const issue of parsed.rejected)rejected.push({...issue,file:i+1});
+  records.push(...parsed.records);
+ }
+ if(records.length>MAX)throw Error('CHALLENGER_ROW_LIMIT');
+ return {records:rejected.length?[]:records,rejected,verifiedExecutedLabels:0};
+}
 function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[]}={}){
  const hold={version:VERSION,status:'HOLD_INCOMPLETE_OR_UNBALANCED_COHORT',
   cohortSize:0,models:[],metricsByModel:{},reasons:[],
@@ -145,4 +161,4 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
    'EQUAL_COHORT_DOES_NOT_CERTIFY_SOURCE_TRANSACTIONS'],
   publishableAccuracyClaim:false,rankingAuthorized:false};
 }
-module.exports={VERSION,MODEL_IDS,parseChallengerCsv,evaluateChallengers};
+module.exports={VERSION,MODEL_IDS,parseChallengerCsv,parseChallengerBatch,evaluateChallengers};

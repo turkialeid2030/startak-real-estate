@@ -1,3 +1,4 @@
+import LandDevelopmentInstitutionalNotice from "../components/LandDevelopmentInstitutionalNotice.jsx";
 import AcquisitionIncidenceReviewPanel from "../components/AcquisitionIncidenceReviewPanel.jsx";
 import RentalCalendarPanel from "../components/RentalCalendarPanel.jsx";
 import CapitalizationBasisPanel from "../components/CapitalizationBasisPanel.jsx";
@@ -2301,6 +2302,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
           </aside>
 
           <main className="lg:col-span-7">
+            <LandDevelopmentInstitutionalNotice mode={mode} locale={locale} />
             {activeValidationError ? (
               <div className="rounded-2xl mb-3 px-4 py-3" style={{ background: "rgba(220,80,80,0.12)", border: "1px solid rgba(220,80,80,0.4)" }}>
                 <div className="text-sm font-semibold" style={{ color: "#e08080" }}>{t("validationDisclosure.title")}</div>
