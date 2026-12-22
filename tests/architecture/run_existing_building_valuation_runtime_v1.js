@@ -121,4 +121,23 @@ function valuationCase() {
   }), /UNSUPPORTED_SCHEMA_VERSION/);
 })();
 
+(function explicitPropertyDcf() {
+  const { propertyFixture } = require('../valuation/property-dcf-fixture');
+  const input = gold['RE-GOLD-002_existing_building'].inputs;
+  const result = calculateInvestmentCase({ studyType: STUDY_TYPE.EXISTING_BUILDING, inputs: input, leverageEnabled: false });
+  const config = valuationCase();
+  config.incomePolicy.valuationDate = '2026-01-01';
+  function run(changes) {
+    return evaluateExistingBuildingValuation({
+      caseId: 'CASE-DCF', legacyInput: input, legacyResult: result,
+      valuationCase: { ...config, propertyDcfInput: propertyFixture({ projectId: config.projectId, ...changes }) },
+    }).stage;
+  }
+  const stage = run({});
+  assert.equal(stage.methods.find(m => m.method === VALUATION_METHOD.INCOME_DCF).state, 'AVAILABLE');
+  assert.equal(stage.status, VALUATION_STAGE_STATUS.HOLD_POLICY);
+  const invalid = run({ caseId: 'UNRELATED' });
+  assert.equal(invalid.status, VALUATION_STAGE_STATUS.HOLD_INPUTS);
+  assert.equal(invalid.finalValue, null);
+})();
 console.log('EXISTING_BUILDING_VALUATION_RUNTIME_V1=PASS');

@@ -103,7 +103,7 @@ function planValuationMethods(projectProfile) {
     methods.push(method(
       VALUATION_METHOD.INCOME_DCF,
       METHOD_APPLICABILITY.REQUIRES_ASSET_ADAPTER,
-      'DCF remains a planned adapter path for time-varying income; v1 does not silently replace direct capitalization with an unqualified DCF implementation.',
+      'DCF requires explicit dated property cash flows and independent rate evidence through a compatible asset adapter.',
     ));
   }
 

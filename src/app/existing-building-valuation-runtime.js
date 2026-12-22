@@ -55,6 +55,7 @@ function evaluateExistingBuildingValuation({
     legacyInput,
     legacyResult,
     incomePolicy: valuationCase.incomePolicy,
+    propertyDcfInput: valuationCase.propertyDcfInput ?? null,
     marketComparableInput: valuationCase.marketComparableInput || null,
     costPolicy: valuationCase.costPolicy || null,
     evidence: valuationCase.evidence || {},

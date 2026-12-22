@@ -55,6 +55,7 @@ function validateValuationCaseExtension(extension) {
 
   for (const field of [
     'costPolicy',
+    'propertyDcfInput',
     'marketComparableInput',
     'evidence',
     'evidencePolicy',

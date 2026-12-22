@@ -183,6 +183,7 @@ function createExistingBuildingValuationRequest({
   legacyInput,
   legacyResult,
   incomePolicy,
+  propertyDcfInput = null,
   marketComparableInput = null,
   costPolicy = null,
   evidence = {},
@@ -216,6 +217,11 @@ function createExistingBuildingValuationRequest({
   const methodInputs = {
     [VALUATION_METHOD.INCOME_DIRECT_CAPITALIZATION]: buildIncomeMethodInput({ legacyInput, legacyResult, incomePolicy, evidence }),
   };
+
+  if (propertyDcfInput !== null) {
+    requireObject(propertyDcfInput, 'propertyDcfInput');
+    methodInputs[VALUATION_METHOD.INCOME_DCF] = clone(propertyDcfInput);
+  }
 
   if (marketComparableInput !== null && marketComparableInput !== undefined) {
     requireObject(marketComparableInput, 'marketComparableInput');
