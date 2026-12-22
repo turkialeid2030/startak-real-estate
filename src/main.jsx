@@ -1,4 +1,9 @@
 import './index.css';
+// Register shared CommonJS dependencies before lazy financial panels race
+// to require them in Vite bundled dev. The panels themselves remain lazy.
+import './storage/encrypted-draft-write-lock.js';
+import './validation/governed-sar-halala.js';
+import './market/lease-income-evidence-core.js';
 import React, {lazy,Suspense} from 'react';
 import WorkspaceErrorBoundary from './components/WorkspaceErrorBoundary.jsx';
 import {AppraisalReviewSessionProvider} from './components/AppraisalReviewSessionContext.jsx';
