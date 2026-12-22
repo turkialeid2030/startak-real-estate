@@ -63,8 +63,9 @@ for (const item of evidence) {
   check(() => assert.strictEqual(item.exactCommitSha, commitSha));
 }
 
-function envelope(overrides = {}) {
-  return buildSecurityQualificationEnvelope({
+function envelope(overrides = {}) { return buildSecurityQualificationEnvelope(envelopeInput(overrides)); }
+function envelopeInput(overrides) {
+  return {
     qualificationId: 'W17A-CI-QUALIFICATION-1',
     upstreamSecurityTrustGate: upstreamReady,
     targetEnvironmentClass: SECURITY_EVIDENCE_ENVIRONMENT.CI_TEST,
@@ -79,7 +80,7 @@ function envelope(overrides = {}) {
     preparedAt: '2026-09-08T07:30:00Z',
     reviewedAt: '2026-09-08T07:45:00Z',
     ...overrides,
-  });
+  };
 }
 
 const ready = envelope();
@@ -120,3 +121,28 @@ check(() => assert.throws(() => evidenceFor(controlDefs[0], { reviewedAt: '2026-
 check(() => assert.strictEqual(verifySecurityQualificationEnvelope({ ...ready, reviewedBy: 'tampered' }).valid, false));
 
 console.log(`WAVE_17A_SECURITY_QUALIFICATION=PASS checks=${checks}`);
+
+{
+ const {review}=require('../../tools/offline-qualification-review.cjs');
+ const {createPerformanceEvidence}=require('../../src/qualification/performance-resilience');
+ const {createCanonicalReleaseEvidence}=require('../../src/qualification/independent-release');
+ const security=envelopeInput({});
+ const {exactCommitSha,assessedAt,preparedBy,reviewedBy,reviewedAt}=security;
+ const common={exactCommitSha,assessedAt,preparedBy,reviewedBy,qualificationId:'test'};
+ const environmentRef=security.targetEnvironmentRef;
+ const performance={...common,environmentRef,requiredEvidenceClasses:['RECOVERY'],maximumEvidenceAgeSeconds:3600,
+  evidence:[createPerformanceEvidence({environmentRef,exactCommitSha,observedAt:security.preparedAt,reviewedAt,
+   reviewerRef:reviewedBy,evidenceId:'test',evidenceClass:'RECOVERY',metricName:'restore',unit:'s',observedValue:1,
+   thresholdValue:2,thresholdDirection:'MAX',thresholdSourceRef:'test',artifactId:'fixture',artifactHashSha256:'b'.repeat(64)})]};
+ const releaseEvidence=createCanonicalReleaseEvidence({...common,evidenceId:'fixture',regressionPassed:1,regressionTotal:1,
+  productionBuildPass:true,packageVerificationPass:true,releaseVerifyPass:true,npmAudit:{critical:0,high:0,moderate:0,low:0},
+  workflowRunRef:'test',artifactRef:'fixture',artifactHashSha256:'c'.repeat(64),reviewedAt});
+ const input={mode:'HISTORICAL',workflow:'QUALIFICATION',revision:exactCommitSha,security,performance,
+  review:{...common,releaseEvidence}};
+ const run=patch=>review({...input,...patch},exactCommitSha);
+ assert.equal(run().releaseStatus,'READY_FOR_HUMAN_RELEASE_REVIEW');
+ assert.equal(run().decision,'HOLD_NOT_AUTHORIZED');
+ assert.equal(run({performance:{...performance,maximumEvidenceAgeSeconds:30}}).releaseStatus,'HOLD_PERFORMANCE_QUALIFICATION');
+ assert.equal(run({performance:{...performance,environmentRef:'other'}}).reason,'QUALIFICATION_SCOPE');
+ assert.equal(run({security:{...security,exactCommitSha:'f'.repeat(40)}}).reason,'REVISION');
+}

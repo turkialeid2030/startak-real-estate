@@ -20,6 +20,20 @@ const controls=[
  ['Document custody and signed inventory reconciliation',custody,recovery],
  ['Witness service identity and role separation',identity,dr],
 ];
+// These are related local contracts. File presence is not execution evidence.
+const alternatives={
+ 'LEG-033':['crypto/sha256','historical/decision.test','UTF-8 governance digests only. No streaming API claim.'],
+ 'LEG-034':['market/private-appraisal-evidence-vault','architecture/run_private_appraisal_vault_versioned_keys_restore','Versioned test keys. No managed key custody.'],
+ 'LEG-035':[null,null,'Independent readiness approval is still required.'],
+ 'LEG-036':['market/signed-witness-checkpoint','architecture/run_signed_witness_checkpoint','Local receipt verification only.'],
+ 'LEG-037':[null,null,'No verified end-to-end HTTP custody gateway.'],
+ 'LEG-038':['market/custody-append-coordinator','architecture/run_custody_append_coordinator','Local append coordination only.'],
+ 'LEG-039':['market/postgres-custody-store','runtime/run_postgres_custody_store_tests','Simulated pool. No live database recovery.'],
+ 'LEG-040':[null,null,'No independently qualified issuer quorum.'],
+ 'LEG-041':['market/signed-restore-inventory','architecture/run_signed_restore_inventory','Inventory verification does not prove witness restart.'],
+ 'LEG-042':['market/signed-evidence-custody','architecture/run_signed_evidence_custody','Local signed chain only.'],
+ 'LEG-043':[null,null,'Service identity and separation require independent review.'],
+};
 function retirementReview(report,revision){
  if(!report||report.checkoutHead!==revision||!/^[a-f0-9]{40}$/.test(revision)||
     !Array.isArray(report.missingEvidenceIds))throw Error('REVIEW_REVISION_OR_REPORT');
@@ -32,7 +46,13 @@ function retirementReview(report,revision){
   const path=line.split('"')[3];
   if(!line.includes(index===0?'"SAFE_RETIREMENT_REVIEW"':'"OLD_STAGING_CONTRACT_NOT_PRODUCTION_VAULT"')||
      existsSync(resolve(root,path)))throw Error('RETIREMENT_BOUNDARY');
-  return {id,path,scope,requests,missing:requests.filter(k=>missing.has(k)),
+  const [source,suite,limitation]=alternatives[id];
+  const localSource=source&&'src/'+source+'.js';
+  const contractTest=suite&&'tests/'+suite+'.js';
+  for(const file of [localSource,contractTest]){
+   if(file&&!existsSync(resolve(root,file)))throw Error('LOCAL_CONTRACT_MISSING');
+  }
+  return {id,path,scope,localSource,contractTest,limitation,requests,missing:requests.filter(k=>missing.has(k)),
    disposition:index===0?'OWNER_REVIEW_REQUIRED':'STAGING_EXCLUDED',functionalParity:false};
  });
  return {revision,items,decision:'HOLD',custodyCertified:false,retirementApproved:false,productionAuthorized:false};

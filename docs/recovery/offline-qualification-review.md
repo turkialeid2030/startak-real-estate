@@ -65,3 +65,27 @@ certify managed storage, identity, witness independence or disaster recovery.
 Q07 groups errors into unsafeAnswers (failed to abstain), unnecessaryAbstentions
 and wrongAnswered (answered an answerable case incorrectly). correctAbstentions
 is included in correct. These diagnostics do not change screening policy.
+
+## Linked historical review
+
+The advanced saved-deals list offers Review for a building. This reads the selected
+saved snapshot by ID and saved time. The current editor is unchanged. A new
+recommendation exists only while that snapshot is open. Export it before leaving.
+Missing decisions and mismatched records cannot be reviewed.
+
+For authorized local analysis, pass one JSON object on stdin to
+`node tools/offline-qualification-review.cjs` in a clean checkout. Set mode to
+`HISTORICAL`, revision to the checkout SHA and workflow to one of the following.
+
+| Workflow | Inputs and constraints |
+| --- | --- |
+| TITLE_PLOT | Supply title (C8 input) and plot (C9 input without titleSurveyVerification). Match case, property, instant and survey area in sqm. Only a ready C8 result is passed to C9. |
+| STRATEGIC | Supply operatingCase including the strategic profile. The scores are analytical and do not change underwriting. |
+| RELEASE | Supply integration, uatPlan, asOf and release, with optional controls. Bind C28, internal UAT and C30 to the same revision and review time. The private-alpha replay consumes the resulting blocker register. |
+| QUALIFICATION | Supply security and performance inputs plus review with releaseEvidence. All use the same commit and assessment time. The engines build both qualifications before the independent release review. |
+
+The tool emits local diagnostic summaries. The outer decision stays on hold
+even if an individual historic stage returns a positive status. The report does
+not authenticate records, call providers, save evidence or authorize actions.
+See tests/historical for synthetic input shapes and tests/historical/saved-review.e2e.cjs
+for a browser exercise using only a local server and synthetic saved records.

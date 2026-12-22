@@ -46,8 +46,8 @@ function hashBound(core, hashField) {
   return { ...core, [hashField]: sha256(core) };
 }
 
-const CASE_ID = 'CASE-C9-001';
-const PROPERTY_REF = 'PROPERTY-C9-001';
+const CASE_ID = 'CASE-C8-001';
+const PROPERTY_REF = 'PROPERTY-C8-001';
 const EVALUATED_AT = '2026-09-30T12:00:00Z';
 
 function planningRecord({ id, type, value, unit }) {
@@ -323,3 +323,26 @@ const isolation = evaluate({ titleSurveyVerification: wrongCaseC8, urbanCodeProf
 check(isolation.status === PLOT_FEASIBILITY_STATUS.HOLD_UPSTREAM_EVIDENCE, 'case/property isolation is enforced across upstream evidence');
 
 console.log(`C9_GOVERNED_URBAN_CODE_PLOT_FEASIBILITY=PASS checks=${checks}`);
+
+const titleFixture=require('./title-fixture');
+const {review}=require('../../tools/offline-qualification-review.cjs');
+const revision='d'.repeat(40);
+const title={caseId:CASE_ID,propertyRef:PROPERTY_REF,evidenceRecords:titleFixture.buildGoodEvidence(1000),
+ policy:titleFixture.policy(),asOf:EVALUATED_AT};
+const plot={caseId:CASE_ID,propertyRef:PROPERTY_REF,planningEvidenceSet:planning,urbanCodeProfile:adoptedProfile,
+ plotGeometry:surveyedGeometry,geometryAreaTolerance:{absolute:0},evaluatedAt:EVALUATED_AT};
+function linked(patch={}){
+ const input={mode:'HISTORICAL',workflow:'TITLE_PLOT',revision,title,plot,...patch};
+ const r=review(JSON.parse(JSON.stringify(input)),revision);
+ assert.equal(r.decision,'HOLD_NOT_AUTHORIZED');
+ assert.equal(r.qualifiesAsEvidence,false);
+ assert(!JSON.stringify(r).includes(PROPERTY_REF));
+ return r;
+}
+assert.equal(linked().plotStatus,ready.status);
+assert.equal(linked().grossFloorCapSqm,ready.calculations.farGrossFloorAreaCap);
+assert.equal(linked().footprintCapSqm,ready.calculations.governingFootprintCap);
+assert.equal(linked({title:{...title,evidenceRecords:[]}}).reason,'TITLE_HELD');
+assert.equal(linked({title:{...title,evidenceRecords:titleFixture.buildGoodEvidence()}}).reason,'SURVEY_AREA');
+assert.equal(linked({plot:{...plot,propertyRef:'different'}}).reason,'PLOT_SCOPE');
+assert.equal(linked({plot:{...plot,titleSurveyVerification:c8Result()}}).reason,'TITLE_INPUT_REQUIRED');

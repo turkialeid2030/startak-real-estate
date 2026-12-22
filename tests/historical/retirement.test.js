@@ -13,3 +13,12 @@ for(const item of blank.items)for(const id of item.requests){
  assert.deepEqual(row.missing,[id]);
 }
 assert.throws(()=>retirementReview({checkoutHead:'b'.repeat(40),missingEvidenceIds:[]},head));
+assert.equal(blank.items.filter(i=>i.contractTest).length,7);
+for(const i of blank.items){
+ assert.equal(Boolean(i.contractTest),Boolean(i.localSource));
+ assert(i.limitation.length>20);
+}
+const {sha256Hex}=require('../../src/crypto/sha256');
+const {createHash}=require('node:crypto');
+for(const text of ['','مراجعة أصل عقاري','A\nB','🏢','a'.repeat(512)])
+ assert.equal(sha256Hex(text),createHash('sha256').update(text,'utf8').digest('hex'));

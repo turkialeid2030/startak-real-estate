@@ -29,3 +29,15 @@ const failed=record(EXTERNAL_STATUS.SUPPLIED_VERIFIED,{scenarioResults:scenarios
 check(()=>assert.throws(()=>record(EXTERNAL_STATUS.SUPPLIED_VERIFIED,{unresolvedBlocker:true}),/UNRESOLVED_BLOCKER/));
 const rejected=record(EXTERNAL_STATUS.REJECTED); const rr=evaluateExternalUatForGateIngestion({uatPlan:p,uatRecord:rejected,asOf:AS_OF}); check(()=>assert.strictEqual(rr.status,STATUS.REJECTED)); check(()=>assert.strictEqual(rr.humanUatApproved,false));
 const mismatch=record(EXTERNAL_STATUS.SUPPLIED_VERIFIED,{candidateHeadSha:'abcdefabcdefabcdefabcdefabcdefabcdefabcd'}); const mr=evaluateExternalUatForGateIngestion({uatPlan:p,uatRecord:mismatch,asOf:AS_OF}); check(()=>assert(mr.blockers.includes('C50_EXTERNAL_BINDING_MISMATCH:candidateHeadSha')));
+
+const {review}=require('../../tools/offline-qualification-review.cjs');
+const input={mode:'HISTORICAL',workflow:'RELEASE',revision:SHA,uatPlan:p,asOf:AS_OF,
+ integration:{qualificationId:'fixture',candidateHeadSha:SHA,checks:[],evaluatedAt:AS_OF},
+ release:{releaseCandidateId:'fixture',candidateHeadSha:SHA,frozenAt:AS_OF}};
+const linked=review(input,SHA);
+assert.equal(linked.uatStatus,i.status);
+assert(linked.unresolved>0);
+assert(['HOLD','NO_GO'].includes(linked.privateDecision));
+assert.equal(linked.productionAuthorized,false);
+assert.equal(review({...input,release:{...input.release,candidateHeadSha:'b'.repeat(40)}},SHA).reason,'REVISION');
+assert.equal(review({...input,asOf:'2026-10-05'},SHA).reason,'REVIEW_TIME');

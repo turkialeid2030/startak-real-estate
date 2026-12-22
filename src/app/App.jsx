@@ -1425,13 +1425,16 @@ function storageFailureMessage(error, fallback) {
 // ============================================================
 // SAVED DEALS PANEL (multi-deal persistence)
 // ============================================================
+const SavedDecisionReview = React.lazy(() => import('../components/SavedDecisionReview.jsx'));
 function DealsPanel({
+  storageProvider,
   open, onClose, savedDeals, dealsLoading, activeDealId, mode,
   onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
   saveNameInput, setSaveNameInput, savingInProgress: storageBusy, dealsError,
   onExportBackup, onImportBackup, backupMessage, restoreRecoveryRequired,
 }) {
   const { t, locale } = useLocale();
+  const [reviewDeal,setReviewDeal] = useState(null);
   if (!open) return null;
   const savingInProgress=storageBusy||dealsLoading;
   const handleKeyDown = (e) => { if (e.key === "Escape") onClose(); };
@@ -1458,6 +1461,12 @@ function DealsPanel({
           </button>
         </div>
 
+        {reviewDeal ? (
+          <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
+            <SavedDecisionReview key={reviewDeal.id} deal={reviewDeal} provider={storageProvider}
+              locale={locale} onBack={()=>setReviewDeal(null)} />
+          </React.Suspense>
+        ) : <>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.referenceStudies")}</div>
         <div className="flex gap-2 mb-5">
           <button
@@ -1503,6 +1512,11 @@ function DealsPanel({
                   {d.mode === "building" ? <Building2 size={13} style={{ color: COLORS.slate }} /> : <Landmark size={13} style={{ color: COLORS.slate }} />}
                   <span data-user-content translate="no" dir="auto">{getDealDisplayName(d, t)}</span>
                 </button>
+                {d.mode === "building" && <button type="button" disabled={savingInProgress||restoreRecoveryRequired}
+                  data-testid="review-saved-decision" onClick={()=>setReviewDeal(d)}
+                  className="shrink-0 rounded-lg border border-slate-600 px-2 py-2 text-xs text-slate-100">
+                  {locale==="en"?"Review":"مراجعة"}
+                </button>}
                 <button type="button" disabled={savingInProgress||restoreRecoveryRequired} onClick={() => onDeleteDeal(d.id)} aria-label={t("globalApp.deleteDeal")} style={{ color: COLORS.negative }}>
                   <Trash2 size={14} />
                 </button>
@@ -1560,6 +1574,7 @@ function DealsPanel({
         <div className="text-[10px] mt-3 leading-relaxed" style={{ color: COLORS.slateDim }}>
           {t("savedDeals.saveNote")}
         </div>
+        </>}
       </div>
     </div>
   );
@@ -2179,7 +2194,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             <ModeSwitch mode={mode} setMode={switchStudyMode} />
             <button
               type="button"
-              onClick={() => setDealsPanelOpen(true)}
+              data-testid="open-saved-deals" onClick={() => setDealsPanelOpen(true)}
               title={t("actions.savedDeals")}
               aria-label={t("actions.savedDeals")}
               className="relative p-2.5 rounded-xl"
@@ -2209,7 +2224,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
         </header>
 
         <div className="owner-advanced-only">
-        <DealsPanel
+        <DealsPanel key={String(dealsPanelOpen)} storageProvider={storageProvider}
           open={dealsPanelOpen}
           onClose={() => setDealsPanelOpen(false)}
           savedDeals={savedDeals}
