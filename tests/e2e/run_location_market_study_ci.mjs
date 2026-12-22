@@ -66,6 +66,8 @@ try{
  for(const probe of [
    {source:'SUHAIL',entry:'SUHAIL_TRANSACTIONS',
     href:'https://www.suhail.ai/Riyadh/transactions'},
+   {source:'PASEETAH',entry:'PASEETAH_RECORD',href:'https://paseetah.com/p-record'},
+   {source:'PASEETAH',entry:'PASEETAH_TERMS',href:'https://paseetah.com/terms-and-conditions'},
    {source:'SUHAIL',entry:'SUHAIL_METRICS',
     href:'https://www.suhail.ai/Riyadh/metrics'},
    {source:'EARTH',entry:'EARTH_VALUE',

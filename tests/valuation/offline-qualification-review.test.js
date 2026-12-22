@@ -96,3 +96,48 @@ test('Q07 retains the worst batch and total cost for every catalog task',()=>{
   assert.equal(run(f).reason,'REUSED_CASE');
  }
 });
+test('Q02 opposite biases cannot hide segment failure, even with zero pooled bias',()=>{
+ const f=fixture();
+ f.registration.minSliceObservations=1;
+ f.observations[1].city='Jeddah';
+ f.observations[2].startakValue=90;
+ f.validationPolicy.maxSegmentAbsoluteBias=.1;
+ const ok=run(f);
+ assert.equal(ok.overall.meanSignedPercentageError,0);
+ assert.equal(ok.screen,'READY_FOR_EXTERNAL_REVIEW');
+ assert.equal(ok.worstSegmentAbsoluteBias,.1);
+ f.validationPolicy.maxSegmentAbsoluteBias=.099;
+ assert.equal(run(f).failedSegments,2);
+ assert.equal(run(f).screen,'HOLD_INDEPENDENT_PERFORMANCE');
+ f.validationPolicy.maxSegmentAbsoluteBias=.1;
+ f.validationPolicy.maxSegmentP90=.09;
+ assert.equal(run(f).failedSegments,2);
+ for(const v of [-1,null,'0.1',NaN,Infinity]){
+  f.validationPolicy.maxSegmentP90=v;
+  assert.equal(run(f).reason,'SEGMENT_LIMITS');
+ }
+});
+test('Q07 measures the weakest class in every batch, with inclusive boundaries',()=>{
+ const task=CANDIDATES[0].tasks[0];
+ const f=samples(task,CANDIDATES.filter(m=>m.tasks.includes(task)));
+ f.thresholds.maxCostMicros=8;
+ for(const runs of f.batches)for(const r of runs){
+  const id=r.referenceId+'-EXTRA';
+  r.cases.push({id,expected:'SUPPORTED'});
+  r.outputs.push({id,answer:'SUPPORTED',confidence:1,costMicros:1});
+ }
+ f.batches[0][0].outputs.at(-1).answer='ABSTAIN';
+ f.thresholds.minimumClassRecall=.5;
+ const id=f.batches[0][0].modelId;
+ assert(run(f).offlineOnly.includes(id));
+ f.thresholds.minimumClassRecall=.51;
+ const r=run(f);
+ assert(!r.offlineOnly.includes(id));
+ assert.equal(r.summaries[0].worstClassRecall,.5);
+ assert.equal(r.summaries[0].lowRecallBatches,1);
+ assert.equal(r.summaries[0].batchesHeld,1);
+ for(const v of [null,-1,'0.5',1.1,NaN]){
+  f.thresholds.minimumClassRecall=v;
+  assert.equal(run(f).reason,'INVALID_RECALL_LIMIT');
+ }
+});

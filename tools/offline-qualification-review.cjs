@@ -45,18 +45,30 @@ function market(input,head){
   }
  }
  if(!input.validationPolicy||typeof registration.protocolHashSha256!=='string')return fail('POLICY');
+ const {maxSegmentP90,maxSegmentAbsoluteBias}=input.validationPolicy;
+ if([maxSegmentP90,maxSegmentAbsoluteBias].some(v=>v!==undefined&&(!Number.isFinite(v)||v<0)))
+  return fail('SEGMENT_LIMITS');
  const result=evaluateSaudiHistoricalCohort(input);
  if(result.status===STATUS.HOLD)return fail('COHORT_NOT_READY');
  const slices=Object.values(result.byCityAndAssetType);
  const metrics=[result.overall,...slices];
  if(metrics.some(m=>!Object.values(m).every(x=>typeof x==='boolean'||Number.isFinite(x))))return fail('INVALID_METRIC');
- return {...limits,revision:head,screen:result.status,overall:result.overall,
+ // Evaluate each slice before aggregation so opposite biases cannot cancel.
+ const failedSegments=slices.filter(s=>
+  (maxSegmentP90!==undefined&&s.p90AbsolutePercentageError>maxSegmentP90)||
+  (maxSegmentAbsoluteBias!==undefined&&Math.abs(s.meanSignedPercentageError)>maxSegmentAbsoluteBias)).length;
+ return {...limits,revision:head,screen:failedSegments?STATUS.HOLD_PERFORMANCE:result.status,overall:result.overall,
+  failedSegments,segmentLimits:{maxSegmentP90,maxSegmentAbsoluteBias},
+  worstSegmentAbsoluteBias:Math.max(...slices.map(s=>Math.abs(s.meanSignedPercentageError))),
   segmentCount:slices.length,thinSegments:slices.filter(s=>s.insufficientSliceSize).length,
   worstSegmentP90:Math.max(...slices.map(s=>s.p90AbsolutePercentageError))};
 }
 
 function models(input,head){
  const {batches}=input;
+ const {minimumClassRecall=0}=input.thresholds||{};
+ if(!Number.isFinite(minimumClassRecall)||minimumClassRecall<0||minimumClassRecall>1)
+  return fail('INVALID_RECALL_LIMIT');
  if(!Array.isArray(batches)||batches.length<2||batches.length>50)return fail('BATCH_COUNT');
  const ids=new Set(),references=new Set();
  const scores=new Map();
@@ -74,20 +86,24 @@ function models(input,head){
    ids.add(item.id);
   }
   const result=compareReviews({...input.thresholds,runs});
-  for(const {score,screening} of result.details){
+  for(const {score,screening,coverage} of result.details){
+   const recalls=Object.values(coverage.byLabel).map(label=>label.recall??0);
+   const lowest=Math.min(...recalls);
    const id=score.modelId;
    const entry=scores.get(id)||{modelId:id,count:0,correct:0,costMicros:0,unsafeAnswers:0,
-    batchesHeld:0,worstAccuracy:1,worstAnsweredLowerBound:1};
+    batchesHeld:0,lowRecallBatches:0,worstClassRecall:1,worstAccuracy:1,worstAnsweredLowerBound:1};
    for(const k of ['count','correct','costMicros','unsafeAnswers'])entry[k]+=score[k];
    if(!Number.isSafeInteger(entry.costMicros))return fail('COST_OVERFLOW');
-   if(!result.screenedModelIds.includes(id))entry.batchesHeld++;
+   if(lowest<minimumClassRecall)entry.lowRecallBatches++;
+   if(!result.screenedModelIds.includes(id)||lowest<minimumClassRecall)entry.batchesHeld++;
+   entry.worstClassRecall=Math.min(entry.worstClassRecall,lowest);
    entry.worstAccuracy=Math.min(entry.worstAccuracy,score.accuracy);
    entry.worstAnsweredLowerBound=Math.min(entry.worstAnsweredLowerBound,screening.answeredWilson95?.low??0);
    scores.set(id,entry);
   }
  }
  const summaries=[...scores.values()];
- return {...limits,revision:head,task,batches:batches.length,summaries,
+ return {...limits,revision:head,task,batches:batches.length,minimumClassRecall,summaries,
   offlineOnly:summaries.filter(s=>!s.batchesHeld&&s.costMicros<=input.thresholds.maxCostMicros).map(s=>s.modelId)};
 }
 
