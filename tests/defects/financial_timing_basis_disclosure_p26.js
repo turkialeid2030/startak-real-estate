@@ -24,7 +24,8 @@ for(const fixtureRef of corpus.cases){
   assert.ok(timing.disclosure.ar && timing.disclosure.en);
   assert.throws(()=>buildCashflowTimingConvention({studyType,result:{
     ...result,timingBasis:{...expected,xirrUsed:true}}}),/TIMING_BASIS_MISMATCH/);
-  checks+=6;
+  assert.ok(!/[a-z]/i.test(timing.disclosure.ar));
+  checks+=7;
   assert.equal(expected.periodsPerYear,1);
   assert.equal(expected.datedCashflowMethod,false);
   assert.equal(expected.xirrUsed,false);

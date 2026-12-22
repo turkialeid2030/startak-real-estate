@@ -25,7 +25,7 @@ function bilingualDisclosure(studyType, financed) {
     return Object.freeze({
       ar: financed
         ? 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: شراء الأرض عند الفترة 0، وتكاليف الإنشاء غير الممولة والتشغيل وقيمة الخروج في نهاية الفترات السنوية. نموذج التمويل منفصل شهريًا؛ سحب تمويل الإنشاء يتم في بداية الشهر قبل احتساب الفائدة، ثم تُرسمل الفائدة شهريًا، وتُجمع خدمة الدين الشهرية إلى سنوات عند عرض التدفقات المرفوعة.'
-        : 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: شراء الأرض عند الفترة 0، وتكاليف الإنشاء والتشغيل وقيمة الخروج في نهاية الفترات السنوية. NPV وIRR هنا دوريان سنويان وليسا XNPV/XIRR مؤرخين.',
+        : 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: شراء الأرض عند الفترة 0، وتكاليف الإنشاء والتشغيل وقيمة الخروج في نهاية الفترات السنوية. يُحسب صافي القيمة الحالية ومعدل العائد الداخلي على فترات سنوية، دون الاعتماد على تواريخ الدفعات الفعلية.',
       en: financed
         ? 'Return calculations are periodic annual, not date-aware: land acquisition is at period 0, while unlevered construction costs, operations, and terminal value are annual end-of-period. Financing is modeled separately monthly: construction debt is drawn at the beginning of each month before interest accrual, interest is capitalized monthly, and monthly debt service is aggregated into model years for levered valuation cash flows.'
         : 'Return calculations are periodic annual, not date-aware: land acquisition is at period 0, while construction costs, operations, and terminal value are annual end-of-period. NPV and IRR are periodic annual measures, not dated XNPV/XIRR.',
@@ -34,8 +34,8 @@ function bilingualDisclosure(studyType, financed) {
 
   return Object.freeze({
     ar: financed
-      ? 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: الاستحواذ عند الفترة 0، وصافي الدخل التشغيلي وقيمة الخروج في نهاية الفترات السنوية، وتستخدم قيمة الخروج صافي دخل السنة N+1. نموذج الدين منفصل شهريًا، وتُجمع خدمة الدين الشهرية إلى سنوات عند احتساب التدفقات المرفوعة.'
-      : 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: الاستحواذ عند الفترة 0، وصافي الدخل التشغيلي وقيمة الخروج في نهاية الفترات السنوية، وتستخدم قيمة الخروج صافي دخل السنة N+1. NPV وIRR هنا دوريان سنويان وليسا XNPV/XIRR مؤرخين.',
+      ? 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: الاستحواذ عند الفترة 0، وصافي الدخل التشغيلي وقيمة الخروج في نهاية الفترات السنوية، وتستخدم قيمة الخروج صافي دخل السنة التالية لفترة الاحتفاظ. نموذج الدين منفصل شهريًا، وتُجمع خدمة الدين الشهرية إلى سنوات عند احتساب التدفقات المرفوعة.'
+      : 'أساس العائد في هذه الدراسة دوري سنوي وليس مؤرخًا: الاستحواذ عند الفترة 0، وصافي الدخل التشغيلي وقيمة الخروج في نهاية الفترات السنوية، وتستخدم قيمة الخروج صافي دخل السنة التالية لفترة الاحتفاظ. يُحسب صافي القيمة الحالية ومعدل العائد الداخلي على فترات سنوية، دون الاعتماد على تواريخ الدفعات الفعلية.',
     en: financed
       ? 'Return calculations are periodic annual, not date-aware: acquisition is at period 0, operating NOI and terminal proceeds are annual end-of-period, and terminal value uses forward Year-(N+1) NOI. Debt is modeled separately monthly, with monthly debt service aggregated into model years for levered valuation cash flows.'
       : 'Return calculations are periodic annual, not date-aware: acquisition is at period 0, operating NOI and terminal proceeds are annual end-of-period, and terminal value uses forward Year-(N+1) NOI. NPV and IRR are periodic annual measures, not dated XNPV/XIRR.',

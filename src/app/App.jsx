@@ -920,8 +920,7 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
 // CASH FLOW TAB
 // ============================================================
 function FinancialMethodology({mode, results}) {
-  const { locale } = useLocale();
-  const en = locale === 'en';
+  const { locale, t } = useLocale();
   const { getAboutMethodology } = require('../decision-governance/model-card');
   const { buildCashflowTimingConvention } = require('../engines/financial/timing-conventions');
   const about = getAboutMethodology(locale);
@@ -937,11 +936,11 @@ function FinancialMethodology({mode, results}) {
     }
   }
   return <details data-testid="cashflow-methodology" className="mb-4 rounded-lg border border-slate-600 p-3 text-sm leading-relaxed">
-    <summary className="cursor-pointer">{en ? 'How cash flows are timed' : 'كيف تُحتسب توقيتات التدفقات النقدية؟'}</summary>
-    <p className="mt-2">{timing ? timing.disclosure[en ? 'en' : 'ar']
-      : (en ? 'Timing could not be confirmed for this result.' : 'تعذّر التحقق من توقيت التدفقات لهذه النتيجة.')}</p>
+    <summary className="cursor-pointer">{t('cashFlow.timingTitle')}</summary>
+    <p className="mt-2">{timing ? timing.disclosure[locale] ?? timing.disclosure.ar
+      : t('cashFlow.timingUnavailable')}</p>
     <p className="mt-2">{about.notice}</p>
-    <p>{en ? 'Decision methodology version' : 'إصدار منهجية القرار'} <bdi translate="no">{about.modelVersion}</bdi></p>
+    <p>{t('cashFlow.methodVersion')} <bdi translate="no">{about.modelVersion}</bdi></p>
   </details>;
 }
 

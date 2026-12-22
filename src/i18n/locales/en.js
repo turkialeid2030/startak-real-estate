@@ -159,6 +159,9 @@ module.exports = {
     varExitCapRate: "Exit Capitalization Rate",
   },
   cashFlow: {
+    timingTitle: "How cash flows are timed",
+    methodVersion: "Decision methodology version",
+    timingUnavailable: "Timing could not be confirmed for this result.",
     sectionTitle: "Cash Flow Analysis",
     descBuilding: "Year 0 = outflow equal to total purchase cost. Subsequent years = net operating income, with net sale proceeds added in the final year.",
     descLand: "Year 0 = land purchase. Construction years = outflow (construction cost distributed across them). Operating years = net income, with net exit proceeds added in the final year.",
