@@ -44,7 +44,16 @@ const coverage=status.status!=='HOLD_NOT_AUTHORIZED'?[]:pack.requests.map(({requ
   row.candidateCommit===head?'MATCHED_UNVERIFIED':'OTHER_REVISION';
  return {requestId,streamId,state};
 });
-console.log(JSON.stringify({...status,asOf:pack.asOf,checkoutHead:head,coverage,
+// Keep submitted metadata inventory separate from this revision's outstanding slots.
+const revisionWorkstreams=(status.workstreams||[]).map(({id,required})=>{
+ const slots=coverage.filter(item=>item.streamId===id);
+ const matched=slots.filter(item=>item.state==='MATCHED_UNVERIFIED').length;
+ return {id,required,matchedUnverified:matched,remaining:required-matched,
+  outstanding:slots.filter(item=>item.state!=='MATCHED_UNVERIFIED').map(item=>item.requestId),
+  status:matched===required?'INDEPENDENT_REVIEW_REQUIRED':'HOLD_REVISION_EVIDENCE_INCOMPLETE',
+  closed:false};
+});
+console.log(JSON.stringify({...status,asOf:pack.asOf,checkoutHead:head,coverage,revisionWorkstreams,
  matchedUnverified:coverage.filter(item=>item.state==='MATCHED_UNVERIFIED').length,
  acceptanceGranted:false},null,2));
 // HOLD due to genuine outstanding external evidence is a correct program

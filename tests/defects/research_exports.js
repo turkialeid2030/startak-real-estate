@@ -29,6 +29,10 @@ const runs=CANDIDATES.filter(c=>c.tasks.includes(task)).slice(0,2).map((m,i)=>({
 }));
 const opts={runs,maxCostMicros:2,minimumAccuracy:1,maximumBrier:0.1};
 const result=compareReviews(opts);
+assert.deepEqual(result.pairs,[{left:runs[0].modelId,right:runs[1].modelId,
+  bothCorrect:1,leftOnly:0,rightOnly:1,bothWrong:0}]);
+runs[0].outputs.reverse();
+assert.deepEqual(compareReviews(opts).pairs,result.pairs);
 assert.equal(result.eligible.length,1);
 assert.deepEqual(result.details[0].excluded,['MISSED_ABSTENTION','COST','ACCURACY','CALIBRATION']);
 assert.equal(result.details[1].calibration[4].count,2);

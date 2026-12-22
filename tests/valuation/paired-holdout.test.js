@@ -31,6 +31,7 @@ test('rental applies the same ten percent target while preserving twenty percent
  assert.equal(r.overall.within20Pct,50);assert.equal(r.caseErrors[0].signedErrorSar,-10);
  assert.equal(r.propertyAvmQualified,false);assert.equal(r.segments[0].sufficientCoverage,false);
  assert.throws(()=>rents({...args,trainingPropertyRefs:[' p0 ']}),/LEAKAGE/);
+ assert.throws(()=>rents({...args,trainingPropertyRefs:['P٠']}),/LEAKAGE/);
 });
 test('model comparison must hold on malformed inputs and return misses by anonymous case index',()=>{
  const observations=Array.from({length:30},(_,i)=>['STARTAK','GREM_AI'].map(modelId=>({...row(i),modelId}))).flat();
@@ -40,4 +41,22 @@ test('model comparison must hold on malformed inputs and return misses by anonym
  for(const bad of [null,{...observations[0],predictedValueSar:1e14},{...observations[0],predictedAsOf:'2026-03-01'}]){
   assert.match(benchmark({observations:[bad,...observations.slice(1)]}).status,/^HOLD/);
  }
+});
+test('holdout separates training inventory, numeric aliases, rights and target coverage',()=>{
+ const observations=Array.from({length:100},(_,i)=>row(i));
+ const sample=sales({observations});
+ assert.equal(sample.coverage.trainingInventoryProvided,false);
+ assert.equal(sample.coverage.targetReached,true);
+ for(const alias of ['PROP-١','PROP-۱','ＰＲＯＰ-１']){
+  const r=sales({observations,trainingPropertyRefs:[alias]});
+  assert.equal(r.coverage.trainingInventoryProvided,true);
+  assert.equal(r.coverage.targetReached,false);
+  assert.equal(r.validObservations,99);
+  assert.match(r.errors[0].reason,/LEAKAGE/);
+ }
+ assert.equal(sales({observations,trainingPropertyRefs:[null]}).status,'HOLD_INPUT_CONTRACT');
+ const pairs=observations.flatMap(o=>['STARTAK','GREM_AI'].map(modelId=>({...o,modelId})));
+ assert.match(benchmark({observations:pairs,trainingPropertyRefs:['PROP-١']}).status,/^HOLD/);
+ pairs[0].rightType='LEASEHOLD';
+ assert.ok(benchmark({observations:pairs}).reasons.some(r=>r.code==='PROPERTY_IDENTITY_DRIFT'));
 });

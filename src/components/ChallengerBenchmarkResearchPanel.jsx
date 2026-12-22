@@ -38,7 +38,7 @@ export default function ChallengerBenchmarkResearchPanel(){
   <p className="mt-2 text-xs text-slate-300">{L("المقارنة الرياضية تستخدم محرك التحقق التاريخي الموجود، وتشترط 30 عقارًا على الأقل والنطاق والتاريخ والصفقة المرجعية نفسها لجميع النماذج. بدون تحقق مستقل من أسعار التنفيذ، لا يجوز إعلان نسبة دقة حقيقية.")}</p>
   <p className="mt-2 text-xs text-slate-400">{en?'Supported models: ':'النماذج المدعومة: '}
    <code translate="no">{MODEL_IDS.join('، ')}</code></p>
-  <p className="mt-2 text-xs text-slate-300 break-all">{en?'CSV fields: ':'حقول الملف الجدولي: '}<code translate="no">modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate</code>. {en?'Optional: ':'اختياري: '}<code translate="no">runCostSar</code>.</p>
+  <p className="mt-2 text-xs text-slate-300 break-all">{en?'CSV fields: ':'حقول الملف الجدولي: '}<code translate="no">modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate</code>. {en?'Optional: ':'اختياري: '}<code translate="no">runCostSar,rangeLowSar,rangeHighSar,rightType</code>.</p>
   <div className="rounded border border-slate-600 p-2 text-xs">
     <p className="mb-1 text-slate-200">{L("بيانات المقارنة التجريبية CSV")}</p>
     <ResearchCsvUpload testId="challenger-csv" locale={locale} onChange={async e=>{const file=e.target.files?.[0];e.target.value='';await onFile(file);}}/>
@@ -58,6 +58,10 @@ export default function ChallengerBenchmarkResearchPanel(){
       <td>{fmt(v.biasSar)}</td><td>{fmt(v.outside10Count)}</td><td>{fmt(v.within10Pct)}%</td>
       <td>{fmt(v.costPerCorrectCompletedTaskSar)}</td>
      </tr>)}</tbody></table>
+    <p data-testid="challenger-segments" className="my-2 text-xs">
+      {en?'Segments with enough cases and a declared property right':'الشرائح ذات العدد الكافي والحق العقاري المحدد'} · {' '}
+      {Object.entries(result.metricsByModel).map(([id,v])=><bdi key={id} translate="no" className="mx-1">{id} {v.segments.filter(s=>s.sufficientCoverage).length}/{v.segments.length}</bdi>)}
+    </p>
     <p className="my-2 text-xs">{en?'Bias = prediction minus sale price. Cases follow the first appearance of each property.':'الانحياز هو التقدير ناقص سعر البيع. ترقيم الحالات بحسب أول ظهور للعقار.'}</p>
     {Object.entries(result.metricsByModel).map(([id,v])=><details key={id} className="text-xs">
      <summary className="cursor-pointer py-3"><bdi translate="no">{id}</bdi> · {en?'Cases outside ±10%':'الحالات خارج نطاق ±10٪'} ({v.outside10Count})</summary>

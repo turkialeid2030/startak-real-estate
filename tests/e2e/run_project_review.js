@@ -102,6 +102,7 @@ async function exercise(browser,locale,width){
     assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
     assert.ok((await ai('sample-screen').textContent()).includes(en?'No qualifying sample':'لا توجد عينة مؤهلة'));
     await ai('diagnostics').locator('summary').click();
+    assert.ok((await ai('paired-decisions').first().textContent()).includes(en?'Both correct':'كلاهما صحيح'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missing reference classes':'فئات غائبة عن العينة'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missed abstention':'إخفاق في الامتناع'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Sample 1':'عينة 1'));
@@ -159,9 +160,9 @@ async function exercise(browser,locale,width){
     const header='modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate';
     const records=Array.from({length:30},(_,i)=>['STARTAK','GREM_AI'].map(model=>
       [model,'SYN-'+i,'OFFICE','Riyadh','District','2026-01-01',i?100:120,100,'2026-02-01'].join(','))).flat();
-    async function upload(rows){
+    async function upload(rows,columns=header){
       await page.getByTestId('challenger-csv').setInputFiles({name:'synthetic.csv',mimeType:'text/csv',
-        buffer:Buffer.from([header,...rows].join('\n'))});
+        buffer:Buffer.from([columns,...rows].join('\n'))});
     }
     await upload(records);
     await challenger.locator('table').waitFor({state:'attached'});
@@ -169,6 +170,9 @@ async function exercise(browser,locale,width){
     assert.equal(await challenger.locator('tbody td').first().textContent(),'GREM_AI');
     assert.ok(!(await challenger.locator("table").textContent()).includes("نص يحتاج استكمال"));
     assert.equal(await challenger.getByTestId('benchmark-misses').locator('li').count(),2);
+    assert.ok((await challenger.getByTestId('challenger-segments').textContent()).includes('0/1'));
+    await upload(records.map(r=>r+',OWNERSHIP'),header+',rightType');
+    await challenger.getByTestId('challenger-segments').filter({hasText:'1/1'}).waitFor({state:'attached'});
     await upload([...records,records[0].replace('120','bad')]);
     await challenger.locator('table').waitFor({state:'detached'});
     await challenger.getByTestId('challenger-import-status').filter({hasText:en?'held':'توقفت'}).waitFor({state:'attached'});

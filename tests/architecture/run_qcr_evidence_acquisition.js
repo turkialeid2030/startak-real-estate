@@ -120,6 +120,17 @@ console.log('QCR_EVIDENCE_ACQUISITION=PASS request_slots=36 streams=12 checks='+
    assert.equal(state(e),'MISSING_OR_INVALID');
    assert.equal(result.counts.independentlyAuthenticatedEvidence,0);
    assert.equal(result.acceptanceGranted,false);
+   assert.equal(result.revisionWorkstreams.length,12);
+   assert.equal(result.revisionWorkstreams.reduce((n,s)=>n+s.remaining,0),36-result.matchedUnverified);
+   const full=Object.fromEntries(x.requests.map(r=>[r.requestId,{...entry,candidateCommit:probe.checkoutHead}]));
+   const complete=JSON.parse(run(JSON.stringify(full)).stdout);
+   assert.ok(complete.revisionWorkstreams.every(s=>!s.closed&&s.remaining===(probe.checkoutHead?0:3)));
+   full[a].candidateCommit='1'.repeat(40);
+   const mixed=JSON.parse(run(JSON.stringify(full)).stdout);
+   assert.equal(mixed.counts.metadataSubmitted,36);
+   assert.ok(mixed.revisionWorkstreams[0].outstanding.includes(a));
+   assert.equal(mixed.revisionWorkstreams[0].status,'HOLD_REVISION_EVIDENCE_INCOMPLETE');
+   assert.equal(mixed.acceptanceGranted,false);
    const malformed=run('SYNTHETIC-REFERENCE');
    assert.equal(malformed.status,2);
    assert.ok(!malformed.stderr.includes(entry.artifactRef));

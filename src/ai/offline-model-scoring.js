@@ -112,6 +112,16 @@ function compareReviews(options){
   });
   const screenedModelIds=comparison.eligible.filter(score=>details.some(item=>
     item.score.modelId===score.modelId&&item.screening.status==='OFFLINE_SAMPLE_ONLY')).map(score=>score.modelId);
-  return {...comparison,screenedModelIds,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
+  // Compare matched decisions, independent of output order and without case identifiers.
+  const pairs=[];
+  for(let i=0;i<runs.length;i++)for(let j=i+1;j<runs.length;j++){
+    const counts={bothCorrect:0,leftOnly:0,rightOnly:0,bothWrong:0};
+    for(const {id,expected} of runs[0].cases){
+      const left=outputs[i].get(id)===expected, right=outputs[j].get(id)===expected;
+      counts[left?(right?'bothCorrect':'leftOnly'):(right?'rightOnly':'bothWrong')]++;
+    }
+    pairs.push({left:runs[i].modelId,right:runs[j].modelId,...counts});
+  }
+  return {...comparison,screenedModelIds,pairs,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
 }
 module.exports.compareReviews=compareReviews;

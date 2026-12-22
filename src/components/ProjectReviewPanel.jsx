@@ -282,6 +282,12 @@ function ModelReview({t}){
         </p>}
         {comparison&&<details data-review="diagnostics"  className="rounded-lg border border-slate-600 p-3">
           <summary className="cursor-pointer">{t('تفاصيل الاستبعاد والاختلاف','Exclusions and disagreements')} · {comparison.disagreements.length}</summary>
+          {comparison.pairs.map(pair=><div data-review="paired-decisions" key={pair.left+'|'+pair.right} className="my-3 break-words">
+            <p>{t('الإجابات الصحيحة على الحالات نفسها','Correct decisions on matched cases')}</p>
+            <p><bdi translate="no">{pair.left}</bdi> {t('فقط','only')} · {pair.leftOnly}</p>
+            <p><bdi translate="no">{pair.right}</bdi> {t('فقط','only')} · {pair.rightOnly}</p>
+            <p>{t('كلاهما صحيح','Both correct')} · {pair.bothCorrect} · {t('كلاهما مخطئ','Both wrong')} · {pair.bothWrong}</p>
+          </div>)}
           {comparison.details.map(({score,excluded,calibration,coverage,screening})=><div key={score.modelId} className="my-3 break-words">
             <bdi translate="no">{score.modelId}</bdi> · {excluded.length?excluded.map(k=>reasonLabels[k]).join(' · '):t('مؤهل للمقارنة','Eligible for review')}
             <p>{t('الإجابات دون الامتناع','Non-abstaining answers')} {coverage.answered}/{score.count} · {t('دقتها','Accuracy on answers')} {coverage.answeredAccuracy===null?'—':(100*coverage.answeredAccuracy).toFixed(1)+'%'}</p>

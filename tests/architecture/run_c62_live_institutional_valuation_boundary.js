@@ -234,3 +234,19 @@ console.log('C62_REPORT_HANDOFF_SCOPE=PASS negative=7');
  assert.equal(valid.finalValueSar,null);
  console.log('B13_C62_REQUEST_STAGE_METHOD_BOUNDARY=PASS negative=6 positive=1 getter_reads=0');
 }
+
+{
+ const reasons=require('../../src/app/institutional-valuation-reason-presentation');
+ for(const lang of ['ar-SA','en']){
+  const dict=lang==='ar-SA'?reasons.AR:reasons.EN;
+  for(const [code,label] of Object.entries(dict)){
+   assert.equal(reasons.knownBlockerText(code,lang),label);
+   assert.ok(!reasons.knownBlockerText('UNKNOWN_METHOD:'+code+':RAW_DETAIL',lang).includes('RAW_DETAIL'));
+  }
+  assert.equal(reasons.knownBlockerText('UNREGISTERED',lang),null);
+  assert.ok(reasons.institutionalCountLabel(21,lang).includes('21'));
+ }
+ assert.ok(panel.includes('knownBlockerText(code,locale)'));
+ assert.ok(!panel.includes('institutionalDecision.blockers.slice(0,20)'));
+ console.log('C62_BILINGUAL_REASONS',Object.keys(reasons.AR).length);
+}

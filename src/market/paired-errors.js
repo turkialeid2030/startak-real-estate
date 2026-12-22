@@ -37,5 +37,6 @@ function segments(rows,errors,minimum){
   sufficientCoverage:Boolean(assetType&&city&&rightType&&values.length>=minimum)
  }));
 }
-const propertyKey=x=>String(x).normalize('NFKC').trim().toLowerCase();
+const propertyKey=x=>String(x).normalize('NFKC').trim().toLowerCase()
+ .replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15));
 module.exports={errorAt,summarize,segments,propertyKey};

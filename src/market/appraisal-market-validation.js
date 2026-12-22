@@ -17,7 +17,8 @@ function calculateResearchErrorMetrics(rows){
 }
 function validateIndependentHoldout({observations=[],trainingPropertyRefs=[],minimum=30}={}){
  const errors=[],valid=[],caseErrors=[],seen=new Set();
- if(!Array.isArray(observations)||observations.length>10000||!Array.isArray(trainingPropertyRefs)||
+ if(!Array.isArray(observations)||observations.length>10000||!Array.isArray(trainingPropertyRefs)||trainingPropertyRefs.length>100000||
+  trainingPropertyRefs.some(v=>typeof v!=='string'||!propertyKey(v))||
   !Number.isInteger(minimum)||minimum<30||minimum>10000)
    return {version:VERSION,status:'HOLD_INPUT_CONTRACT',errors:['INVALID_SAMPLE_OR_MINIMUM'],
     publishableAccuracyClaim:false,independentSourceVerificationPerformed:false,metrics:null};
@@ -52,7 +53,9 @@ function validateIndependentHoldout({observations=[],trainingPropertyRefs=[],min
  return {version:VERSION,status:qualified?'RESEARCH_HOLDOUT_CALCULATED_NOT_CERTIFIED':
    'HOLD_INSUFFICIENT_OR_UNVERIFIED_MARKET_EVIDENCE',
   validObservations:valid.length,rejectedObservations:errors.length,errors,
-  coverage:{distinctProperties:seen.size,targetProperties:100,allSegmentsSufficient:qualified&&slices.every(x=>x.sufficientCoverage)},
+  coverage:{distinctProperties:seen.size,targetProperties:100,
+   targetReached:qualified&&seen.size>=100,trainingInventoryProvided:training.size>0,
+   allSegmentsSufficient:qualified&&slices.every(x=>x.sufficientCoverage)},
   caseErrors,segments:slices,overall:summarize(caseErrors),bySectorAndCity,minimumPerSegment:minimum,
   publishableAccuracyClaim:false,independentSourceVerificationPerformed:false,
   certifiedAppraisalAccuracy:false,trainedFromClientReports:false,

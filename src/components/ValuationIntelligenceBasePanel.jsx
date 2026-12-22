@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import DiagnosticText from './DiagnosticText.jsx';
+const { knownBlockerText, institutionalCountLabel } = require('../app/institutional-valuation-reason-presentation');
 import useConfigurationDraft from './useConfigurationDraft.js';
 import ConfigurationDraftNotice from './ConfigurationDraftNotice.jsx';
 import { AlertTriangle, ChevronDown, ChevronUp, ShieldCheck, XCircle } from 'lucide-react';
@@ -459,7 +460,10 @@ export default function ValuationIntelligencePanel({
           <div data-testid="valuation-institutional-hold" data-decision="HOLD" role="status" className="rounded-xl border border-amber-700 p-3 text-xs text-amber-200">
             <div className="font-semibold">{text.institutionalHold}</div>
             <p className="mt-1">{text.institutionalNote}</p>
-            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary><ul className="list-disc ps-4 mt-1">{institutionalDecision.blockers.slice(0,20).map(code=><li key={code}><DiagnosticText locale={locale} code={code}/></li>)}</ul></details> : null}
+            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary>
+              <p>{institutionalCountLabel(institutionalDecision.blockers.length,locale)}</p>
+              <ul className="list-disc ps-4 mt-1">{institutionalDecision.blockers.map((code,index)=>
+                <li key={index}>{knownBlockerText(code,locale) ?? <DiagnosticText locale={locale} code={code}/>}</li>)}</ul></details> : null}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>

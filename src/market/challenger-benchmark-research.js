@@ -2,7 +2,7 @@
 // Mathematically fair same-cohort model-challenger sandbox.
 // Reuses STARTAK independent holdout calculator but DOES NOT independently
 // authenticate any externally supplied sale price or claim a calibrated model.
-const {errorAt,segments}=require('./paired-errors');
+const {errorAt,segments,propertyKey}=require('./paired-errors');
 const {calculateResearchErrorMetrics}=require('./appraisal-market-validation');
 const {rowsFromCsv,MAX_CSV_BYTES}=require('./public-dataset-import');
 const VERSION='STARTAK_CHALLENGER_SANDBOX_V1';
@@ -26,7 +26,7 @@ const date=v=>{
 const norm=v=>String(v??'').trim().replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه')
  .replace(/ى/g,'ي').replace(/\s+/g,' ').toLowerCase();
 const HEADER=['modelId','propertyRef','assetType','city','district','predictedAsOf',
- 'predictedValueSar','executedPriceSar','executionDate','runCostSar','rangeLowSar','rangeHighSar'];
+ 'predictedValueSar','executedPriceSar','executionDate','runCostSar','rangeLowSar','rangeHighSar','rightType'];
 function parseChallengerCsv(csv){
  if(typeof csv!=='string'||new TextEncoder().encode(csv).length>MAX_CSV_BYTES)
   throw Error('CHALLENGER_SIZE_LIMIT');
@@ -52,7 +52,7 @@ function parseChallengerCsv(csv){
       rangeLow>prediction||rangeHigh<prediction||rangeLow>rangeHigh));
   if(bad){rejected.push({row:r.line,code:'CHALLENGER_RECORD_INVALID'});continue;}
   rows.push({modelId:x.modelId,propertyRef:x.propertyRef,assetType:x.assetType,
-   city:x.city,district:x.district,predictedAsOf,executionDate,
+   city:x.city,district:x.district,rightType:x.rightType||null,predictedAsOf,executionDate,
    predictedValueSar:prediction,executedPriceSar:executed,runCostSar:runCost,
    rangeLowSar:rangeLow,rangeHighSar:rangeHigh});
  }
@@ -66,21 +66,22 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
   investableRecommendation:false,rankingAuthorized:false};
  if(!Array.isArray(observations)||observations.length>MAX||
   !Number.isInteger(minimum)||minimum<MIN||minimum>MAX||
-  !Array.isArray(trainingPropertyRefs)){
+  !Array.isArray(trainingPropertyRefs)||trainingPropertyRefs.length>100000||
+  trainingPropertyRefs.some(v=>typeof v!=='string'||!propertyKey(v))){
   hold.reasons.push('BENCHMARK_CONTRACT_INVALID');return hold;}
  if(!observations.length){hold.reasons.push('NO_BENCHMARK_ROWS');return hold;}
  const models=[...new Set(observations.map(x=>x?.modelId))].sort();
  if(models.length<2||models.some(m=>!MODEL_IDS.includes(m))){
   hold.reasons.push('AT_LEAST_TWO_SUPPORTED_MODELS_REQUIRED');return hold;}
  hold.models=models;
- const cases=new Map(),training=new Set(trainingPropertyRefs.map(norm)),errors=[];
+ const cases=new Map(),training=new Set(trainingPropertyRefs.map(v=>norm(propertyKey(v)))),errors=[];
  const subjectIdentity=new Map(),subjectCaseCount=new Map();
  for(let i=0;i<observations.length;i++){
   const r=observations[i];
   if(!r||!models.includes(r.modelId)||!Number.isFinite(r.predictedValueSar)||r.predictedValueSar>1e13||!(r.predictedValueSar>0)||
      !Number.isFinite(r.executedPriceSar)||r.executedPriceSar>1e13||
      !(r.executedPriceSar>0)||!date(r.predictedAsOf)||!date(r.executionDate)||
-     r.predictedAsOf>=r.executionDate||!r.propertyRef||training.has(norm(r.propertyRef))||
+     r.predictedAsOf>=r.executionDate||typeof r.propertyRef!=='string'||!propertyKey(r.propertyRef)||training.has(norm(propertyKey(r.propertyRef)))||
      !r.assetType||!r.city||!r.district||
      (r.rangeLowSar!==null&&r.rangeLowSar!==undefined&&
        (!(r.rangeLowSar>0)||!(r.rangeHighSar>0)||
@@ -89,11 +90,13 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
        (r.rangeHighSar===null||r.rangeHighSar===undefined))){
    errors.push({row:i,code:'INVALID_OBSERVATION_OR_TIME_LEAKAGE'});continue;
   }
-  const property=norm(r.propertyRef),identity=[norm(r.assetType),norm(r.city),norm(r.district)].join('|');
+  const property=norm(propertyKey(r.propertyRef));
+  // Prices for different interests in the same property cannot form a matched pair.
+  const identity=JSON.stringify([norm(r.assetType),norm(r.city),norm(r.district),norm(r.rightType)]);
   if(subjectIdentity.has(property)&&subjectIdentity.get(property)!==identity)
    errors.push({row:i,code:'PROPERTY_IDENTITY_DRIFT'});
   subjectIdentity.set(property,identity);
-  const key=[property,identity,r.predictedAsOf,r.executionDate].join('|');
+  const key=JSON.stringify([property,identity,r.predictedAsOf,r.executionDate]);
   const datedCase=property+'|'+r.predictedAsOf+'|'+r.executionDate;
   if(!cases.has(key))subjectCaseCount.set(property,(subjectCaseCount.get(property)||0)+1);
   const label={price:r.executedPriceSar,assetType:r.assetType,city:r.city,district:r.district};
