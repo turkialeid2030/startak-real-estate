@@ -100,7 +100,9 @@ async function exercise(browser,locale,width){
     await ai('minimumAccuracy').fill('0');
     await ai('maximumBrier').fill('1');
     assert.ok((await ai('ranking').textContent()).endsWith(' · '+selected));
+    assert.ok((await ai('sample-screen').textContent()).includes(en?'No qualifying sample':'لا توجد عينة مؤهلة'));
     await ai('diagnostics').locator('summary').click();
+    assert.ok((await ai('diagnostics').textContent()).includes(en?'Missing reference classes':'فئات غائبة عن العينة'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Missed abstention':'إخفاق في الامتناع'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Sample 1':'عينة 1'));
     assert.ok((await ai('diagnostics').textContent()).includes(en?'Non-abstaining answers':'الإجابات دون الامتناع'));

@@ -23,3 +23,37 @@ assert.equal(nil.costPerCorrectAnswerMicros,null);
 assert.equal(compare([skip],[yes]).eligible.length,0);
 assert.equal(r.productionAuthorized,false);assert.equal(r.externalProviderCallAuthorized,false);
 console.log('OFFLINE_COVERAGE_ONLY');
+
+// Overall accuracy can be perfect on a set that tests abstention alone.
+const abstainOnly = compare([skip],[skip]).details[0];
+assert.equal(abstainOnly.screening.status,'HOLD');
+assert.deepEqual(abstainOnly.screening.missingLabels,[yes,no]);
+assert.equal(abstainOnly.screening.answeredWilson95,null);
+const perfect = compare([yes,no,skip],[yes,no,skip]).details[0].screening;
+assert.equal(perfect.status,'OFFLINE_SAMPLE_ONLY');
+assert.equal(perfect.balancedAccuracy,1);
+assert.ok(Math.abs(perfect.answeredWilson95.low - 0.3423802275066531)<1e-10);
+assert.equal(perfect.answeredWilson95.high,1);
+assert.equal(r.details[0].screening.balancedAccuracy,0.5);
+assert.equal(r.details[0].screening.status,'HOLD');
+assert.equal(compare([yes,no,skip],[yes,no,yes]).details[0].screening.status,'HOLD');
+assert.equal(perfect.productionAuthorized,false);
+
+// Exercise every declared local candidate/task pairing. These are synthetic
+// decisions supplied by the test, not provider outputs or evidence of access.
+let pairings=0;
+for(const model of CANDIDATES)for(const task of model.tasks){
+  const cases=[yes,no,skip].map((expected,i)=>({id:String(i),expected}));
+  const run={modelId:model.id,task,dataClass:'PUBLIC_SYNTHETIC',referenceId:'labels-only',cases,
+    outputs:cases.map(({id,expected})=>({id,answer:expected,confidence:1,costMicros:0}))};
+  const screen=()=>compareReviews({runs:[run],maxCostMicros:0,minimumAccuracy:0,maximumBrier:1});
+  assert.deepEqual(screen().screenedModelIds,[model.id]);
+  run.outputs[1].answer=skip;
+  assert.deepEqual(screen().screenedModelIds,[]);
+  assert.deepEqual(screen().details[0].screening.missedLabels,[no]);
+  run.outputs[1].answer=no;
+  run.outputs[2].answer=yes;
+  assert.deepEqual(screen().screenedModelIds,[]);
+  pairings++;
+}
+console.log('SYNTHETIC_MODEL_TASK_CONTRACTS',pairings);

@@ -275,12 +275,21 @@ function ModelReview({t}){
           onChange={e=>setLimits({...limits,[k]:e.target.value})}/></label>)}</div>
         <p data-review="ranking" role="status">{!comparison?t('أدخل حدودًا صالحة للمقارنة.','Enter valid comparison limits.'):
           comparison.eligible.length?<>{t('للمراجعة البحثية فقط','Offline review only')} · <bdi translate="no">{comparison.eligible.map(s=>s.modelId).join(' · ')}</bdi></>:t('لا نتيجة مؤهلة','No eligible result')}</p>
-        {comparison&&<details data-review="diagnostics" className="rounded-lg border border-slate-600 p-3">
+        {comparison&&<p data-review="sample-screen" role="status">
+          {t('نماذج غطت الفئات الثلاث ضمن الحدود المحددة','Models covering all three classes within the selected limits')} · {' '}
+          {comparison.screenedModelIds.length?<bdi translate="no">{comparison.screenedModelIds.join(' · ')}</bdi>
+            :t('لا توجد عينة مؤهلة','No qualifying sample')}
+        </p>}
+        {comparison&&<details data-review="diagnostics"  className="rounded-lg border border-slate-600 p-3">
           <summary className="cursor-pointer">{t('تفاصيل الاستبعاد والاختلاف','Exclusions and disagreements')} · {comparison.disagreements.length}</summary>
-          {comparison.details.map(({score,excluded,calibration,coverage})=><div key={score.modelId} className="my-3 break-words">
+          {comparison.details.map(({score,excluded,calibration,coverage,screening})=><div key={score.modelId} className="my-3 break-words">
             <bdi translate="no">{score.modelId}</bdi> · {excluded.length?excluded.map(k=>reasonLabels[k]).join(' · '):t('مؤهل للمقارنة','Eligible for review')}
             <p>{t('الإجابات دون الامتناع','Non-abstaining answers')} {coverage.answered}/{score.count} · {t('دقتها','Accuracy on answers')} {coverage.answeredAccuracy===null?'—':(100*coverage.answeredAccuracy).toFixed(1)+'%'}</p>
             <p>{t('التكلفة لكل إجابة صحيحة بأجزاء المليون من الدولار','USD micros per correct answer')} {coverage.costPerCorrectAnswerMicros?.toFixed(2)??'—'}</p>
+            {screening.missingLabels.length>0&&<p>{t('فئات غائبة عن العينة','Missing reference classes')} · {screening.missingLabels.map(k=>options[k]).join(' · ')}</p>}
+            {screening.missedLabels.length>0&&<p>{t('فئات بلا إجابة صحيحة','Classes with no correct result')} · {screening.missedLabels.map(k=>options[k]).join(' · ')}</p>}
+            <p>{t('الدقة المتوازنة','Balanced accuracy')} · {screening.balancedAccuracy===null?'—':(100*screening.balancedAccuracy).toFixed(1)+'%'}</p>
+            {screening.answeredWilson95&&<p>{t('فاصل ويلسون الوصفي لدقة الإجابات عند 95٪','Descriptive 95% Wilson interval on answers')} · <bdi>{(100*screening.answeredWilson95.low).toFixed(1)}% – {(100*screening.answeredWilson95.high).toFixed(1)}%</bdi></p>}
             {Object.entries(coverage.byLabel).map(([label,item])=><p key={label}><bdi translate="no">{label}</bdi> · {item.count?item.correct+'/'+item.count:'—'}</p>)}
             {calibration.filter(b=>b.count).map(b=><p key={b.lower}>
               {t('عدد العينات','Samples')} {b.count} · {t('متوسط الثقة','Mean confidence')} {(100*b.meanConfidence).toFixed(1)}% · {t('الدقة','Accuracy')} {(100*b.accuracy).toFixed(1)}%

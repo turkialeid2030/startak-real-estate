@@ -54,6 +54,16 @@ function shortlist({runs,maxCostMicros,minimumAccuracy,maximumBrier}){
 
 module.exports={scoreReview,shortlist};
 
+// Descriptive uncertainty for answered cases only. Reference independence
+// and sampling quality still require an external reviewer.
+function wilson95(correct,count){
+  if(!count)return null;
+  const z=1.959963984540054, p=correct/count;
+  const center=p+z*z/(2*count), width=z*Math.sqrt((p*(1-p)+z*z/(4*count))/count);
+  const scale=1+z*z/count;
+  return {low:correct===0?0:(center-width)/scale,high:correct===count?1:(center+width)/scale};
+}
+
 // Only use labels and IDs from the common sample. Never return raw prompts.
 function compareReviews(options){
   const comparison=shortlist(options);
@@ -85,13 +95,23 @@ function compareReviews(options){
     const correctAnswers=score.correct-byLabel.ABSTAIN.correct;
     const coverage={byLabel,answered,correctAnswers,answeredAccuracy:answered?correctAnswers/answered:null,
       costPerCorrectAnswerMicros:correctAnswers?score.costMicros/correctAnswers:null};
-    return {score,excluded,calibration,coverage};
+    const missingLabels=Object.keys(byLabel).filter(label=>!byLabel[label].count);
+    const missedLabels=Object.keys(byLabel).filter(label=>byLabel[label].count&&!byLabel[label].correct);
+    const balancedAccuracy=missingLabels.length?null:Object.values(byLabel).reduce((sum,x)=>sum+x.recall,0)/3;
+    const screening={
+      status:excluded.length||missingLabels.length||missedLabels.length?'HOLD':'OFFLINE_SAMPLE_ONLY',
+      missingLabels,missedLabels,balancedAccuracy,
+      answeredWilson95:wilson95(correctAnswers,answered),...authority,
+    };
+    return {score,excluded,calibration,coverage,screening};
   });
   const outputs=runs.map(run=>new Map(run.outputs.map(r=>[r.id,r.answer])));
   const disagreements=runs[0].cases.flatMap(c=>{
     const answers=outputs.map((map,i)=>({modelId:runs[i].modelId,answer:map.get(c.id)}));
     return new Set(answers.map(a=>a.answer)).size>1?[{id:c.id,expected:c.expected,answers}]:[];
   });
-  return {...comparison,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
+  const screenedModelIds=comparison.eligible.filter(score=>details.some(item=>
+    item.score.modelId===score.modelId&&item.screening.status==='OFFLINE_SAMPLE_ONLY')).map(score=>score.modelId);
+  return {...comparison,screenedModelIds,limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
 }
 module.exports.compareReviews=compareReviews;
