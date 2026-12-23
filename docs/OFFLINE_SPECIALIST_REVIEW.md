@@ -82,3 +82,33 @@ cloud and shadow masking, radiometric comparability and provenance. A difference
 can reflect lighting or season. It cannot establish building work, floor area or a valuation.
 It is deliberately excluded from automatic C20 evidence creation. See the synthetic examples
 in tests/ai/run_specialist_review.js.
+
+## Replaying a native result before human review
+
+Use the Node functions in src/ai/specialist-handoff.js for engine-backed reviews.
+The host authorizes one scope (tenantId, caseId, projectId, propertyRef, specialistId,
+contextVersionId, asOf, permittedHashes). It supplies a context with nativePacket,
+documents, query, decisionQuality, dossier and financialModelStatus, plus the original
+C22 template and evidence references. Use immutable JSON snapshots, including an
+explicit createdAt on portfolio packets. For a portfolio use its portfolioId in
+propertyRef. The market engine checks case identity only. Simulation inputs do not
+contain native subject identifiers. In those cases the host must verify attribution
+before calling this API.
+
+1. Call prepareNativeRequest(scope, context, template). Reject preparation errors.
+   This runs the native engine and binds its packet, result, query, review context
+   and scope to one digest inside the C22 request. Only specific reviewable engine
+   statuses can proceed. No numeric narrative is authorized.
+2. Store request.requestHashSha256 in the trusted session separately from the
+   submitted responses. Use it as evidenceHash on all three qualitative outputs.
+3. Call validateNativeHandoff(trustedSession, {...context, request, outputs}) with
+   the current host context. The engine runs again. Require nativeReplayed === true
+   and OFFLINE_HUMAN_REVIEW_REQUIRED before showing a human the review queue.
+   ABSTAIN requires investigation or fresh preparation. Never retry via a less
+   restrictive path. A digest binds contents but cannot verify a person's identity.
+4. The older validateHandoff supports citation-only tests. Such results indicate
+   nativeReplayed === false. A supplied packet or output digest always triggers
+   the replay checks. No path grants approval, provider access or a transaction.
+
+The synthetic examples in tests/ai/run_specialist_review.js cover a reproducible
+simulation and changes to the underlying packet, evidence, scope and dossier.

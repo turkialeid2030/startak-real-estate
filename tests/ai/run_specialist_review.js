@@ -124,3 +124,31 @@ for(const patch of [{gridRef:'other'},{tenantId:'other'},{coregistrationReviewed
   {localAnalysisPermitted:false},{knownAt:'2026-07-01'},{width:1}]){
   assert.equal(screenLocalChange({...images,later:{...images.later,...patch}}).status,'HOLD_IMAGE_SCOPE');
 }
+
+// Bind the native result, case context, and three qualitative responses in one C22 request.
+const {prepareNativeRequest,validateNativeHandoff}=require('../../src/ai/specialist-handoff');
+const context={...handoff,nativePacket:packets.risk,documents:[{...doc,specialistId:'risk'}]};
+const riskScope={...scope,specialistId:'risk',projectId:'P1',contextVersionId:'v1'};
+const pinnedRequest=prepareNativeRequest(riskScope,context,request());
+const session={...riskScope,requestHashSha256:pinnedRequest.requestHashSha256};
+const inputs={...context,request:pinnedRequest,outputs:context.outputs.map(o=>({...o,evidenceHash:session.requestHashSha256}))};
+assert.equal(validateHandoff(bound,handoff).nativeReplayed,false);
+assert.equal(validateNativeHandoff(bound,handoff).status,'ABSTAIN');
+assert.equal(validateNativeHandoff(session,inputs).nativeReplayed,true);
+assert.equal(validateNativeHandoff(session,inputs).transactionAuthorized,false);
+assert.equal(pinnedRequest.deterministicOutputHashesSha256.length,1);
+for(const mutation of [
+  x=>x.nativePacket.seed++,x=>delete x.nativePacket,x=>x.nativePacket.iterations=0,
+  x=>x.query+=' ',x=>x.dossier.note='changed',x=>x.decisionQuality.note='changed',
+  x=>x.request.deterministicOutputHashesSha256=[],x=>x.outputs[0].evidenceHash=hash]){
+  const copy=structuredClone(inputs);mutation(copy);
+  const held=validateNativeHandoff(session,copy);
+  assert.equal(held.status,'ABSTAIN');
+  assert.equal(held.externalProviderCallAuthorized,false);
+}
+assert.throws(()=>prepareNativeRequest({...riskScope,specialistId:'financing'},
+  {...context,nativePacket:packets.financing},request()),/SCOPE_MISMATCH/);
+assert.throws(()=>prepareNativeRequest({...riskScope,specialistId:'title'},
+  {...context,nativePacket:packets.title},request()),/ENGINE_HELD/);
+assert.throws(()=>prepareNativeRequest({...riskScope,specialistId:'portfolio'},
+  {...context,nativePacket:{}},request()),/TIMESTAMP_REQUIRED/);
