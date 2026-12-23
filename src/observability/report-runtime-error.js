@@ -16,19 +16,30 @@ const CATEGORIES = Object.freeze({
   unknown:'STARTAK runtime error',
 });
 const SURFACES = new Set(['global','documents','canonical','local-urban-growth','local-asset-efficiency','local-policy-shock','cashflow-chart','sensitivity-chart']);
+// Read data properties once. Ignore inherited values and accessors so
+// validation and emission always use the same primitive.
+function ownTag(source, key) {
+  if (!source || typeof source !== 'object') return undefined;
+  const descriptor = Object.getOwnPropertyDescriptor(source, key);
+  return descriptor && Object.hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+}
+
 function sanitizeEnvelope(raw) {
   // Drop arbitrary values, not just unknown field names. Exception messages
   // may contain document text, financial inputs, URLs or identity data.
   const build = getBuildMetadata();
-  const category = typeof raw?.category==='string'&&Object.hasOwn(CATEGORIES,raw.category)?raw.category:'unknown';
+  const eventType = ownTag(raw, 'category');
+  const surface = ownTag(raw, 'surface');
+  const locale = ownTag(raw, 'locale');
+  const category = typeof eventType === 'string' && Object.hasOwn(CATEGORIES, eventType) ? eventType : 'unknown';
   return {
     appVersion:/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]{1,64})?$/.test(build.appVersion)?build.appVersion:'unknown',
     buildHash:/^[a-f0-9]{40}$/.test(build.sourceCommit||'')?build.sourceCommit:'unverified',
     timestamp:new Date().toISOString(),
     category,
     message:CATEGORIES[category],
-    surface:SURFACES.has(raw?.surface)?raw.surface:'unknown',
-    locale:['ar-SA','en'].includes(raw?.locale)?raw.locale:'unknown',
+    surface:SURFACES.has(surface)?surface:'unknown',
+    locale:['ar-SA','en'].includes(locale)?locale:'unknown',
   };
 }
 
