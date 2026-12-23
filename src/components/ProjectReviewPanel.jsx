@@ -5,6 +5,7 @@ const {useLocale}=require('../i18n/LocaleContext');
 const tabDraft=require('../storage/contract-tab-draft');
 const book=require('../engines/financial/contract-workspace');
 const {CANDIDATES,TASK}=require('../ai/real-estate-model-candidates');
+const {specialists,specialist,candidatesFor,pairForReview}=require('../ai/specialists');
 const {scoreReview,compareReviews}=require('../ai/offline-model-scoring');
 
 const button='rounded-lg border border-slate-500 px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:border-teal-300';
@@ -198,6 +199,8 @@ function Review({linkedCase,t,en}){
 }
 
 function ModelReview({t}){
+  const [role,setRole]=useState('');
+  const choices=role?candidatesFor(role):CANDIDATES;
   const [id,setId]=useState(CANDIDATES[0].id);
   const model=CANDIDATES.find(x=>x.id===id);
   const [task,setTask]=useState(model.tasks[0]);
@@ -213,7 +216,7 @@ function ModelReview({t}){
     ACCURACY:t('دقة دون الحد','Low accuracy'),CALIBRATION:t('تجاوز خطأ المعايرة','High Brier score')};
   const [pinned,setPinned]=useState([]);
   const [limits,setLimits]=useState({maxCostMicros:'',minimumAccuracy:'',maximumBrier:'',minimumPerClass:'1',minimumAnsweredLowerBound:'0',minimumClassRecall:'0'});
-  let score=null,run=null,comparison=null;
+  let score=null,run=null,comparison=null,pair=null;
   if(rows.length&&rows.every(r=>r.confidence!==''&&r.cost!=='')){
     try{
       run={modelId:id,task,dataClass:'PUBLIC_SYNTHETIC',referenceId:'manual-local',
@@ -223,25 +226,44 @@ function ModelReview({t}){
     }catch{}
   }
   if(pinned.length>=2&&Object.values(limits).every(x=>x!=='')){
-    try{comparison=compareReviews({runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
+    try{const settings={runs:pinned,maxCostMicros:Number(limits.maxCostMicros),
       minimumAccuracy:Number(limits.minimumAccuracy)/100,maximumBrier:Number(limits.maximumBrier),
       minimumPerClass:Number(limits.minimumPerClass),minimumClassRecall:Number(limits.minimumClassRecall)/100,
-      minimumAnsweredLowerBound:Number(limits.minimumAnsweredLowerBound)/100});}catch{}
+      minimumAnsweredLowerBound:Number(limits.minimumAnsweredLowerBound)/100};
+      comparison=compareReviews(settings);
+      if(role)pair=pairForReview(role,settings);
+    }catch{}
   }
   function switchModel(next){
     setId(next.id);
-    if(!pinned.length){setTask(next.tasks[0]);setRows([]);return;}
+    if(!pinned.length){setTask(role?specialist(role).task:next.tasks[0]);setRows([]);return;}
     setRows(pinned[0].cases.map(c=>({expected:c.expected,answer:'',confidence:'',cost:''})));
   }
   const edit=(i,k,v)=>setRows(old=>old.map((r,j)=>j===i?{...r,[k]:v}:r));
   return <section className="space-y-4">
     <p>{t('قارن إجابات اختبار اصطناعي بمرجع مستقل. التقييم من إدخالك فقط، ولا يتصل بالمزود أو يفعّل النموذج.','Compare synthetic responses with an independent answer key. Scores use your entries only. This does not contact a provider or enable a model.')}</p>
+    <label className="block">{t('تخصص المراجعة','Review specialty')}
+      <select data-review="specialist" className={field} value={role} disabled={!!pinned.length||!!rows.length}
+        onChange={e=>{
+          const key=e.target.value;
+          const first=key?candidatesFor(key)[0]:CANDIDATES[0];
+          setRole(key);setId(first.id);setTask(key?specialist(key).task:first.tasks[0]);
+        }}>
+        <option value="">{t('كل النماذج','All models')}</option>
+        {specialists.map(s=><option key={s.id} value={s.id}>{t(s.ar,s.en)}</option>)}
+      </select>
+    </label>
+    {role&&<p data-review="engine" className="break-words">
+      {t('المحرك المرجعي للاختبار المحلي','Reference engine for offline testing')} · <bdi translate="no">{specialist(role).engine}</bdi>
+      <br/>{t('اختيار التخصص يرشّح النماذج للمقارنة فقط. لا تُرسل بيانات المشروع.','The specialty filters comparison candidates only. No project data is sent.')}
+    </p>}
+    <p>{model.runtimeProfile?t('ملف تشغيل مسجّل، دون تأهيل حي','Runtime profile registered, live qualification pending'):t('مرشح بحثي فقط','Research candidate only')}</p>
     <div className={grid}>
       <label>{t('معرّف البحث','Research ID')}<select className={field} data-review="model" value={id} onChange={e=>{
         const next=CANDIDATES.find(m=>m.id===e.target.value);
         switchModel(next);
-      }}>{CANDIDATES.filter(m=>!pinned.length||m.tasks.includes(task)).map(m=><option translate="no" key={m.id}>{m.id}</option>)}</select></label>
-      <label>{t('المهمة','Task')}<select className={field} data-review="task" disabled={!!pinned.length} value={task} onChange={e=>{setTask(e.target.value);setRows([]);}}>
+      }}>{choices.filter(m=>!pinned.length||m.tasks.includes(task)).map(m=><option translate="no" key={m.id}>{m.id}</option>)}</select></label>
+      <label>{t('المهمة','Task')}<select className={field} data-review="task" disabled={!!role||!!pinned.length} value={task} onChange={e=>{setTask(e.target.value);setRows([]);}}>
         {model.tasks.map(k=><option value={k} key={k}>{taskLabels[k]}</option>)}</select></label>
     </div>
     <small>{pinned.length?t('المرجع والمهمة ثابتان. اختر نموذجًا آخر وأدخل الإجابات بنفس ترتيب العينة.','The task and key are fixed. Choose another model and keep sample order.'):t('تغيير المعرّف أو المهمة يمسح صفوف المقارنة.','Changing the model or task clears the comparison rows.')}</small>
@@ -280,6 +302,10 @@ function ModelReview({t}){
           onChange={e=>setLimits({...limits,[k]:e.target.value})}/></label>)}</div>
         <p data-review="ranking" role="status">{!comparison?t('أدخل حدودًا صالحة للمقارنة.','Enter valid comparison limits.'):
           comparison.eligible.length?<>{t('للمراجعة البحثية فقط','Offline review only')} · <bdi translate="no">{comparison.eligible.map(s=>s.modelId).join(' · ')}</bdi></>:t('لا نتيجة مؤهلة','No eligible result')}</p>
+        {pair&&<p data-review="pair" role="status" className="break-words">
+          {pair.status==='ABSTAIN'?t('لا يتوفر زوج من مزودين مختلفين ضمن حدود العينة والتكلفة المجمعة.','No provider pair meets the sample and combined cost limits.'):
+            <>{t('للمقارنة المحلية فقط','Offline pair only')} · <bdi translate="no">{pair.primary} / {pair.challenger}</bdi> · {t('اختلافات تحتاج مراجعة','Disagreements for review')} {pair.disagreements}</>}
+        </p>}
         {comparison&&<p data-review="sample-screen" role="status">
           {t('نماذج غطت الفئات الثلاث ضمن الحدود المحددة','Models covering all three classes within the selected limits')} · {' '}
           {comparison.screenedModelIds.length?<bdi translate="no">{comparison.screenedModelIds.join(' · ')}</bdi>

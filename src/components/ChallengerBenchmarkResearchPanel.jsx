@@ -1,7 +1,7 @@
 import DiagnosticText from './DiagnosticText.jsx';
 import React,{useState,useRef} from 'react';
 const ResearchCsvUpload=require('./ResearchCsvUpload');
-const {MODEL_IDS,parseChallengerBatch,evaluateChallengers}=
+const {MODEL_IDS,PREDICTION_IDS,parseChallengerBatch,evaluateChallengers}=
  require('../market/challenger-benchmark-research');
 const {useLocale}=require('../i18n/LocaleContext.js');
 const {researchSourceLabel,researchNumber}=require('../i18n/research-source-presentation');
@@ -43,7 +43,7 @@ export default function ChallengerBenchmarkResearchPanel(){
   <h3 className="font-bold">{L("اختبار النماذج المتنافسة — عينة عقارات مشتركة")}</h3>
   <p className="mt-2 text-xs text-slate-300">{L("المقارنة الرياضية تستخدم محرك التحقق التاريخي الموجود، وتشترط 30 عقارًا على الأقل والنطاق والتاريخ والصفقة المرجعية نفسها لجميع النماذج. بدون تحقق مستقل من أسعار التنفيذ، لا يجوز إعلان نسبة دقة حقيقية.")}</p>
   <p className="mt-2 text-xs text-slate-400">{en?'Supported models: ':'النماذج المدعومة: '}
-   <code translate="no">{MODEL_IDS.join('، ')}</code></p>
+   <code translate="no">{PREDICTION_IDS.join('، ')}</code></p>
   <p className="mt-2 text-xs text-slate-300 break-all">{en?'CSV fields: ':'حقول الملف الجدولي: '}<code translate="no">modelId,propertyRef,assetType,city,district,predictedAsOf,predictedValueSar,executedPriceSar,executionDate</code>. {en?'Optional: ':'اختياري: '}<code translate="no">runCostSar,rangeLowSar,rangeHighSar,rightType</code>.</p>
   <div className="rounded border border-slate-600 p-2 text-xs">
     <p className="mb-1 text-slate-200">{L("بيانات المقارنة التجريبية CSV")}</p>

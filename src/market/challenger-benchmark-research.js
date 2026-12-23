@@ -7,6 +7,8 @@ const {calculateResearchErrorMetrics}=require('./appraisal-market-validation');
 const {rowsFromCsv,MAX_CSV_BYTES}=require('./public-dataset-import');
 const VERSION='STARTAK_CHALLENGER_SANDBOX_V1';
 const MODEL_IDS=Object.freeze(['STARTAK','BAYUT_TRUVALUE','GREM_AI','EARTH_VALUE','TATHMIN']);
+// Algorithm names identify imported predictions, not fitted or approved models.
+const PREDICTION_IDS=Object.freeze([...MODEL_IDS,'XGBOOST','LIGHTGBM','CATBOOST','HEDONIC','SPATIAL_REGRESSION','TIME_SERIES']);
 const MIN=30,MAX=5000;
 const num=v=>{
  let s=String(v??'').trim().replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
@@ -40,7 +42,7 @@ function parseChallengerCsv(csv){
   const prediction=num(x.predictedValueSar),executed=num(x.executedPriceSar);
   const runCost=num(x.runCostSar),rangeLow=num(x.rangeLowSar),rangeHigh=num(x.rangeHighSar);
   const predictedAsOf=date(x.predictedAsOf),executionDate=date(x.executionDate);
-  const bad= !MODEL_IDS.includes(x.modelId)||!x.propertyRef||x.propertyRef.length>120||
+  const bad= !PREDICTION_IDS.includes(x.modelId)||!x.propertyRef||x.propertyRef.length>120||
    !x.assetType||x.assetType.length>90||!x.city||x.city.length>120||
    !x.district||x.district.length>120||!predictedAsOf||!executionDate||
    predictedAsOf>=executionDate||!(prediction>0)||!(executed>0)||
@@ -87,7 +89,7 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
   hold.reasons.push('BENCHMARK_CONTRACT_INVALID');return hold;}
  if(!observations.length){hold.reasons.push('NO_BENCHMARK_ROWS');return hold;}
  const models=[...new Set(observations.map(x=>x?.modelId))].sort();
- if(models.length<2||models.some(m=>!MODEL_IDS.includes(m))){
+ if(models.length<2||models.some(m=>!PREDICTION_IDS.includes(m))){
   hold.reasons.push('AT_LEAST_TWO_SUPPORTED_MODELS_REQUIRED');return hold;}
  hold.models=models;
  const cases=new Map(),training=new Set(trainingPropertyRefs.map(v=>norm(propertyKey(v)))),errors=[];
@@ -161,4 +163,4 @@ function evaluateChallengers({observations=[],minimum=MIN,trainingPropertyRefs=[
    'EQUAL_COHORT_DOES_NOT_CERTIFY_SOURCE_TRANSACTIONS'],
   publishableAccuracyClaim:false,rankingAuthorized:false};
 }
-module.exports={VERSION,MODEL_IDS,parseChallengerCsv,parseChallengerBatch,evaluateChallengers};
+module.exports={VERSION,MODEL_IDS,PREDICTION_IDS,parseChallengerCsv,parseChallengerBatch,evaluateChallengers};

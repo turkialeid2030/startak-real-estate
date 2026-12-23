@@ -71,6 +71,16 @@ async function exercise(browser,locale,width){
     await field('forget').click();
     await panel.getByText(en?'Tab copy deleted':'مُسحت نسخة التبويب',{exact:true}).waitFor();
     await ai('models').click();
+    const {specialists,candidatesFor}=require('../../src/ai/specialists');
+    assert.equal(await ai('model').locator('option').count(),12);
+    for(const role of specialists){
+      await ai('specialist').selectOption(role.id);
+      assert.equal(await ai('task').inputValue(),role.task);
+      assert.equal(await ai('task').isDisabled(),true);
+      assert.deepEqual(await ai('model').locator('option').allTextContents(),candidatesFor(role.id).map(m=>m.id));
+      assert.ok((await ai('engine').textContent()).includes(role.engine));
+    }
+    await ai('specialist').selectOption('');
     await ai('add').click();
     await ai('expected0').selectOption('ABSTAIN');
     await ai('answer0').selectOption('SUPPORTED');

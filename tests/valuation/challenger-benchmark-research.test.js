@@ -110,4 +110,14 @@ test('five model files share one matched cohort, never a partial import',()=>{
  assert.throws(()=>parseChallengerBatch([files.join('\n')]),/CSV_ROW_LIMIT/);
  assert.match(evaluateChallengers({observations:parseChallengerBatch([files[0],files[0],files[1]]).records}).status,/^HOLD/);
 });
+test('local predictive research uses the same holdout and training exclusion',()=>{
+ for(const model of ['XGBOOST','LIGHTGBM','CATBOOST','HEDONIC','SPATIAL_REGRESSION','TIME_SERIES']){
+  const observations=samples().map(x=>x.modelId==='GREM_AI'?{...x,modelId:model}:x);
+  const result=evaluateChallengers({observations});
+  assert.equal(result.metricsByModel[model].sampleSize,30);
+  assert.equal(result.publishableAccuracyClaim,false);
+  assert.equal(result.rankingAuthorized,false);
+  assert.equal(evaluateChallengers({observations,trainingPropertyRefs:[observations[0].propertyRef]}).metricsByModel[model],undefined);
+ }
+});
 console.log('CHALLENGER_SAME_COHORT_SANDBOX_TESTS='+n+'/'+n);
