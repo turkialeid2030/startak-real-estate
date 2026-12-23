@@ -71,7 +71,7 @@ export default function MonthlyScenarios({en,linkedCase}){
  {linkedCase&&<div>
  <button type="button" className="rounded bg-teal-800 p-2" onClick={template}>{t('تنزيل قالب أصول الصفقة','Download deal asset template')}</button>
  <p>{t('يتضمن القالب معرّف الصفقة. أدخل تاريخًا ومرجعًا لكل أصل وتدفقاته قبل التمويل ومعدل خصم سنويًا موحدًا ككسر عشري. اجمع الأصول المستقلة فقط.','Template includes deal ID. Provide an as-of date, a source per asset, unlevered flows and a common annual decimal rate. Pool distinct assets only.')}</p></div>}
- <label>ILLUSTRATIVE_FLOWS.json · LOCAL_MONTHLY_ASSETS_1<input ref={fileInput} className="block max-w-full" type="file" accept=".json" onChange={load}/></label>
+ <label>{t('اختر ملف التدفقات الشهرية أو ملف أصول الصفقة','Choose a monthly flow or deal asset file')}<input ref={fileInput} className="block max-w-full" type="file" accept=".json" onChange={load}/></label>
  {invalid&&<p role="alert">{t('تعذر حساب الملف. تحقق من القيم والفترات.','Check values and periods.')}</p>}
  {row&&<div className="space-y-3 break-words">
  <select aria-label={t('التدفق','Flow')} className="mt-3 max-w-full bg-slate-800 p-2" value={index} onChange={e=>select(Number(e.target.value))}>
