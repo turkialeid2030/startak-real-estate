@@ -109,3 +109,23 @@ To run the synthetic integration test, build a clean checkout with
 with Playwright browsers installed. The test compares visible summaries
 to the offline tool, covers rejected inputs and checks for HTTP requests
 during review.
+
+### Residential strategic replay
+
+Use the explicit module `src/residential-income-acquisition/historical-strategic-review.js`
+for both export and import of archived strategic operating cases. The standard
+exit comparison snapshot omits this extension. The linked STRATEGIC review
+rebuilds the operating case and scoped evidence records, recalculates scores
+and returns no transaction authority. Run `node tests/historical/strategic.test.js`
+to exercise the view, round trip, isolation, limits and unchanged exit view.
+
+### Readiness archive boundary
+
+Commit `30a915b65` contains the C49 and C50 tests and their matching documents,
+readiness JSON and workflow definitions. Keep those files in an isolated
+read-only replay tree. Never install the old workflows or use those JSON files
+as current acceptance evidence. C50 runs unchanged with those fixtures.
+For C49, a short universe now raises C49_DUPLICATE_OR_INCOMPLETE_SOURCE_UNIVERSE.
+To exercise the noncanonical ID rejection independently, replace the last ID
+instead of appending one. The original assertions are not an exact match.
+Neither replay grants source rights (548) or human acceptance (549).

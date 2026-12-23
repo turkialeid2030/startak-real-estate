@@ -5,8 +5,8 @@ const {strictCalendarDateMs:time}=require('../validation/strict-calendar-instant
 const {verifyGovernedTitleSurveyPropertyEvidence}=require('../property/governed-title-survey-verification');
 const {EVIDENCE_SOURCE_ROLE}=require('../document-intelligence/professional-evidence-chain');
 const {evaluateGovernedPlotFeasibility}=require('../planning/governed-plot-feasibility');
-const {calculateStrategicAssetIntelligence}=require('../residential-income-acquisition/strategic-asset-intelligence');
-const {createHistoricalOperatingCase}=require('../residential-income-acquisition/historical-strategic-profile');
+const {createResidentialIncomeAcquisitionViewModel: strategicView} =
+ require('../residential-income-acquisition/historical-strategic-review');
 const {evaluateIntegrationQualification}=require('../qualification/governed-integration-qualification');
 const {buildSecurityQualificationEnvelope}=require('../security/security-qualification-envelope');
 const {buildPerformanceResilienceQualification}=require('../qualification/performance-resilience');
@@ -63,7 +63,7 @@ function linkedReview(input,head){
   case 'RELEASE':return readiness(input,head);
   case 'QUALIFICATION':return assurance(input,head);
   case 'STRATEGIC':{
-   const result=calculateStrategicAssetIntelligence(createHistoricalOperatingCase(input.operatingCase));
+   const result=strategicView(input.operatingCase).strategicAssetIntelligence;
    return {strategicStatus:result.status,subdivisionStatus:result.subdivision?.status??null,
     currentScore:result.currentLocation?.score??null,forwardScore:result.forwardAttraction?.score??null};
   }

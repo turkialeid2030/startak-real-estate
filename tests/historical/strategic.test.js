@@ -28,10 +28,7 @@ const {
   createResidentialIncomeAcquisitionViewModel,
   buildResidentialIncomeOperatingCaseEnvelope,
   parseResidentialIncomeOperatingCaseEnvelope,
-} = {...require('../../src/residential-income-acquisition'),
- ...require('../../src/residential-income-acquisition/historical-strategic-profile'),
- ...require('../../src/residential-income-acquisition/strategic-asset-intelligence'),
- createResidentialIncomeOperatingCase:require('../../src/residential-income-acquisition/historical-strategic-profile').createHistoricalOperatingCase};
+} = require('../../src/residential-income-acquisition/historical-strategic-review');
 const { TITLE_RESULT_STATUS } = require('../../src/title-intelligence');
 
 const CASE_ID = 'CASE-RIAI-STRATEGIC-1';
@@ -221,3 +218,38 @@ assert.equal(linked.strategicStatus,result.status);
 assert.equal(linked.currentScore,76);
 assert.equal(linked.forwardScore,85);
 assert.equal(linked.decision,'HOLD_NOT_AUTHORIZED');
+
+const view = createResidentialIncomeAcquisitionViewModel(complete);
+assert.strictEqual(view.capabilityStatus, 'STRATEGIC_ASSET_INTELLIGENCE_V1');
+assert.strictEqual(view.strategicAssetIntelligenceCalculated, true);
+assert.strictEqual(view.strategicAssetIntelligence.currentLocation.score, 76);
+assert.strictEqual(view.investmentDecision, null);
+
+const hydrated = parseResidentialIncomeOperatingCaseEnvelope(JSON.stringify(buildResidentialIncomeOperatingCaseEnvelope(complete)));
+assert.strictEqual(hydrated.strategicAssetProfile.locationFactors.length, 4);
+assert.strictEqual(calculateStrategicAssetIntelligence(hydrated).forwardAttraction.score, 85);
+assert.strictEqual(view.transactionAuthorized, false);
+assert.ok(Object.isFrozen(hydrated.strategicAssetProfile.locationFactors[0]));
+const modern = require('../../src/residential-income-acquisition');
+assert.equal(modern.createResidentialIncomeAcquisitionViewModel(complete).capabilityStatus, 'EXIT_STRATEGY_COMPARISON_V1');
+assert.equal(modern.buildResidentialIncomeOperatingCaseEnvelope(complete).operatingCase.strategicAssetProfile, undefined);
+
+function editedEnvelope(edit) {
+  const data = JSON.parse(JSON.stringify(buildResidentialIncomeOperatingCaseEnvelope(complete)));
+  edit(data.operatingCase.strategicAssetProfile);
+  return parseResidentialIncomeOperatingCaseEnvelope(JSON.stringify(data));
+}
+assert.throws(() => editedEnvelope(p => { p.schemaVersion = 2; }), /INVALID_STRATEGIC_PROFILE_VERSION/);
+assert.throws(() => editedEnvelope(p => { p.locationFactors[0].score.value = 101; }), /score.value/);
+assert.throws(() => editedEnvelope(p => { p.lifecycleAssessment.propertyId = 'OTHER'; }), /ISOLATION/);
+assert.throws(() => editedEnvelope(p => { p.locationFactors.push(p.locationFactors[0]); }), /DUPLICATE/);
+assert.throws(() => editedEnvelope(p => { p.constructor = {}; }), /DANGEROUS_KEY/);
+const sanitized = editedEnvelope(p => {
+  p.transactionAuthorized = true;
+  p.subdivisionChecks[0].approvalGranted = true;
+  p.currentLocation = {score: 100};
+});
+assert.strictEqual(sanitized.strategicAssetProfile.transactionAuthorized, false);
+assert.strictEqual(sanitized.strategicAssetProfile.subdivisionChecks[0].approvalGranted, false);
+assert.strictEqual(sanitized.strategicAssetProfile.currentLocation, undefined);
+assert.strictEqual(createResidentialIncomeAcquisitionViewModel(sanitized).strategicAssetIntelligence.currentLocation.score, 76);
