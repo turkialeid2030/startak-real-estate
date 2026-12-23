@@ -1,6 +1,7 @@
 const { validateGovernedDealDecisionSnapshot } = require('../decision-intelligence/governed-deal-decision');
 const { validateGovernedHumanReview } = require('../decision-intelligence/governed-human-review');
 const {validateRentalCalendar}=require('../app/rental-calendar-disclosure');
+const {workspaceOrigin}=require('../app/workspace-origin');
 const {validateInputProvenance}=require('../app/input-provenance');
 // src/validation/saved-deal-schema.js -- SDI-001: canonical STRUCTURAL
 // validation boundary for a parsed Saved Deal record, applied after
@@ -66,6 +67,13 @@ function validateSavedDealRecord(parsed) {
   // Raw inputs payload: must be a plain object (not null/array/primitive).
   if (parsed.inputs === null || typeof parsed.inputs !== 'object' || Array.isArray(parsed.inputs)) {
     throw new SavedDealValidationError('INVALID_INPUTS_SHAPE', `typeof=${Array.isArray(parsed.inputs) ? 'array' : typeof parsed.inputs}`);
+  }
+
+  try { workspaceOrigin(parsed); } catch {
+    throw new SavedDealValidationError('INVALID_WORKSPACE_ORIGIN', 'workspaceOrigin');
+  }
+  if (Object.hasOwn(parsed.inputs, 'workspaceOrigin')) {
+    throw new SavedDealValidationError('GOVERNED_METADATA_IN_ECONOMIC_INPUTS', 'workspaceOrigin');
   }
 
   // Governance/provenance metadata is envelope metadata only. Nested copies

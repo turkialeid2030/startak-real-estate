@@ -377,6 +377,11 @@ module.exports = {
     sectionCombined2And3: "القسم الثاني والثالث",
   },
   savedDeals: {
+    blankBuilding: "مبنى جديد بلا بيانات",
+    blankLand: "أرض جديدة بلا بيانات",
+    demoNotice: "هذه دراسة تجريبية. يبقى الحفظ تجريبيًا ما لم تؤكد إنشاء نسخة مستقلة.",
+    confirmCopy: "راجعت المدخلات وأريد حفظ نسخة مستقلة من المثال.",
+    convertedNotice: "نسخة من مثال تجريبي. لم تُتحقق المدخلات بشكل مستقل.",
     panelTitle: "الصفقات",
     referenceStudies: "الدراسات المرجعية",
     builtinBuilding: "مبنى أبو بكر الصديق",

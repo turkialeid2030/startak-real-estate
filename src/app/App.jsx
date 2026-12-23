@@ -1,3 +1,5 @@
+import BlankStudy from '../components/BlankStudy.jsx';
+const { workspaceOrigin, originForCopy } = require('./workspace-origin');
 import LandDevelopmentInstitutionalNotice from "../components/LandDevelopmentInstitutionalNotice.jsx";
 import AcquisitionIncidenceReviewPanel from "../components/AcquisitionIncidenceReviewPanel.jsx";
 import RentalCalendarPanel from "../components/RentalCalendarPanel.jsx";
@@ -1430,11 +1432,13 @@ const SavedDecisionReview = React.lazy(() => import('../components/SavedDecision
 function DealsPanel({
   storageProvider,
   open, onClose, savedDeals, dealsLoading, activeDealId, mode,
-  onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
+  origin, onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
   saveNameInput, setSaveNameInput, savingInProgress: storageBusy, dealsError,
   onExportBackup, onImportBackup, backupMessage, restoreRecoveryRequired,
 }) {
   const { t, locale } = useLocale();
+  const [blankMode,setBlankMode] = useState(null);
+  const [convertDemo,setConvertDemo] = useState(false);
   const [localReview,setLocalReview] = useState(false);
   const [reviewDeal,setReviewDeal] = useState(null);
   if (!open) return null;
@@ -1463,7 +1467,10 @@ function DealsPanel({
           </button>
         </div>
 
-        {localReview ? (
+        {blankMode ? (
+          <BlankStudy mode={blankMode} template={blankMode==='land'?DEFAULT_LAND_INPUTS:DEFAULT_BUILDING_INPUTS}
+            onBack={()=>setBlankMode(null)} onOpen={onLoadBuiltIn} />
+        ) : localReview ? (
           <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
             <LocalWorkflowReview locale={locale} onBack={()=>setLocalReview(false)} />
           </React.Suspense>
@@ -1473,6 +1480,13 @@ function DealsPanel({
               locale={locale} onBack={()=>setReviewDeal(null)} />
           </React.Suspense>
         ) : <>
+        <div className="flex gap-2 mb-3">
+          {['building','land'].map(kind=><button key={kind} type="button" disabled={savingInProgress}
+            data-testid={'new-blank-'+kind} className="flex-1 p-2 border rounded-lg text-xs"
+            style={{color:COLORS.parchment,borderColor:COLORS.brassDim}} onClick={()=>setBlankMode(kind)}>
+            {kind==='land' ? t('savedDeals.blankLand') : t('savedDeals.blankBuilding')}
+          </button>)}
+        </div>
         <button type="button" data-testid="open-workflow-review" disabled={savingInProgress}
           className="w-full mb-4 p-3 rounded-xl border text-sm font-semibold"
           style={{ color: COLORS.brass, borderColor: COLORS.hairline }} onClick={()=>setLocalReview(true)}>
@@ -1552,6 +1566,15 @@ function DealsPanel({
         </div>
         <div className="text-[10px] leading-relaxed mb-3" style={{ color: COLORS.slateDim }}>{t("savedDeals.durabilityDisclosure")}</div>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.saveSectionTitle")}</div>
+        {origin==='DEMO' && <div data-testid="demo-origin" className="text-xs mb-3" style={{color:COLORS.parchment}}>
+          <p>{t('savedDeals.demoNotice')}</p>
+          <label className="flex gap-2 mt-2 items-center">
+            <input type="checkbox" data-testid="convert-demo" disabled={savingInProgress || restoreRecoveryRequired}
+              checked={convertDemo} onChange={e=>setConvertDemo(e.target.checked)}/>
+            {t('savedDeals.confirmCopy')}
+          </label>
+        </div>}
+        {origin==='CONVERTED_DEMO' && <p data-testid="converted-origin" className="text-xs mb-2" style={{color:COLORS.parchment}}>{t('savedDeals.convertedNotice')}</p>}
         <div className="flex gap-2">
           <input
             type="text"
@@ -1563,7 +1586,7 @@ function DealsPanel({
           />
           <button
             type="button"
-            onClick={onSaveNew}
+            onClick={()=>onSaveNew(convertDemo)}
             disabled={savingInProgress || restoreRecoveryRequired || !saveNameInput.trim()}
             className="px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5"
             style={{ background: COLORS.brass, color: COLORS.ink, opacity: savingInProgress || !saveNameInput.trim() ? 0.5 : 1 }}
@@ -1575,7 +1598,7 @@ function DealsPanel({
           <button
             type="button"
             onClick={onUpdateActive}
-            disabled={savingInProgress||restoreRecoveryRequired}
+            disabled={convertDemo||savingInProgress||restoreRecoveryRequired}
             className="w-full mt-2 px-3 py-2 rounded-lg text-xs font-medium"
             style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.brassDim}`, color: COLORS.brass }}
           >
@@ -1741,6 +1764,8 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
   const [dealsLoading, setDealsLoading] = useState(true);
   const [activeDealId, setActiveDealId] = useState(null);
   const [dealsPanelOpen, setDealsPanelOpen] = useState(false);
+  const [origins,setOrigins] = useState({building:'DEMO',land:'DEMO'});
+  const setOrigin = (kind, origin) => setOrigins(previous=>({...previous,[kind]:origin}));
   const [saveNameInput, setSaveNameInput] = useState("");
   const [savingInProgress, setSavingInProgress] = useState(false);
   const savedOperationRef=useRef(false),restoreRecoveryRef=useRef(false);
@@ -1826,19 +1851,21 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     })();
   }, []);
 
-  const loadBuiltIn = (builtInMode) => {
+  const loadBuiltIn = (builtInMode, blankWorkspace = null) => {
     if(savedOperationRef.current)return;
     if (builtInMode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
     setMode(builtInMode);
+    setSaveNameInput('');
+    setOrigin(builtInMode, blankWorkspace ? 'NEW' : 'DEMO');
     setProvenanceByMode(current=>({...current,[builtInMode]:null}));
     setRentalByMode(current=>({...current,[builtInMode]:null}));
     setAssumptionRegistryByMode(current=>({...current,[builtInMode]:null}));
     if (builtInMode === UI_MODE.BUILDING) {
-      const workspace = createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
+      const workspace = blankWorkspace ?? createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
       setBuildingInputs(workspace.inputs);
       setBuildingAssumptionModelVersion(workspace.assumptionModelVersion);
     } else {
-      const workspace = createUiWorkspace({ mode: UI_MODE.LAND, defaultInputs: DEFAULT_LAND_INPUTS });
+      const workspace = blankWorkspace ?? createUiWorkspace({ mode: UI_MODE.LAND, defaultInputs: DEFAULT_LAND_INPUTS });
       setLandInputs(workspace.inputs);
       setLandAssumptionModelVersion(workspace.assumptionModelVersion);
     }
@@ -1869,6 +1896,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
       });
       if (hydrated.mode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
       setMode(hydrated.mode);
+      setOrigin(hydrated.mode,workspaceOrigin(record));
       setProvenanceByMode(current=>({...current,[hydrated.mode]:record.inputProvenance||null}));
       setRentalByMode(current=>({...current,[hydrated.mode]:record.rentalContext||null}));
       setAssumptionRegistryByMode(current=>({...current,[hydrated.mode]:hydrated.assumptionRegistry}));
@@ -1973,7 +2001,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     finally{savedOperationRef.current=false;setSavingInProgress(false);}
   };
 
-  const saveCurrentAsNewDeal = async () => {
+  const saveCurrentAsNewDeal = async (confirmCopy = false) => {
     if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
     const name = saveNameInput.trim();
     if (!name) return;
@@ -1997,10 +2025,12 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     savedOperationRef.current=true;setSavingInProgress(true);
     setDealsError(null);setBackupMessage(null);
     try {
-      const record=recordWithExtensions(prepareNewUiDealForSave({id:"deal_"+Date.now(),name,mode,inputs,savedAt:new Date().toISOString()}));
+      const nextOrigin=originForCopy(origins[mode],confirmCopy);
+      const record=recordWithExtensions(prepareNewUiDealForSave({id:"deal_"+Date.now(),name,mode,inputs,savedAt:new Date().toISOString(),workspaceOrigin:nextOrigin}));
       const {id,index:newIndex}=await saveNewSavedDeal(record,storageProvider);
       setSavedDeals(newIndex);
       setActiveDealId(id);
+      setOrigin(mode,nextOrigin);
       setSaveNameInput("");
     } catch (e) {
       if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
@@ -2025,7 +2055,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     savedOperationRef.current=true;setSavingInProgress(true);
     setDealsError(null);setBackupMessage(null);
     try {
-      const newIndex=await updateSavedDealRecord(activeDealId,existing=>recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion)),storageProvider);
+      const newIndex=await updateSavedDealRecord(activeDealId,existing=>recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, workspaceOrigin:workspaceOrigin(existing), name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion)),storageProvider);
       setSavedDeals(newIndex);
     } catch (e) {
       if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
@@ -2120,6 +2150,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
   };
 
   const resetCurrent = () => {
+    if (!activeDealId) setOrigin(mode, "DEMO");
     setZakatCase(null);
     if(!activeDealId){setProvenanceByMode(current=>({...current,[mode]:null}));setRentalByMode(current=>({...current,[mode]:null}));}
     if (activeDealId) {
@@ -2235,13 +2266,14 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
         </header>
 
         <div className="owner-advanced-only">
-        <DealsPanel key={String(dealsPanelOpen)} storageProvider={storageProvider}
+        <DealsPanel key={JSON.stringify([dealsPanelOpen,mode,activeDealId,origins[mode]])} storageProvider={storageProvider}
           open={dealsPanelOpen}
           onClose={() => setDealsPanelOpen(false)}
           savedDeals={savedDeals}
           dealsLoading={dealsLoading}
           activeDealId={activeDealId}
           mode={mode}
+          origin={origins[mode]}
           onLoadBuiltIn={loadBuiltIn}
           onLoadDeal={loadDeal}
           onDeleteDeal={deleteDeal}
@@ -2322,7 +2354,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             )}
             <CapitalizationBasisPanel mode={mode} inputs={inputs} onChange={basis=>(mode==='building'?setBuildingInputs:setLandInputs)(current=>({...current,marketCapNoiBasis:basis}))}/>
             <RentalCalendarPanel key={`${mode}:${activeDealId||"draft"}`} mode={mode} inputs={inputs} result={results} context={rentalContext} onChange={next=>setRentalByMode(current=>({...current,[mode]:next}))}/>
-            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} onSaveResearchCopy={saveIncidenceResearchCopy} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,assumptionModelVersion,...(activeAssumptionRegistry!=null?{assumptionRegistry:activeAssumptionRegistry}:{}),...(inputProvenance?{inputProvenance}:{})}}/>:null}
+            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} onSaveResearchCopy={saveIncidenceResearchCopy} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,workspaceOrigin:origins[mode],assumptionModelVersion,...(activeAssumptionRegistry!=null?{assumptionRegistry:activeAssumptionRegistry}:{}),...(inputProvenance?{inputProvenance}:{})}}/>:null}
             <InputProvenancePanel key={mode} mode={mode} inputs={inputs} provenance={inputProvenance} onChange={next=>setProvenanceByMode(current=>({...current,[mode]:next}))}/>
             <ZakatInputSection zakatCase={zakatCase} setZakatCase={setZakatCase} />
           </aside>

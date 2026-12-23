@@ -26,6 +26,7 @@ function prepareAcquisitionResearchCopy({args,expectedPacketHash,confirmed,name,
  // Deliberately a separate analytical copy of inputs, not a migration of the
  // associated operating, valuation, Zakat or other case-specific extensions.
  const record={id,name:name.trim(),mode:r.mode,inputs:r.inputs,savedAt:args.recordedAt,assumptionModelVersion:r.assumptionModelVersion||'LEGACY',inputProvenance:r.inputProvenance};
+ if(r.workspaceOrigin || r.provenance) record.workspaceOrigin=require('./workspace-origin').workspaceOrigin(r);
  require('../validation/saved-deal-schema').validateSavedDealRecord(record);
  return {record,packetHashSha256:packet.packetHashSha256,originalPreserved:true,transactionAuthorized:false};
 }
