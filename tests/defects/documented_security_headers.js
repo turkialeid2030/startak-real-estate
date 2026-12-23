@@ -24,3 +24,10 @@ for (const key of ['frame-ancestors','object-src']) assert.deepEqual(directives.
 assert.deepEqual(directives.get('form-action'), ["'self'"]);
 assert.match(policy, /^LIVE_EDGE_HEADER_ENFORCEMENT_VERIFIED = FALSE$/m);
 console.log('Documented artifact headers match. Live enforcement unverified.');
+
+const workflow = read('.github/workflows/wave17a-security-qualification-evidence-verify.yml');
+assert.match(workflow, /^permissions:\n  contents: read\n\njobs:/m);
+const actions = workflow.split('\n').filter(line => /^\s*-?\s*uses:/.test(line));
+assert(actions.length >= 2);
+for (const action of actions) assert.match(action, /@[a-f0-9]{40}$/);
+assert.match(workflow, /actions\/checkout@[a-f0-9]{40}\n\s+with:\n\s+persist-credentials: false/);
