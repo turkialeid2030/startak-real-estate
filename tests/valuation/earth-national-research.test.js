@@ -96,4 +96,28 @@ check('national Earth catalog has no independent title, price or transactions ce
  assert.equal(r.autoValuationEnabled,false);
  assert.equal(r.records[0].professionalReportAuthorized,false);
 });
+check('all sections reject changes to research authority on both merge inputs',()=>{
+ for(const {id} of FEATURES){
+  const [row]=parse(id,csv(sale)).records;
+  for(const k of ['executedTransactionRecord','marketValuationEligible','officialRegistryVerified',
+   'transactionIndependentlyVerified','askingPriceVerified','professionalReportAuthorized',
+   'evidenceKind','evidenceClass','country','sourceUrl']){
+   const changed={...row,[k]:true};
+   assert.throws(()=>mergeEarthResearch([changed],[]),/RECORD_UNTRUSTED/);
+   assert.throws(()=>mergeEarthResearch([],[changed]),/RECORD_UNTRUSTED/);
+  }
+  const original={...row},saved=mergeEarthResearch([],[original]).records[0];
+  original.officialRegistryVerified=true;
+  assert.equal(saved.officialRegistryVerified,false);assert.ok(Object.isFrozen(saved));
+ }
+ assert.throws(()=>parse('constructor',csv(sale)),/FEATURE_NOT_SUPPORTED/);
+});
+check('exact local plot filters retain separators and leading zeros across numeral systems',()=>{
+ const rows=parse('MAP',csv(...['01-2','012','12'].map(id=>sale.replace('TX-101','').replace('456',id)))).records;
+ const all=mergeEarthResearch([],rows).records;
+ assert.equal(all.length,3);
+ const query={city:'الرياض',district:'الملقا',planNumber:'١٢٣',parcelNumber:'۰۱-۲',featureId:'MAP'};
+ assert.deepEqual(filterEarthResearch(all,query),[all[0]]);
+ for(const k of Object.keys(query))assert.equal(filterEarthResearch(all,{...query,[k]:'different'}).length,0);
+});
 console.log('EARTH_SAUDI_NATIONAL_RESEARCH='+n+'/'+n);
