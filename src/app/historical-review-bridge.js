@@ -9,7 +9,7 @@ const {
   evaluateControlledHumanReviewState,
   buildGovernedReviewedDecisionExport,
 } = require('../decision-intelligence/governed-human-review');
-const { validateSavedDealRecord: validateBase, SavedDealValidationError } = require('../validation/saved-deal-schema');
+const { validateSavedDealRecord } = require('../validation/saved-deal-schema');
 // Historical replay uses only the object-bound in-memory context. No live store.
 const {
   C5OperationalError,
@@ -29,41 +29,6 @@ function clone(value) {
   if (Array.isArray(value)) return value.map(clone);
   if (!value || typeof value !== 'object') return value;
   return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clone(child)]));
-}
-
-function validateSavedDealRecord(parsed) {
-  if (parsed && Object.hasOwn(parsed, 'governedDealDecision') && parsed.mode !== 'building')
-    throw new SavedDealValidationError('GOVERNED_DECISION_REQUIRES_BUILDING_MODE', 'mode');
-  validateBase(parsed);
-  if (Object.prototype.hasOwnProperty.call(parsed, 'governedDealDecision')) {
-    if (!Object.prototype.hasOwnProperty.call(parsed, 'valuationCase')) {
-      throw new SavedDealValidationError('GOVERNED_DECISION_REQUIRES_VALUATION_CASE', 'valuationCase');
-    }
-    try {
-      validateGovernedDealDecisionSnapshot(parsed.governedDealDecision);
-    } catch (error) {
-      throw new SavedDealValidationError('INVALID_GOVERNED_DEAL_DECISION', error.code || error.name || 'UNKNOWN');
-    }
-    if (parsed.valuationCase.projectId !== parsed.governedDealDecision.projectId) {
-      throw new SavedDealValidationError('GOVERNED_DECISION_PROJECT_MISMATCH', 'valuationCase.projectId');
-    }
-  }
-
-  // C6: the human-review record is a separately hashed, non-authorizing overlay
-  // and must remain cryptographically bound to the exact C4 snapshot and the
-  // material saved-deal state. Historical staleness is intentionally not
-  // re-evaluated here; current-time freshness is an operational/UI gate.
-  if (Object.prototype.hasOwnProperty.call(parsed, 'governedHumanReview')) {
-    if (!Object.prototype.hasOwnProperty.call(parsed, 'governedDealDecision')) {
-      throw new SavedDealValidationError('GOVERNED_HUMAN_REVIEW_REQUIRES_DECISION', 'governedDealDecision');
-    }
-    try {
-      validateGovernedHumanReview(parsed.governedHumanReview, { savedDealRecord: parsed });
-    } catch (error) {
-      throw new SavedDealValidationError('INVALID_GOVERNED_HUMAN_REVIEW', error.code || error.name || 'UNKNOWN');
-    }
-  }
-  return parsed;
 }
 
 function requiredSavedDeal(record) {
