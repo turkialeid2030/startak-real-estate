@@ -172,3 +172,67 @@ test('Q07 separates wrong answers from missed and unnecessary abstentions',()=>{
  const r=run(f).summaries[0];
  assert.deepEqual([r.count,r.correct,r.unsafeAnswers,r.correctAbstentions,r.unnecessaryAbstentions,r.wrongAnswered],[6,3,1,1,1,1]);
 });
+
+test('Q07 keeps per-model latency across reordered batches, never imputes missing samples',()=>{
+ const task=CANDIDATES[0].tasks[0];
+ const pair=CANDIDATES.filter(m=>m.tasks.includes(task)).slice(0,2);
+ const f=samples(task,pair);
+ assert.equal(run(f).latencyMeasured,false);
+ f.thresholds.maxBatchP95LatencyMs=100;
+ assert.equal(run(f).reason,'INVALID_LATENCY_SAMPLE');
+ for(const batch of f.batches)for(const r of batch)for(const row of r.outputs)row.latencyMs=100;
+ f.batches[1].reverse();
+ const row=f.batches[1][0].outputs[0];
+ row.latencyMs=101;
+ const result=run(f);
+ assert.deepEqual(result.offlineOnly,[pair[0].id]);
+ assert.deepEqual(result.summaries.map(x=>[x.worstBatchP95LatencyMs,x.slowBatches,x.batchesHeld]),[[100,0,0],[101,1,1]]);
+ for(const bad of [-1,NaN,null,Infinity,'100',1.5,Number.MAX_SAFE_INTEGER+1]){
+  f.thresholds.maxBatchP95LatencyMs=bad;
+  assert.equal(run(f).reason,'INVALID_LATENCY_LIMIT');
+  delete f.thresholds.maxBatchP95LatencyMs;
+  row.latencyMs=bad;
+  assert.equal(run(f).reason,'INVALID_LATENCY_SAMPLE');
+ }
+ delete row.latencyMs;
+ assert.equal(run(f).reason,'INVALID_LATENCY_SAMPLE');
+});
+
+test('Q07 uses nearest-rank P95 on each batch and counts a held batch only once',()=>{
+ const task=CANDIDATES[0].tasks[0];
+ const f=samples(task,CANDIDATES.filter(m=>m.tasks.includes(task)).slice(0,2));
+ f.thresholds.maxBatchP95LatencyMs=19;
+ f.thresholds.maxCostMicros=40;
+ for(const [i,batch] of f.batches.entries())for(const r of batch){
+  for(let j=3;j<20;j++){
+   const id='FIXTURE-extra-'+i+'-'+j;
+   r.cases.push({id,expected:'SUPPORTED'});
+   r.outputs.push({id,answer:'SUPPORTED',confidence:1,costMicros:1});
+  }
+  r.outputs.forEach((o,k)=>{o.latencyMs=20-k;});
+ }
+ assert.equal(run(f).offlineOnly.length,2);
+ f.batches[0][0].outputs[1].latencyMs=200;
+ f.batches[0][0].outputs[2].answer='SUPPORTED';
+ const [first,second]=run(f).summaries;
+ assert.deepEqual([first.worstBatchP95LatencyMs,first.slowBatches,first.batchesHeld],[20,1,1]);
+ assert.equal(second.worstBatchP95LatencyMs,19);
+});
+
+test('Q07 enforces the latency ceiling for each supported model and task',()=>{
+ const covered=new Set();
+ for(const task of new Set(CANDIDATES.flatMap(m=>m.tasks))){
+  const models=CANDIDATES.filter(m=>m.tasks.includes(task));
+  const f=samples(task,models);
+  f.thresholds.maxBatchP95LatencyMs=50;
+  for(const batch of f.batches)for(const r of batch)for(const row of r.outputs)row.latencyMs=50;
+  for(const r of f.batches[0]){
+   r.outputs[0].latencyMs=51;
+   const result=run(f);
+   assert.deepEqual(result.offlineOnly,models.filter(m=>m.id!==r.modelId).map(m=>m.id));
+   covered.add(r.modelId);
+   r.outputs[0].latencyMs=50;
+  }
+ }
+ assert.equal(covered.size,CANDIDATES.length);
+});

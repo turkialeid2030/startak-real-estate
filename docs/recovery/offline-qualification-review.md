@@ -21,6 +21,8 @@ node tools/offline-qualification-review.cjs < "$LOCAL_REVIEW_FILE"
 
 تتضمن `thresholds` حقول `maxCostMicros` بمليونيات الدولار لجميع الدفعات لكل نموذج، و`minimumAccuracy` و`maximumBrier` بين صفر وواحد، واختياريًا `minimumPerClass` و`minimumAnsweredLowerBound`. اختَر الحدود قبل الاختبار. تسجل النتائج أسوأ دقة وأدنى حد ويلسون ومجموع التكاليف وعدد الدفعات المعلقة. لا يظهر النموذج في offlineOnly إلا إذا اجتاز كل دفعة ولم يتجاوز مجموع التكلفة الحد.
 
+لقياس زمن الاستجابة، سجّل في كل مخرج الحقل `latencyMs` بعدد صحيح غير سالب من الملّي ثواني. إذا ورد قياس واحد أو حددت مسبقًا `thresholds.maxBatchP95LatencyMs`، ترفض الأداة أي نقص في القياسات عبر كل الدفعات والنماذج. تحسب المئين 95 بترتيب الأزمنة تصاعديًا واختيار الرتبة الناتجة عن تقريب حاصل ضرب عدد القياسات في 0.95 إلى الأعلى. تعرض أعلى مئين بين دفعات كل نموذج في `worstBatchP95LatencyMs`. تجاوز الحد في دفعة واحدة يستبعد النموذج من القائمة المحلية. تظل القياسات المبلّغ عنها بحاجة إلى تدقيق مستقل. لا تعني القيمة `latencyMeasured=false` أن زمن الاستجابة يساوي صفرًا.
+
 رمز الخروج 2 يعني رفض المدخل أو البيئة. الصفر يعني اكتمال الحساب فقط. يبقى القرار HOLD_NOT_AUTHORIZED. لا تكتب الأداة في سجل الأدلة ولا تمنح موافقة مستقلة ولا تغيّر التوجيه الحي.
 
 ## فحص الشرائح والفئات قبل تجميع النتائج
@@ -129,3 +131,14 @@ For C49, a short universe now raises C49_DUPLICATE_OR_INCOMPLETE_SOURCE_UNIVERSE
 To exercise the noncanonical ID rejection independently, replace the last ID
 instead of appending one. The original assertions are not an exact match.
 Neither replay grants source rights (548) or human acceptance (549).
+
+## إعادة اختبارات الواجهة التاريخية C41
+
+بعد تثبيت متصفحات Playwright واعتمادات المشروع محليًا، شغّل من جذر المستودع
+
+```sh
+STARTAK_SOURCE_COMMIT=$(git rev-parse HEAD) npm run build
+node node_modules/@playwright/test/cli.js test --config tests/historical/c41.config.cjs
+```
+
+يبدأ الاختبار خادمًا محليًا على المنفذ 4252 ويرفض إعادة استخدام خادم قائم. يختبر الواجهة المتقدمة بالعربية والإنجليزية على مقاسين، ويتحقق من حفظ الصفقة وإعادة تحميلها وحذفها. تستخدم الجولة الاعتيادية الخيارات المفعّلة فقط. يعيد اختبار منفصل إدخال أساس رسملة غير صالح للتحقق من حجب النتائج ثم عودتها بعد التصحيح. هذه محاكاة محلية ولا تثبت التشغيل على جهاز فعلي أو استضافة سعودية.

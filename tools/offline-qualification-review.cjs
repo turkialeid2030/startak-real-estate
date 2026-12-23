@@ -77,6 +77,13 @@ function models(input,head){
  if(!Number.isFinite(minimumClassRecall)||minimumClassRecall<0||minimumClassRecall>1)
   return fail('INVALID_RECALL_LIMIT');
  if(!Array.isArray(batches)||batches.length<2||batches.length>50)return fail('BATCH_COUNT');
+ // Once measurements are supplied, require the same coverage for every
+ // model and every batch. A missing observation must never act as zero.
+ const latencyLimit=input.thresholds?.maxBatchP95LatencyMs;
+ if(latencyLimit!==undefined&&(!Number.isSafeInteger(latencyLimit)||latencyLimit<0))
+  return fail('INVALID_LATENCY_LIMIT');
+ const timed=latencyLimit!==undefined||batches.some(batch=>Array.isArray(batch)&&batch.some(run=>
+  Array.isArray(run?.outputs)&&run.outputs.some(row=>row&&Object.hasOwn(row,'latencyMs'))));
  const ids=new Set(),references=new Set();
  const scores=new Map(),matched=new Map();
  let task,roster;
@@ -105,6 +112,13 @@ function models(input,head){
    total.rightOnly+=swapped?pair.leftOnly:pair.rightOnly;
    matched.set(key,total);
   }
+  const timings=new Map();
+  if(timed)for(const run of runs){
+   const times=run.outputs.map(row=>row.latencyMs);
+   if(times.some(ms=>!Number.isSafeInteger(ms)||ms<0))return fail('INVALID_LATENCY_SAMPLE');
+   times.sort((a,b)=>a-b);
+   timings.set(run.modelId,times[Math.ceil(0.95*times.length)-1]);
+  }
   for(const {score,screening} of result.details){
    const lowest=screening.worstClassRecall;
    const id=score.modelId;
@@ -121,7 +135,12 @@ function models(input,head){
    entry.wrongAnswered+=score.count-score.correct-score.unsafeAnswers-unnecessary;
    if(!Number.isSafeInteger(entry.costMicros))return fail('COST_OVERFLOW');
    if(lowest<minimumClassRecall)entry.lowRecallBatches++;
-   if(!result.screenedModelIds.includes(id))entry.batchesHeld++;
+   const slow=latencyLimit!==undefined&&timings.get(id)>latencyLimit;
+   if(timed){
+    entry.worstBatchP95LatencyMs=Math.max(entry.worstBatchP95LatencyMs??0,timings.get(id));
+    entry.slowBatches=(entry.slowBatches??0)+Number(slow);
+   }
+   if(slow||!result.screenedModelIds.includes(id))entry.batchesHeld++;
    entry.worstClassRecall=Math.min(entry.worstClassRecall,lowest);
    entry.worstAccuracy=Math.min(entry.worstAccuracy,score.accuracy);
    entry.worstAnsweredLowerBound=Math.min(entry.worstAnsweredLowerBound,screening.answeredWilson95?.low??0);
@@ -129,7 +148,8 @@ function models(input,head){
   }
  }
  const summaries=[...scores.values()];
- return {...limits,revision:head,task,batches:batches.length,minimumClassRecall,summaries,matchedPairs:[...matched.values()],
+ return {...limits,revision:head,task,batches:batches.length,minimumClassRecall,
+  latencyMeasured:timed,maxBatchP95LatencyMs:latencyLimit??null,summaries,matchedPairs:[...matched.values()],
   offlineOnly:summaries.filter(s=>!s.batchesHeld&&s.costMicros<=input.thresholds.maxCostMicros).map(s=>s.modelId)};
 }
 
