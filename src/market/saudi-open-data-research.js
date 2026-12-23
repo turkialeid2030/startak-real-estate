@@ -48,7 +48,11 @@ function isoDate(s){
   const out=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
   const d=new Date(out+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===out?out:null;
 }
+function requireQuarter(quarter){
+  if(typeof quarter!=='string'||!/^\d{4}-Q[1-4]$/.test(quarter))throw Error('QUARTER_INVALID');
+}
 function parseQuarter(text,{quarter,asOf=new Date()}={}){
+  requireQuarter(quarter);
   if(typeof text!=='string'||text.length>MAX_DOWNLOAD_BYTES)throw Error('DATASET_SIZE_LIMIT');
   const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(s=>s.trim());
   if(lines.length<2||lines.length>MAX_ROWS+1)throw Error('DATASET_ROW_LIMIT');
@@ -66,6 +70,10 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
     const get=k=>column[k]>=0?(cells[column[k]]??''):'';
     const price=asNumber(get('price')),area=asNumber(get('area')),date=isoDate(get('date'));
     if(!(price>0&&area>0&&date&&date<=today&&price/area>0&&price/area<2_000_000)){bad++;continue;}
+    // A mirror can serve a different quarter under a plausible file name.
+    // Reject the whole source before any of its records reach the combined study.
+    const saleQuarter=date.slice(0,4)+'-Q'+Math.ceil(Number(date.slice(5,7))/3);
+    if(saleQuarter!==quarter)throw Error('DATASET_QUARTER_MISMATCH');
     const rawDistrict=get('district');
     const parts=rawDistrict.split('/').map(x=>x.trim()).filter(Boolean);
     const district=parts.length>1?parts[parts.length-1]:rawDistrict;
@@ -116,7 +124,7 @@ function deriveDistrictSnapshot(records,{city,district,classification='',asOf=ne
 async function readOpenQuarters({fetchImpl=fetch,quarters=OPEN_QUARTERS,onProgress=()=>{},asOf=new Date()}={}){
   const all=[],sources=[],errors=[];
   for(const quarter of quarters){
-    if(!/^\d{4}-Q[1-4]$/.test(quarter))throw Error('QUARTER_INVALID');
+    requireQuarter(quarter);
     const url=DATA_ROOT+'MOJ-Sales-'+quarter+'.csv';
     onProgress({state:'FETCHING',quarter});
     try{

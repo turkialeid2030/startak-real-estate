@@ -21,6 +21,10 @@ const csv=[
 assert.deepEqual(splitCsv('a,"one,two",c'),['a','one,two','c']);
 assert.equal(isoDate('2026/2/5'),'2026-02-05');
 assert.equal(isoDate('2026/13/1'),null);
+assert.throws(()=>parseQuarter(csv,{quarter:['2026-Q1'],asOf}),/QUARTER_INVALID/);
+assert.throws(()=>parseQuarter(csv,{quarter:'2025-Q1',asOf}),/DATASET_QUARTER_MISMATCH/);
+const mixed=csv.replace('2026/02/16','2026/04/01');
+assert.throws(()=>parseQuarter(mixed,{quarter:'2026-Q1',asOf}),/DATASET_QUARTER_MISMATCH/);
 const data=parseQuarter(csv,{quarter:'2026-Q1',asOf});
 assert.equal(data.records.length,8,'future and invalid prices excluded');
 assert.equal(data.excludedInvalid,2);
@@ -67,6 +71,12 @@ readOpenQuarters({fetchImpl:fakeFetch,quarters:['2026-Q1'],asOf}).then(snapshot=
  assert.equal(snapshot.noLicensedRealTimeFeed,true);
  assert.equal(snapshot.notParcelComps,true);
  assert.equal(calls[0].includes('civillizard'),true);
+ return readOpenQuarters({fetchImpl:fakeFetch,quarters:['2025-Q1','2026-Q1'],asOf});
+}).then(snapshot=>{
+ assert.equal(snapshot.incomplete,true);
+ assert.deepEqual(snapshot.errors,[{quarter:'2025-Q1',code:'DATASET_QUARTER_MISMATCH'}]);
+ assert.deepEqual(snapshot.records,data.records);
+ assert.deepEqual(snapshot.sources.map(s=>s.quarter),['2026-Q1']);
  return readOpenQuarters({fetchImpl:async()=>{throw Error('CORS_DENIED');},quarters:['2026-Q1'],asOf});
 }).then(snapshot=>{
  assert.equal(snapshot.incomplete,true);
