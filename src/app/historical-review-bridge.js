@@ -48,6 +48,22 @@ function rememberGovernedContext(valuationCase, record) {
   }));
 }
 
+// A caller may edit nested fields without replacing the object. Recheck
+// material state on every read, including exports made before the next save.
+function currentContext(valuationCase) {
+  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  if (!loaded) return null;
+  try {
+    const current = { ...loaded.savedDealRecord, valuationCase };
+    if (computeSavedDealStateHash(current) === loaded.savedDealStateHashSha256) return loaded;
+  } catch (error) {
+    loadedGovernedContextByValuationCase.delete(valuationCase);
+    throw error;
+  }
+  loadedGovernedContextByValuationCase.delete(valuationCase);
+  return null;
+}
+
 function valuationCaseFromSavedDeal(record) {
   requiredSavedDeal(record);
   validateSavedDealRecord(record);
@@ -74,7 +90,7 @@ function withValuationCase(record, valuationCase) {
     valuationCase: clone(valuationCase),
   };
 
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (loaded && loaded.savedDealRecord.governedDealDecision) {
     const currentStateHash = computeSavedDealStateHash(output);
     if (currentStateHash === loaded.savedDealStateHashSha256) {
@@ -108,10 +124,12 @@ function withGovernedDealDecision(record, governedDealDecision) {
   const { governedDealDecision: _discarded, governedHumanReview: _discardedReview, ...withoutGovernedDecision } = record;
   if (record.mode !== 'building' || governedDealDecision === null || governedDealDecision === undefined) return withoutGovernedDecision;
   validateGovernedDealDecisionSnapshot(governedDealDecision);
-  return {
+  const updated = {
     ...withoutGovernedDecision,
     governedDealDecision: clone(governedDealDecision),
   };
+  validateSavedDealRecord(updated);
+  return updated;
 }
 
 function withGovernedHumanReview(record, governedHumanReview) {
@@ -121,7 +139,7 @@ function withGovernedHumanReview(record, governedHumanReview) {
 
 function governedDecisionOperationalContextFromValuationCase(valuationCase, { asOf = new Date() } = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') return null;
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) return null;
   const viewModel = evaluateGovernedDecisionOperationalState({
     savedDealRecord: loaded.savedDealRecord,
@@ -137,7 +155,7 @@ function governedDecisionOperationalContextFromValuationCase(valuationCase, { as
 
 function governedHumanReviewContextFromValuationCase(valuationCase, { asOf = new Date() } = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') return null;
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) return null;
   const viewModel = evaluateControlledHumanReviewState({
     savedDealRecord: loaded.savedDealRecord,
@@ -152,7 +170,7 @@ function governedHumanReviewContextFromValuationCase(valuationCase, { asOf = new
 
 function buildGovernedHumanReviewFromValuationCase(valuationCase, reviewInput = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
   return buildGovernedHumanReview({
     ...reviewInput,
@@ -162,7 +180,7 @@ function buildGovernedHumanReviewFromValuationCase(valuationCase, reviewInput = 
 
 async function persistGovernedHumanReviewFromValuationCase(valuationCase, reviewInput = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
   const id = typeof loaded.savedDealRecord.id === 'string' ? loaded.savedDealRecord.id.trim() : '';
   if (!id) throw new C5OperationalError('C5_SAVED_DEAL_ID_REQUIRED');
@@ -182,7 +200,7 @@ function buildGovernedDecisionOperationalExportFromValuationCase(valuationCase, 
   generatedAt = new Date(),
 } = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
   return buildGovernedDecisionOperationalExport({
     savedDealRecord: loaded.savedDealRecord,
@@ -197,7 +215,7 @@ function buildGovernedReviewedDecisionExportFromValuationCase(valuationCase, {
   generatedAt = new Date(),
 } = {}) {
   if (!valuationCase || typeof valuationCase !== 'object') throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
-  const loaded = loadedGovernedContextByValuationCase.get(valuationCase);
+  const loaded = currentContext(valuationCase);
   if (!loaded) throw new C5OperationalError('C5_LOADED_CONTEXT_REQUIRED');
   return buildGovernedReviewedDecisionExport({
     savedDealRecord: loaded.savedDealRecord,

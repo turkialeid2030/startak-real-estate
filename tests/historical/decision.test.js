@@ -197,3 +197,31 @@ test('loaded case alone retains the recommendation in memory',async()=>{
  assert(after.viewModel);
  await assert.rejects(bridge.persistGovernedHumanReviewFromValuationCase(loaded,input));
 });
+
+test('nested edits revoke every loaded decision and review operation before save',async()=>{
+ const bridge=require('../../src/app/historical-review-bridge');
+ const load=()=>bridge.valuationCaseFromSavedDeal(savedDeal({governedDealDecision:governedDecision(false)}));
+ const asOf='2026-09-30T10:00:00.000Z';
+ const review={reviewerId:'fixture-reviewer',recommendation:'HOLD_FOR_EVIDENCE',
+  rationale:'Synthetic review only',reviewedAt:asOf};
+ const report={reportId:'FIXTURE-REPORT',generatedAt:asOf};
+ const stale=error=>error.code==='C5_LOADED_CONTEXT_REQUIRED';
+ const change=v=>{v.classification.assetClass='HOSPITALITY';return v;};
+ const stable=load();
+ assert(bridge.governedDecisionOperationalContextFromValuationCase(stable,{asOf}).viewModel.canExport);
+ for(const read of [bridge.governedDecisionOperationalContextFromValuationCase,
+   bridge.governedHumanReviewContextFromValuationCase]){
+  const v=change(load());
+  assert.equal(read(v,{asOf}),null);
+  delete v.classification.assetClass;
+  assert.equal(read(v,{asOf}),null);
+ }
+ assert.throws(()=>bridge.buildGovernedDecisionOperationalExportFromValuationCase(change(load()),report),stale);
+ assert.throws(()=>bridge.buildGovernedHumanReviewFromValuationCase(change(load()),review),stale);
+ await assert.rejects(bridge.persistGovernedHumanReviewFromValuationCase(change(load()),review),stale);
+ const reviewed=load();
+ await bridge.persistGovernedHumanReviewFromValuationCase(reviewed,review);
+ reviewed.incomePolicy.expenseTreatment='MARKET_ESTIMATE';
+ assert.throws(()=>bridge.buildGovernedReviewedDecisionExportFromValuationCase(reviewed,report),stale);
+ assert(bridge.governedDecisionOperationalContextFromValuationCase(stable,{asOf}).viewModel.canExport);
+});

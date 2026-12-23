@@ -5,6 +5,9 @@ const { validateValuationCaseExtension } = require('../valuation-intelligence');
 const {
   valuationCaseFromSavedDeal: loadGovernedCase,
   withValuationCase,
+  withGovernedDealDecision,
+  governedDealDecisionFromSavedDeal,
+  governedHumanReviewContextFromValuationCase,
   governedDecisionOperationalContextFromValuationCase,
   buildGovernedDecisionOperationalExportFromValuationCase,
 } = require('./historical-review-bridge');
@@ -30,6 +33,9 @@ function valuationCaseFromSavedDeal(record) {
 module.exports = {
   valuationCaseFromSavedDeal,
   withValuationCase,
+  withGovernedDealDecision,
+  governedDealDecisionFromSavedDeal,
+  governedHumanReviewContextFromValuationCase,
   governedDecisionOperationalContextFromValuationCase,
   buildGovernedDecisionOperationalExportFromValuationCase,
 };
