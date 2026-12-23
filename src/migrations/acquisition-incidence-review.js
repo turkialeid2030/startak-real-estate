@@ -2,6 +2,7 @@
 // Explicit, non-destructive review of the historical acquisition-cost fields.
 // Produces a proposed canonical record, not authorization, automatic import,
 // legal tax determination, or proof that a cited document is authentic.
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {assertPlainJson}=require('../validation/plain-json-boundary');
 const {validateEngineInputs}=require('../validation/numeric-safety');
 const {validateSavedDealRecord}=require('../validation/saved-deal-schema');
@@ -15,7 +16,7 @@ const fail=code=>{throw Object.assign(new Error(code),{code});};
 const own=(o,k)=>Object.hasOwn(o,k);
 const rate=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1;
 const money=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=Number.MAX_SAFE_INTEGER;
-const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;
+const validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(strictCalendarDateMs(d))&&new Date(d).toISOString().slice(0,10)===d;
 const hash=o=>sha256Hex(JSON.stringify(o));
 function allocation(inputs,price,{prefix,payerKey,rateField},evidence,asOf){
  const payer=inputs[payerKey],shareKey=prefix+'BuyerShare',includeKey=prefix+'IncludedInAcquisitionBasis';
@@ -36,7 +37,7 @@ function allocation(inputs,price,{prefix,payerKey,rateField},evidence,asOf){
  // cashflow or already be included in price; canonical rates cannot infer it.
  if(inputs[includeKey]===false&&buyerAmount!==0)fail('INCIDENCE_EXCLUDED_BUYER_COST_UNRESOLVED');
  if(!evidence||!validDate(evidence.sourceDate)||evidence.sourceDate>asOf)fail('INCIDENCE_EVIDENCE_DATE_INVALID');
- if(!/^[a-f0-9]{64}$/.test(evidence.documentDigestSha256||'')||!['sourceReference','location','reviewerRef'].every(k=>typeof evidence[k]==='string'&&evidence[k].trim()))fail('INCIDENCE_EVIDENCE_REQUIRED');
+ if(typeof evidence.documentDigestSha256!=='string'||!/^[a-f0-9]{64}$/.test(evidence.documentDigestSha256)||!['sourceReference','location','reviewerRef'].every(k=>typeof evidence[k]==='string'&&evidence[k].trim()))fail('INCIDENCE_EVIDENCE_REQUIRED');
  // A monetary-only obligation has no documented proportional pricing rule.
  // Turning it into a percentage changes the cost in sensitivity and
  // maximum-purchase-price calculations. Zero buyer liability is representable.
@@ -49,7 +50,10 @@ function allocation(inputs,price,{prefix,payerKey,rateField},evidence,asOf){
 }
 function prepareAcquisitionIncidenceReview({record,evidenceByCost,asOf,recordedAt}={}){
  assertPlainJson({record,evidenceByCost,asOf,recordedAt});
- if(!validDate(asOf)||typeof recordedAt!=='string'||!Number.isFinite(Date.parse(recordedAt))||recordedAt.slice(0,10)<asOf)fail('INCIDENCE_REVIEW_DATE_INVALID');
+ // The review panel derives its reporting day in UTC. Compare instants
+ // so an offset cannot put a review before the beginning of that day.
+ const time=strictCalendarDateMs(recordedAt);
+ if(!validDate(asOf)||!Number.isFinite(time)||time<strictCalendarDateMs(asOf))fail('INCIDENCE_REVIEW_DATE_INVALID');
  validateSavedDealRecord(record);
  const inputs=record.inputs;
  if(!FIELDS.some(k=>own(inputs,k)))fail('INCIDENCE_LEGACY_FIELDS_ABSENT');
