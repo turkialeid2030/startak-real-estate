@@ -86,7 +86,13 @@ function jsonResponse(payload, status = 200) {
 }
 
 async function loadRouteModule() {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'startak-riai-ai-test-'));
+  const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'startak-riai-ai-test-'));
+  // Preserve the runtime relative import of the canonical research catalog.
+  const tmp = path.join(sandbox, 'functions', 'api', 'riai');
+  fs.mkdirSync(tmp, { recursive: true });
+  fs.mkdirSync(path.join(sandbox, 'src', 'ai'), { recursive: true });
+  const catalog = path.join('src', 'ai', 'real-estate-model-candidates.js');
+  fs.copyFileSync(path.join(ROOT, catalog), path.join(sandbox, catalog));
   const sourceDir = path.join(ROOT, 'functions', 'api', 'riai');
   fs.copyFileSync(path.join(sourceDir, '_guardrails.mjs'), path.join(tmp, '_guardrails.mjs'));
   fs.copyFileSync(path.join(sourceDir, '_bounded-body.mjs'), path.join(tmp, '_bounded-body.mjs'));
@@ -97,7 +103,7 @@ async function loadRouteModule() {
   fs.copyFileSync(path.join(sourceDir, '_public-ai-security.mjs'), path.join(tmp, '_public-ai-security.mjs'));
   fs.copyFileSync(path.join(sourceDir, 'ai-assist.js'), path.join(tmp, 'ai-assist.mjs'));
   const mod = await import(`${pathToFileURL(path.join(tmp, 'ai-assist.mjs')).href}?v=${Date.now()}`);
-  return { mod, tmp };
+  return { mod, tmp: sandbox };
 }
 
 async function parse(response) {

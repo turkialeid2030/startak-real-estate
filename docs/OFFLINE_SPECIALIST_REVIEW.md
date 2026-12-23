@@ -33,7 +33,7 @@ binds two positive triangular marginals, stabilizedNoiSar and marketCapRate (fra
 direct capitalization, with a maximum of 10,000 iterations. See tests/ai/run_specialist_review.js.
 
 The retrieval function in src/ai/specialist-evidence.js expects a C22 request, a pre-authorized
-public text collection and an independently supplied scope with permittedHashes, caseId, propertyRef,
+public text collection and an independently supplied scope with tenantId, requestHashSha256, permittedHashes, caseId, propertyRef,
 specialistId and asOf. The caller must establish rights and tenant isolation before loading records.
 Only exact content matches within the validity window return citations. Local word matches do not
 establish truth, title, valuation or legal rights. The module has no vector service or live generation.
@@ -65,3 +65,20 @@ Run node tests/ai/run_specialist_review.js, node tests/ai/run_model_evaluation.j
 node tests/ai/offline-coverage.test.js and node tests/valuation/challenger-benchmark-research.test.js.
 Run tests/e2e/run_project_review.js against a local preview for both languages and both widths.
 Synthetic runs are excluded from external evidence.
+
+## Review handoff and imagery
+
+The host must bind the request digest and tenant ID independently of the submitted packet.
+Each document carries tenantId, caseId, propertyRef, specialistId and text.
+The offline validateHandoff function checks the six C22 task classes and the ordered analyst,
+challenger and synthesizer outputs against current citations, valid financial state and the
+native role guard. It never generates text or makes a model call. Accepted syntax and citation
+membership do not prove semantic agreement. Human verification remains mandatory.
+
+The optional screenLocalChange function accepts two co-registered 8-bit grayscale arrays with
+the same tenant, case, property, grid, band, method and dimensions. Supply an intersection mask
+of usable pixels, threshold and dated scope. The caller is responsible for rights, alignment,
+cloud and shadow masking, radiometric comparability and provenance. A difference in brightness
+can reflect lighting or season. It cannot establish building work, floor area or a valuation.
+It is deliberately excluded from automatic C20 evidence creation. See the synthetic examples
+in tests/ai/run_specialist_review.js.

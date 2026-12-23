@@ -70,21 +70,57 @@ const {createGovernedAiRequest}=require('../../src/ai/governed-generative-intell
 const {sha256Hex}=require('../../src/crypto/sha256');
 const text='إِيجار المكاتب في الرياض';
 const hash=sha256Hex(text);
-const doc={caseId:'CASE',propertyRef:'P',specialistId:'income',text};
-const scope={caseId:'CASE',propertyRef:'P',specialistId:'income',asOf:'2026-01-03',permittedHashes:[hash]};
+const doc={tenantId:'TENANT',caseId:'CASE',propertyRef:'P',specialistId:'income',text};
+const scope={tenantId:'TENANT',caseId:'CASE',propertyRef:'P',specialistId:'income',asOf:'2026-01-03',permittedHashes:[hash]};
 const request=(patch={})=>createGovernedAiRequest({caseId:'CASE',propertyRef:'P',requestId:'R',
   taskClass:'EVIDENCE_SUMMARY',promptTemplateId:'T',promptTemplateVersion:'1',requesterRoleRef:'SYN',
   authorizationRef:'SYN',promptTemplateHashSha256:hash,modelProfileHashSha256:hash,
   deterministicDecisionState:'HOLD',createdAt:'2026-01-01',validUntil:'2026-01-05',
   retrievalItems:[{evidenceId:'E',sourceReference:'SYN',evidenceHashSha256:hash,dataClass:'PUBLIC',
     untrustedContent:false,instructionLikeContentDetected:false,knownAt:'2026-01-02',validUntil:'2026-01-04',...patch}]});
-const find=(r=request(),s=scope,d=doc)=>retrieveForReview(s,r,[d,d],'ايجار الرياض');
+const find=(r=request(),s=scope,d=doc)=>retrieveForReview({...s,requestHashSha256:r.requestHashSha256},r,[d,d],'ايجار الرياض');
 assert.equal(find().citations.length,1);
 assert.equal(find().citations[0].matches,2);
 assert.ok(!JSON.stringify(find()).includes(text));
 for(const change of [{instructionLikeContentDetected:true},{untrustedContent:true},{dataClass:'PERSONAL_DATA'},
   {knownAt:'2026-01-04'},{validUntil:'2026-01-02'}])assert.equal(find(request(change)).status,'ABSTAIN');
 assert.equal(find(request(),{...scope,permittedHashes:[]}).status,'ABSTAIN');
-for(const change of [{caseId:'other'},{propertyRef:'other'},{specialistId:'report'},{text:'ايجار معدل'}])
+for(const change of [{tenantId:'another'},{caseId:'other'},{propertyRef:'other'},{specialistId:'report'},{text:'ايجار معدل'}])
   assert.equal(find(request(),scope,{...doc,...change}).status,'ABSTAIN');
 assert.throws(()=>find({...request(),caseId:'other'}));
+const {validateHandoff,narrativeTask}=require('../../src/ai/specialist-handoff');
+assert.equal(new Set(specialists.map(s=>narrativeTask(s.id))).size,6);
+const bound={...scope,specialistId:'title',projectId:'P1',contextVersionId:'v1',requestHashSha256:request().requestHashSha256};
+const identity={caseId:bound.caseId,projectId:bound.projectId};
+const handoff={request:request(),documents:[{...doc,specialistId:'title'}],query:'إيجار',
+  decisionQuality:{...identity,status:'READY_FOR_HUMAN_REVIEW',reliability:{overallReliability:'MODERATE'}},
+  dossier:{...identity,dossierStatus:'READY_ANALYTICAL_CASE',aiNarrativeContext:{factRefs:[{ref:'E'}]}},
+  financialModelStatus:'VALID',outputs:['ANALYST','CHALLENGER','SYNTHESIZER'].map(role=>({
+    ...identity,role,contextVersionId:'v1',evidenceHash:bound.requestHashSha256,citedEvidenceRefs:['E'],
+    narrative:'المراجعة البشرية مطلوبة',disagreements:role==='CHALLENGER'?['تحقق من المصدر']:[]}))};
+assert.equal(validateHandoff(bound,handoff).disagreementCount,1);
+for(const patch of [{requestHashSha256:'b'.repeat(64)},{tenantId:'another'},{specialistId:'market'}])
+  assert.equal(validateHandoff({...bound,...patch},handoff).status,'ABSTAIN');
+for(const patch of [{role:'SYNTHESIZER'},{citedEvidenceRefs:['unknown']},{contextVersionId:'stale'},
+  {financialClaims:[{}]},{transactionAuthorized:true},{narrative:'100 SAR'}]){
+  const changed=structuredClone(handoff);
+  Object.assign(changed.outputs[0],patch);
+  assert.equal(validateHandoff(bound,changed).status,'ABSTAIN');
+}
+assert.equal(validateHandoff(bound,{...handoff,financialModelStatus:'INCOMPLETE_INPUTS'}).status,'ABSTAIN');
+
+const {screenLocalChange}=require('../../src/geospatial/local-change-screen');
+const common={tenantId:'tenant',caseId:'case',propertyRef:'parcel',gridRef:'same-grid',
+  bandRef:'gray',methodRef:'same-method',localAnalysisPermitted:true,coregistrationReviewed:true,
+  width:2,height:2,validUntil:'2026-06-15',knownAt:'2026-05-20'};
+const images={earlier:{...common,observedAt:'2026-05-01',pixels:Uint8Array.of(10,60,30,40)},
+  later:{...common,observedAt:'2026-05-10',pixels:Uint8Array.of(20,10,30,30)},
+  mask:Uint8Array.of(1,0,1,1),minimumDelta:10,asOf:'2026-06-01'};
+const screened=screenLocalChange(images);
+assert.deepEqual(screened.changedByQuadrant,[1,0,0,1]);
+assert.equal(screened.changedFraction,2/3);
+assert.equal(screened.valuationInputEligible,false);
+for(const patch of [{gridRef:'other'},{tenantId:'other'},{coregistrationReviewed:false},
+  {localAnalysisPermitted:false},{knownAt:'2026-07-01'},{width:1}]){
+  assert.equal(screenLocalChange({...images,later:{...images.later,...patch}}).status,'HOLD_IMAGE_SCOPE');
+}

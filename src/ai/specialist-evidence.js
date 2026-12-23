@@ -14,7 +14,8 @@ function retrieveForReview(scope,request,documents,query){
   assertPlainJson({scope,request,documents});
   const role=specialist(scope.specialistId);
   const now=time(scope.asOf);
-  if(!verifyRequestIntegrity(request)||request.caseId!==scope.caseId||request.propertyRef!==scope.propertyRef||
+  if(typeof scope.tenantId!=='string'||!scope.tenantId.trim()||
+    scope.requestHashSha256!==request.requestHashSha256||!verifyRequestIntegrity(request)||request.caseId!==scope.caseId||request.propertyRef!==scope.propertyRef||
     !Number.isFinite(now)||now<time(request.createdAt)||now>time(request.validUntil)||
     !Array.isArray(scope.permittedHashes)||!Array.isArray(documents)||documents.length>500||
     typeof query!=='string'||query.length>500)throw Error('INVALID_RETRIEVAL_SCOPE');
@@ -25,7 +26,7 @@ function retrieveForReview(scope,request,documents,query){
   const hits=[];
   let total=0;
   for(const doc of documents){
-    if(doc.caseId!==scope.caseId||doc.propertyRef!==scope.propertyRef||doc.specialistId!==role.id)continue;
+    if(doc.tenantId!==scope.tenantId||doc.caseId!==scope.caseId||doc.propertyRef!==scope.propertyRef||doc.specialistId!==role.id)continue;
     if(typeof doc.text!=='string'||(total+=doc.text.length)>2000000)throw Error('INVALID_DOCUMENT');
     const hash=sha256Hex(doc.text);
     const item=index.get(hash);
