@@ -100,6 +100,16 @@ async function secureLoopbackPreview(header){
    ok(scanned.intakeRecord.result.atoms.every(a=>a.metadata.layout==='SINGLE_BLOCK'),'explicit single-block layout survives export');
    ok(scanned.intakeRecord.result.atoms.every(a=>a.location.page===2&&!a.metadata.fullDocumentCovered),'selected PDF page numbers retained without whole-document coverage');
    ok(scanned.intakeRecord.digest===createHash('sha256').update(pdf).digest('hex'),'raster output remains bound to original PDF hash');
+   await page.getByTestId('local-ocr-source-preview').locator('img').evaluate(img=>img.decode());
+   await page.evaluate(()=>document.fonts.ready.then(()=>true));
+   // Check the actual controls as well as the document, including RTL overflow.
+   await expect.poll(()=>page.evaluate(()=>{
+    const nodes=document.querySelectorAll('[data-testid="local-ocr-controls"] :is(input,button), [data-testid="local-ocr-source-preview"] img, [data-testid="local-ocr-export"]');
+    return nodes.length>0&&Array.from(nodes).every(el=>{
+     const rect=el.getBoundingClientRect();
+     return rect.left>=-1&&rect.right<=innerWidth+1;
+    })&&document.documentElement.scrollWidth<=innerWidth+1;
+   }),{message:'OCR controls and preview fit the viewport'}).toBe(true);
    ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'OCR controls and preview fit the viewport');
    const blockChoice=page.getByTestId('local-ocr-layout').getByRole('radio',{name:'كتلة نص واحدة',exact:true});
    await blockChoice.focus();await page.keyboard.press('ArrowLeft');

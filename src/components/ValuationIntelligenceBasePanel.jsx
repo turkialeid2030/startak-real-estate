@@ -450,6 +450,18 @@ export default function ValuationIntelligencePanel({
         </div>
       ) : null}
 
+      {/* Specialist holds have no numeric presentation. Keep the reasons visible. */}
+      {!isLegacyOnly && institutionalDecision ? (
+          <div data-testid="valuation-institutional-hold" data-c62-status={institutionalDecision.status} data-decision="HOLD" role="status" className="mt-4 rounded-xl border border-amber-700 p-3 text-xs text-amber-200">
+            <div className="font-semibold">{text.institutionalHold}</div>
+            <p data-testid="institutional-hold-description" className="mt-1">{text.institutionalNote}</p>
+            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary>
+              <p data-testid="institutional-hold-count">{institutionalCountLabel(institutionalDecision.blockers.length,locale)}</p>
+              <ul data-testid="institutional-hold-reasons" className="list-disc ps-4 mt-1">{institutionalDecision.blockers.map((code,index)=>
+                <li key={index}>{knownBlockerText(code,locale) ?? <DiagnosticText locale={locale} code={code}/>}</li>)}</ul></details> : null}
+          </div>
+      ) : null}
+
       {isLegacyOnly ? (
         <div className="mt-4 rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>
           <div className="text-xs font-semibold" style={{ color: COLORS.parchment }}>{text.legacyTitle}</div>
@@ -457,14 +469,6 @@ export default function ValuationIntelligencePanel({
         </div>
       ) : presentation ? (
         <div className="mt-4 space-y-4">
-          <div data-testid="valuation-institutional-hold" data-decision="HOLD" role="status" className="rounded-xl border border-amber-700 p-3 text-xs text-amber-200">
-            <div className="font-semibold">{text.institutionalHold}</div>
-            <p className="mt-1">{text.institutionalNote}</p>
-            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary>
-              <p>{institutionalCountLabel(institutionalDecision.blockers.length,locale)}</p>
-              <ul className="list-disc ps-4 mt-1">{institutionalDecision.blockers.map((code,index)=>
-                <li key={index}>{knownBlockerText(code,locale) ?? <DiagnosticText locale={locale} code={code}/>}</li>)}</ul></details> : null}
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>
               <div className="text-[10px] mb-1" style={{ color: COLORS.slateDim }}>{text.currentStatus}</div>
