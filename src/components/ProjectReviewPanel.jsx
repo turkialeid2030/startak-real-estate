@@ -1,3 +1,4 @@
+import LifecycleReview from './LifecycleReview.jsx';
 import MonthlyScenarios from './MonthlyScenarios.jsx';
 import FinanceV2Review from './FinanceV2Review.jsx';
 import ResearchReview from './ResearchReview.jsx';
@@ -353,6 +354,7 @@ export default function ProjectReviewPanel(){
   return <section data-project-review="" className="mx-auto my-4 max-w-7xl space-y-3 px-4" dir={en?'ltr':'rtl'}>
     <FinanceV2Review en={en}/>
     <MonthlyScenarios key={JSON.stringify(linkedCase)} linkedCase={linkedCase} en={en}/>
+    <LifecycleReview key={"life-"+JSON.stringify(linkedCase)} linkedCase={linkedCase} en={en}/>
     {[['contracts',t('دفتر العقود والتدفقات الشهرية','Contracts and monthly cash flows')],['models',t('تقييم إجابات النماذج محليًا','Offline model response review')],['study',t('القيمة النهائية والتركيز والمخاطر','Terminal value, concentration and risk')]].map(([kind,title])=>
       <details key={kind} className="rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100">
         <summary data-review={kind} className="cursor-pointer text-lg font-bold text-teal-200">{title}</summary>

@@ -4,7 +4,7 @@ const {withEncryptedDraftWriteLock}=require('../../storage/encrypted-draft-write
 const {sha256Hex}=require('../../crypto/sha256');
 const {prepareWorkspace,evaluateRow}=require('./monthly-workspace');
 const enc=new TextEncoder();
-const version='monthly-assets:v1:';
+
 function check(ok){if(!ok)throw Error('MONTHLY_DRAFT_HELD');}
 const hex=arr=>Array.from(new Uint8Array(arr),b=>b.toString(16).padStart(2,'0')).join('');
 async function keyFor(pass,salt){
@@ -12,19 +12,13 @@ async function keyFor(pass,salt){
  const k=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
-async function monthlyDraft({storage,linkedCase,passphrase,isCurrent,action,confirmed,overwrite,draft}){
+async function scopedDraft(version,verify,{storage,linkedCase,passphrase,isCurrent,action,confirmed,overwrite,draft}){
  const id=linkedCase.caseId;
  const key=version+id;
  async function scope(){
   const {deal}=await readCanonicalDeal(storage,id);
   check(deal.name===linkedCase.name&&deal.mode===linkedCase.mode&&isCurrent());
   return sha256Hex(JSON.stringify([version,id,deal]));
- }
- function verify(value){
-  check(!Array.isArray(value.input)&&Number.isInteger(value.index));
-  const rows=prepareWorkspace(value.input,id);
-  evaluateRow(rows[value.index],value.values);
-  return {input:value.input,index:value.index,values:value.values};
  }
  return withEncryptedDraftWriteLock(key,'MONTHLY_LOCK_REQUIRED',async()=>{
   const stamp=await scope(),prior=await storage.get(key);
@@ -56,4 +50,20 @@ async function monthlyDraft({storage,linkedCase,passphrase,isCurrent,action,conf
   return restored;
  });
 }
-module.exports={monthlyDraft};
+function monthlyDraft(options){
+ function verify(value){
+  check(!Array.isArray(value.input)&&Number.isInteger(value.index));
+  const rows=prepareWorkspace(value.input,options.linkedCase.caseId);
+  evaluateRow(rows[value.index],value.values);
+  return {input:value.input,index:value.index,values:value.values};
+ }
+ return scopedDraft('monthly-assets:v1:',verify,options);
+}
+function lifecycleDraft(options){
+ return scopedDraft('lifecycle:v1:',value=>{
+  const {assess}=require('../../lifecycle/review');
+  assess(value,options.linkedCase.caseId);
+  return value;
+ },options);
+}
+module.exports={monthlyDraft,lifecycleDraft};
