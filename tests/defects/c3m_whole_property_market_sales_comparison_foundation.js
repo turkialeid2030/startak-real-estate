@@ -652,6 +652,16 @@ const depreciationRecords = [
   assert.ok(held.blockers.includes('C3_SOURCE_INPUT_REPLAY_REQUIRED'));
   c3iHeld(held);
   let rejected=0;
+  for (const [mutate,code] of [
+    [x=>{x.methodInputPacketsByIndicationId.EXTRA=x.methodInputPacketsByIndicationId.MARKET}, "C3_REPLAY_ORPHANED_PACKET"],
+    [x=>x.methodIndications.push(x.methodIndications[0]), "C3_REPLAY_DUPLICATE_OR_INVALID_ID"],
+  ]) {
+    const altered=c3iClone(all); mutate(altered);
+    const replay=c3iArithmetic(altered);
+    assert.ok(replay.blockers.includes(code));
+    assert.deepEqual(replay.traces,[]);
+    c3iHeld(c3iEvaluate(altered)); rejected++;
+  }
   for(const [id,valueKey] of [['MARKET','valueIndicationSar'],['INCOME','valueIndicationSar'],['COST','costApproachValueIndicationSar']]){
     for(const patch of [{[valueKey]:1},{propertyRef:'SYNTH-OTHER'},{caseId:'SYNTH-OTHER'},{valuationDate:'2026-09-28T00:00:00Z'},{transactionAuthorized:true}]){
       const altered=c3iClone(all);Object.assign(altered.methodIndications.find(m=>m.id===id).sourceResult,patch);
