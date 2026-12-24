@@ -1,0 +1,26 @@
+import React,{useState} from 'react';
+
+export default function TreeReview({review,en}){
+ const [filter,change]=useState('');
+ const t=(ar,eng)=>en?eng:ar;
+ const pct=n=>n==null?'—':new Intl.NumberFormat(en?'en':'ar-SA',{maximumFractionDigits:2}).format(n)+'%';
+ const labels={city:t('مدينة','City'),district:t('حي','District'),class:t('تصنيف','Class'),type:t('نوع','Type')};
+ const groups=review.segments.filter(s=>s.path.join(' ').toLowerCase().includes(filter.trim().toLowerCase()));
+ return <details data-testid="tree-review" className="my-3 rounded-lg bg-slate-900 p-3">
+ <summary className="cursor-pointer font-bold text-teal-200">{t('شجرة القرار ونطاقات التقدير','Decision tree and prediction intervals')}</summary>
+ <p className="my-2">{t('اختبار منفصل. أربعة أشهر للتدريب، وشهر لتصحيح الانحياز المحلي، وشهر لضبط النطاق. قارن الطرق داخل هذا الجدول فقط.','Separate test. Four months for fitting, one for local bias and one for interval calibration. Compare methods within this table only.')}</p>
+ <p>{t('تقديرات','Estimates')} {review.count} · {t('امتناع','Abstentions')} {review.abstained} · {t('نطاقات','Intervals')} {review.intervals}</p>
+ <p>{t('التغطية الفعلية لهدف ٩٠٪','Observed coverage against 90% target')} {pct(review.coveragePct)} · {t('وسيط عرض النطاق نسبة إلى التقدير','Median width relative to estimate')} {pct(review.medianWidthPct)}</p>
+ <label className="block my-3">{t('بحث في المنطقة والمدينة والحي والتصنيف','Search region, city, district or class')}
+ <input className="block w-full rounded bg-slate-800 p-2" maxLength={80} value={filter} onChange={e=>change(e.target.value)}/></label>
+ <p>{t('وسيط الخطأ النسبي المطلق لكل طريقة. تعرض الشرائح من ثلاثين تقديرًا، والتغطية من ثلاثين نطاقًا. لا تثبت التغطية التاريخية دقة عقار بعينه.','Median absolute percentage errors. Slices need 30 estimates and coverage needs 30 intervals. Historical coverage does not establish individual accuracy.')}</p>
+ <div className="max-h-80 overflow-auto"><table className="w-full text-center">
+ <thead className="sticky top-0 bg-slate-800"><tr>
+ {[t('السوق','Market'),t('العدد','Count'),t('الوسيط','Median'),t('الشجرة','Tree'),t('بعد التصحيح','Adjusted'),t('النطاقات','Intervals'),t('التغطية','Coverage')].map(v=><th key={v} className="p-2">{v}</th>)}
+ </tr></thead><tbody>
+ {[review,...groups].map((r,i)=><tr key={i} className="border-t border-slate-700">
+ <th className="p-2 text-start">{i?labels[r.level]+' · '+r.path.join(' / '):t('كامل العينة','All')}</th>
+ <td>{r.count}</td><td>{pct(r.baseline?.medianApePct)}</td><td>{pct(r.tree?.medianApePct)}</td>
+ <td>{pct(r.adjusted?.medianApePct)}</td><td>{r.intervals}</td><td>{pct(r.coveragePct)}</td></tr>)}
+ </tbody></table></div></details>;
+}

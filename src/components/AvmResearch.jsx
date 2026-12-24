@@ -1,3 +1,4 @@
+import TreeReview from './TreeReview.jsx';
 import React,{useState} from 'react';
 const {backtest}=require('../market/avm-research');
 const names={regression:['انحدار المساحة اللوغاريتمي','Log area regression'],neighbors:['الجيران الأقرب بالمساحة','Nearest by area'],baseline:['وسيط المتر','Median'],trimmed:['متوسط بعد قص ٢٠٪ من كل طرف','20% trimmed mean'],recent:['متوسط مرجح بالحداثة','Recency weighted mean'],ensemble:['وسيط النماذج الثلاثة','Median of models']};
@@ -31,6 +32,7 @@ export default function AvmResearch({data,en,date}){
  {[t('النموذج','Model'),t('وسيط الخطأ المطلق ٪','Median absolute error %'),t('المئين التسعون ٪','90th percentile %'),t('ضمن ٢٠٪','Within 20%')].map(h=><th className="p-2" key={h}>{h}</th>)}
  </tr></thead><tbody>{Object.entries(result.metrics).map(([id,v])=><tr className="border-t border-slate-700" key={id}><td>{t(...names[id])}</td>
  {[v.medianApePct,v.p90Pct,v.within20Pct].map((n,i)=><td className="p-2" key={i}>{fmt(n,en)}%</td>)}</tr>)}</tbody></table></div>}
+ <TreeReview review={result.treeReview} en={en}/>
  </>}
  </div>;
 }

@@ -58,6 +58,12 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
   const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(s=>s.trim());
   if(lines.length<2||lines.length>MAX_ROWS+1)throw Error('DATASET_ROW_LIMIT');
   const header=splitCsv(lines[0]);
+  // The January–March 2023 release used a distinct header and US calendar order.
+  const legacy=quarter==='2023-Q1'&&header.includes('رقم مرجعي')&&header.includes('السعر بالريال السعودي');
+  if(legacy)for(const [label,replacement] of [['رقم مرجعي','الرقم المرجعي'],['السعر بالريال السعودي','السعر'],['التاريخ','تاريخ الصفقة']]){
+    if(!header.includes(label)||header.includes(replacement))throw Error('LEGACY_HEADER_INVALID');
+    header[header.indexOf(label)]=replacement;
+  }
   const column={};
   for(const [canonical,aliases] of Object.entries(ALIASES)){
     const names=new Set(aliases.map(clean)); column[canonical]=header.findIndex(h=>names.has(clean(h)));
@@ -69,7 +75,7 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
   for(let i=1;i<lines.length;i++){
     const cells=splitCsv(lines[i]);
     const get=k=>column[k]>=0?(cells[column[k]]??''):'';
-    const price=asNumber(get('price')),area=asNumber(get('area')),date=isoDate(get('date'));
+    const price=asNumber(get('price')),area=asNumber(get('area')),date=isoDate(legacy?get('date').replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,'$3/$1/$2'):get('date'));
     if(!(price>0&&area>0&&date&&date<=today&&price/area>0&&price/area<2_000_000)){bad++;continue;}
     // A mirror can serve a different quarter under a plausible file name.
     // Reject the whole source before any of its records reach the combined study.

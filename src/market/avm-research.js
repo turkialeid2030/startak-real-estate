@@ -4,7 +4,9 @@ const {median}=require('./instant-market-study');
 const {errorAt,summarize,propertyKey}=require('./paired-errors');
 const {isoDate,OPEN_QUARTERS}=require('./saudi-open-data-research');
 const {localFit}=require('./avm-local-models');
-const version='LOCAL_AVM_2';
+const {analyzeTree}=require('./avm-tree');
+const version='LOCAL_AVM_3';
+const typedQuarters=Object.freeze(['2023-Q1','2023-Q2','2023-Q3']);
 const priorQuarters=Object.freeze(['2024-Q3','2024-Q4','2025-Q1']);
 const hold={version,productionAuthorized:false,independentlyVerified:false,transactionAuthorized:false,externalProviderCallAuthorized:false};
 const check=v=>{if(!v)throw Error('AVM_REVIEW_REQUIRED');};
@@ -57,15 +59,16 @@ function score(errors){
 }
 // Fixed historical split. Only aggregated diagnostics leave this function.
 function backtest(records,window='2026-Q1'){
- check(window==='2026-Q1'||window==='2025-Q1');
+ const typed=window==='2023-Q3',history=[];
+ check(typed||window==='2026-Q1'||window==='2025-Q1');
  const prior=window==='2025-Q1';
  check(Array.isArray(records)&&records.length<=480000);
  const groups=new Map(),fits=new Map(),seen=new Set(),targets=[];
- const dates=prior?['2024-07-01','2024-10-01','2025-01-01','2025-04-01']:['2025-07-01','2025-10-01','2026-01-01','2026-04-01'];
+ const dates=typed?['2023-01-01','2023-04-01','2023-07-01','2023-10-01']:prior?['2024-07-01','2024-10-01','2025-01-01','2025-04-01']:['2025-07-01','2025-10-01','2026-01-01','2026-04-01'];
  const quarters=new Set();
  let excluded=0,training=0;
  for(const r of records){
-  const q=(prior?priorQuarters:OPEN_QUARTERS).indexOf(r.quarter);
+  const q=(typed?typedQuarters:prior?priorQuarters:OPEN_QUARTERS).indexOf(r.quarter);
   check(q>=0&&typeof r.date==='string'&&r.date===isoDate(r.date)&&r.date>=dates[q]&&r.date<dates[q+1]);
   const fields=[r.region,r.city,r.district,r.classification];
   if(!fields.every(v=>typeof v==='string'&&v.trim())||String(r.propertyCount)!=='1'||
@@ -74,6 +77,8 @@ function backtest(records,window='2026-Q1'){
   const ref=propertyKey(r.reference);
   check(!seen.has(ref));seen.add(ref);quarters.add(q);
   const key=JSON.stringify([...fields.map(propertyKey),propertyKey(r.propertyType||""),Math.floor(Math.log2(r.area))]);
+  history.push({key,area:r.area,actual:r.price,date:r.date,region:r.region.trim(),city:r.city.trim(),
+   district:r.district.trim(),segment:r.classification.trim(),type:String(r.propertyType||'').trim()});
   if(q===2){targets.push({key,area:r.area,actual:r.price,segment:r.classification});continue;}
   if(!groups.has(key))groups.set(key,[]);
   groups.get(key).push({area:r.area,unit:r.price/r.area,age:(Date.parse(dates[2])-Date.parse(r.date))/86400000});
@@ -99,9 +104,9 @@ function backtest(records,window='2026-Q1'){
  }
  const scored=errors.ensemble.length;
  check(records.length===training+targets.length+excluded&&Object.values(errors).every(v=>v.length===scored));
- return {...hold,cutoff:prior?'2024-12-31':'2025-12-31',through:prior?'2025-03-31':'2026-03-31',training,excluded,targets:targets.length,
+ return {...hold,treeReview:analyzeTree(history,dates[2]),cutoff:typed?'2023-06-30':prior?'2024-12-31':'2025-12-31',through:typed?'2023-09-30':prior?'2025-03-31':'2026-03-31',training,excluded,targets:targets.length,
   scored,abstained:targets.length-scored,disagreements,parcelAccuracyEstablished:false,
   metrics:Object.fromEntries(Object.entries(errors).map(([k,v])=>[k,score(v)])),
   segments:[...byClass].map(([classification,s])=>({classification,targets:s.count,metrics:s.errors.length>=30?score(s.errors):null}))};
 }
-module.exports={fit,predict,backtest,priorQuarters};
+module.exports={fit,predict,backtest,priorQuarters,typedQuarters};

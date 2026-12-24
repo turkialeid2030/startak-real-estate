@@ -1,0 +1,103 @@
+'use strict';
+const {median}=require('./instant-market-study');
+const {errorAt,summarize}=require('./paired-errors');
+const {money}=require('../engines/financial/precision');
+const check=v=>{if(!v)throw Error('TREE_DATA_INVALID');};
+function add(map,key,value){
+ if(!map.has(key))map.set(key,[]);
+ map.get(key).push(value);
+}
+// CART split on log unit price. Median leaves resist isolated extreme prices.
+function grow(rows,depth=0){
+ const n=rows.length;
+ const leaf=()=>({rate:median(rows.map(r=>r.unit))});
+ if(depth>=3||n<10)return leaf();
+ let best=null;
+ for(const field of ['area','day']){
+  const sorted=rows.slice().sort((a,b)=>a[field]-b[field]||a.unit-b.unit);
+  const sum=sorted.reduce((s,r)=>s+Math.log(r.unit),0);
+  let left=0;
+  for(let i=1;i<=n-5;i++){
+   left+=Math.log(sorted[i-1].unit);
+   if(i<5||sorted[i-1][field]===sorted[i][field])continue;
+   const gain=left**2/i+(sum-left)**2/(n-i)-sum**2/n;
+   if(gain>1e-9&&(!best||gain>best.gain))
+    best={field,gain,cut:(sorted[i-1][field]+sorted[i][field])/2};
+  }
+ }
+ if(!best)return leaf();
+ const {field,cut}=best;
+ return {field,cut,left:grow(rows.filter(r=>r[field]<=cut),depth+1),
+  right:grow(rows.filter(r=>r[field]>cut),depth+1)};
+}
+function estimate(node,row){
+ while(node.field)node=row[node.field]<=node.cut?node.left:node.right;
+ return node.rate*row.area;
+}
+function metrics(rows){
+ const errors=k=>summarize(rows.map(r=>errorAt(r[k],r.actual,null)));
+ const bands=rows.filter(r=>r.band);
+ return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),
+  intervals:bands.length,coveragePct:bands.length>=30?100*bands.filter(r=>r.actual>=r.band[0]&&r.actual<=r.band[1]).length/bands.length:null,
+  medianWidthPct:bands.length>=30?median(bands.map(r=>100*(r.band[1]-r.band[0])/r.adjusted)):null};
+}
+function analyzeTree(rows,start){
+ const fit=new Map(),models=new Map(),corrections=new Map(),calibration=new Map();
+ const bias=[],range=[],test=[];
+ // First four months fit, fifth month adjusts city bias, sixth calibrates uncertainty.
+ const month=Date.parse(start);
+ const shift=n=>{const d=new Date(month);return d.setUTCMonth(d.getUTCMonth()+n);};
+ const m4=shift(-2),m5=shift(-1),counts=[0,0,0,0];
+ for(const r of rows){
+  const day=Date.parse(r.date);
+  check(day>=shift(-6)&&day<shift(3)&&r.area>0&&r.actual>0);
+  const x={...r,day,unit:r.actual/r.area};
+  const phase=day<m4?0:day<m5?1:day<month?2:3;
+  counts[phase]++;
+  if(!phase)add(fit,r.key,x);
+  else [bias,range,test][phase-1].push(x);
+ }
+ for(const [key,group] of fit)if(group.length>=5)
+  models.set(key,{tree:grow(group),baseline:median(group.map(v=>v.unit))});
+ const local=r=>JSON.stringify([r.region,r.city,r.segment,r.type]);
+ for(const r of bias){
+  const model=models.get(r.key);
+  if(model)add(corrections,local(r),Math.log(r.actual/estimate(model.tree,r)));
+ }
+ const factors=new Map();
+ for(const [k,v] of corrections)if(v.length>=30)factors.set(k,Math.exp(median(v)));
+ const adjusted=(model,r)=>money(estimate(model.tree,r)*(factors.get(local(r))??1));
+ for(const r of range){
+  const model=models.get(r.key);
+  if(!model)continue;
+  const pred=adjusted(model,r);
+  check(pred>0);
+  add(calibration,local(r),Math.abs(Math.log(r.actual/pred)));
+ }
+ const widths=new Map();
+ for(const [k,v] of calibration)if(v.length>=30)
+  widths.set(k,Math.exp(v.sort((a,b)=>a-b)[Math.ceil(.9*(v.length+1))-1]));
+ const scored=[],groups=new Map();
+ for(const r of test){
+  const model=models.get(r.key);
+  if(!model)continue;
+  const point=adjusted(model,r),w=widths.get(local(r));
+  const band=w===undefined?null:[money(point/w),money(point*w)];
+  const record={baseline:money(model.baseline*r.area),tree:money(estimate(model.tree,r)),
+   adjusted:point,actual:money(r.actual),band};
+  check(record.actual>0&&point>0&&(!band||band[0]<=point&&point<=band[1]));
+  scored.push(record);
+  for(const parts of [['city',r.region,r.city],['district',r.region,r.city,r.district],
+    ['class',r.segment],...(r.type?[['type',r.segment,r.type]]:[])])
+    add(groups,JSON.stringify(parts),record);
+ }
+ const segments=[];
+ for(const [key,values] of groups)if(values.length>=30){
+  const [level,...path]=JSON.parse(key);
+  segments.push({level,path,...metrics(values)});
+ }
+ return {version:'LOCAL_TREE_1',nominalCoveragePct:90,counts,adjustedGroups:factors.size,
+  calibratedGroups:widths.size,abstained:test.length-scored.length,...metrics(scored),segments,
+  productionAuthorized:false,independentlyVerified:false,parcelAccuracyEstablished:false};
+}
+module.exports={analyzeTree};
