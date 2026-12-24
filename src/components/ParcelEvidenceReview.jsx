@@ -59,7 +59,7 @@ export default function ParcelEvidenceReview({subject,earth,publicRecords,en}){
  <p>{t('انقل الحقول من مستندين مصرح بهما. استخدم رموزًا محلية دون بيانات شخصية. المدخلات مؤقتة ولا تدخل في التصدير. المطابقة لا تثبت الملكية أو صحة الوثائق ولا تعطي سعرًا.',
  'Transcribe two authorized documents. Use local aliases without personal data. Inputs are temporary and excluded from export. Matching does not authenticate documents, verify ownership or price the parcel.')}</p>
  {fields('deed',t('الصك','Deed'))}{fields('survey',t('الرفع المساحي','Survey'))}
- <p>{t('تُفحص صفقات أرض المحملة وملفات السوق المفتوحة في هذه الدراسة فقط. يمكنك إضافة ملف صفقات ربع سنوي محلي مصرح به بصيغة CSV مثل 2023-Q1.csv. لا ترفع مستندات الملكية.',
+ <p>{t('تُفحص صفقات أرض المحملة وملفات السوق المفتوحة في هذه الدراسة فقط. يمكنك إضافة ملف صفقات ربع سنوي محلي مصرح به بصيغة القيم المفصولة بفواصل. اكتب السنة ثم شرطة ثم حرف كيو الإنجليزي ورقم الربع قبل امتداد الملف. لا ترفع مستندات الملكية.',
  'Checks loaded Earth sales and open market records in this study. Optionally add one authorized local quarterly sales CSV such as 2023-Q1.csv. Do not select title documents.')}</p>
  <label>{t('ملف الصفقات الاختياري','Optional sales file')}
  <input type="file" accept=".csv" className="block max-w-full" onChange={e=>{reset();choose(e.target.files[0]||null);}}/></label>
