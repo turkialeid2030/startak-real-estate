@@ -97,7 +97,7 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
       ...(column.region>=0?{region:get('region')}:{}),
       classification:get('classification'),propertyType:get('propertyType'),
       reference,quarter,sourceUrl:SOURCE_REPOSITORY+'/blob/main/moj/sales/MOJ-Sales-'+quarter+'.csv',
-      subtypeVerified:Boolean(get('propertyType')),
+      subtypeReported:Boolean(get('propertyType')),subtypeVerified:false,
       evidenceLevel:'PUBLIC_GOV_OPEN_DATA_MIRROR_UNVERIFIED',
     });
   }
@@ -108,11 +108,19 @@ function median(values){
   const a=[...values].sort((x,y)=>x-y),n=a.length;
   return n%2?a[(n-1)/2]:(a[n/2-1]+a[n/2])/2;
 }
+// Do not classify a specialist or mixed-use property as residential by default.
+function districtClass(assetType){
+  if(['RESIDENTIAL_BUILDING','RESIDENTIAL_COMPOUND','RESIDENTIAL_VILLA'].includes(assetType))return 'سكني';
+  if(['OFFICE_TOWER','COMMERCIAL_COMPLEX','COMMERCIAL_MALL'].includes(assetType))return 'تجاري';
+  if(['WAREHOUSE','INDUSTRIAL_PROPERTY'].includes(assetType))return 'صناعي';
+  return '';
+}
 function deriveDistrictSnapshot(records,{city,district,classification='',asOf=new Date(),maxAgeDays=365}){
   const now=asOf instanceof Date?asOf:new Date(asOf);
   const cityKey=clean(city),districtKey=clean(district),clsKey=clean(classification);
   if(!cityKey||!districtKey)return {status:'LOCATION_REQUIRED',count:0,medianPriceSqm:null};
-  const earliest=now.getTime()-maxAgeDays*86400000;
+  if(!Number.isFinite(now.getTime())||!Number.isInteger(maxAgeDays)||maxAgeDays<0)throw Error('DISTRICT_DATE_INVALID');
+  const earliest=Math.floor(now.getTime()/86400000)*86400000-maxAgeDays*86400000;
   // Check references across eligible locations before selecting this district.
   // A future observation must never change a historical snapshot.
   const byRef=new Map(),conflicts=new Set(),matches=[];
@@ -145,10 +153,16 @@ function deriveDistrictSnapshot(records,{city,district,classification='',asOf=ne
     distinct.set(ref,r);
   }
   const unique=[...distinct.values()];
+  const regions=new Set(unique.map(r=>clean(r.region)));
+  const typeMissing=unique.filter(r=>!qs(r.propertyType)).length;
+  // An ambiguous location has neither a pooled median nor example transactions.
+  if(regions.size>1)return {status:'AMBIGUOUS_REGION',count:0,medianPriceSqm:null,
+    ambiguousRows:unique.length,exclusions,referenceExamples:[],marketValueCertified:false,
+    subtypeSuitableForSubject:false,geolocationVerified:false};
   const prices=unique.map(r=>r.priceSqm);
   return {status:unique.length>=3?'HISTORIC_NEIGHBORHOOD_CONTEXT':'INSUFFICIENT_TRANSACTIONS',
     city,district,classification:classification||'جميع التصنيفات',
-    count:unique.length,exclusions,medianPriceSqm:unique.length>=3?median(prices):null,
+    count:unique.length,typeMissing,exclusions,medianPriceSqm:unique.length>=3?median(prices):null,
     minDate:unique.length?unique.reduce((a,r)=>a<r.date?a:r.date,unique[0].date):null,
     maxDate:unique.length?unique.reduce((a,r)=>a>r.date?a:r.date,unique[0].date):null,
     referenceExamples:unique.slice(0,8).map(r=>({date:r.date,price:r.price,area:r.area,priceSqm:r.priceSqm,reference:r.reference,classification:r.classification,propertyType:r.propertyType,sourceUrl:r.sourceUrl})),
@@ -185,4 +199,4 @@ async function readOpenQuarters({fetchImpl=fetch,quarters=OPEN_QUARTERS,onProgre
     noLicensedRealTimeFeed:true,notParcelComps:true};
 }
 module.exports={OPEN_QUARTERS,DATA_ROOT,SOURCE_REPOSITORY,MAX_DOWNLOAD_BYTES,
-  splitCsv,isoDate,asNumber,parseQuarter,deriveDistrictSnapshot,readOpenQuarters};
+  splitCsv,isoDate,asNumber,parseQuarter,districtClass,deriveDistrictSnapshot,readOpenQuarters};

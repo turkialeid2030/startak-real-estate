@@ -72,7 +72,7 @@ function dateIsCurrent(date, now, maximumAgeDays) {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const parsed = Date.parse(date + 'T00:00:00Z');
   return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === date &&
-    parsed <= now.getTime() && (now.getTime() - parsed) / 86400000 <= maximumAgeDays;
+    parsed <= now.getTime() && Math.floor((now.getTime() - parsed) / 86400000) <= maximumAgeDays;
 }
 function median(values) {
   if (!values.length) return null;
@@ -172,6 +172,8 @@ function studyCore(input,selectionOnly){
     // If a source has coordinate data, distance controls. A different location
     // >5km away cannot be admitted merely by asserting the same district.
     if (km !== null) return km <= radius ? 'WITHIN_5_KM' : null;
+    // A supplied but unresolved point must not be downgraded to district-only.
+    if(row?.location!=null&&(typeof row.location!=='string'||row.location.trim()))return null;
     return sameDistrict(row) ? 'SAME_DISTRICT_NO_PARCEL_COORDINATES' : null;
   };
   const admissible = (row, amountKey, areaKey) => {
@@ -213,7 +215,7 @@ function studyCore(input,selectionOnly){
       const signature = JSON.stringify([
         row.status,row.date,row.assetType,number(row[amountKey]),number(row[areaKey]),
         row.assetType==='LAND' ? String(row.landSubtype || '') : '',
-        point ? [point.lat,point.lng] : [normalize(row.city),normalize(row.district)]
+        point ? [point.lat,point.lng] : [normalize(row.city),normalize(row.district),String(row.location??'').trim()]
       ]);
       if (!groups.has(key)) groups.set(key,{row,signature,eligible});
       else if (groups.get(key).signature !== signature) conflicts.add(key);
