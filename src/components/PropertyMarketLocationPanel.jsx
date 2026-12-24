@@ -815,7 +815,7 @@ export default function PropertyMarketLocationPanel({
     <ChallengerBenchmarkResearchPanel/>
     <SuhailNationalResearchPanel key={'suhail-'+researchSessionEpoch} initialRecords={researchFeeds.suhail} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('suhail',rows)}/>
     <SaudiListingSourcesResearchPanel key={'listings-'+researchSessionEpoch} initialRecords={researchFeeds.listings} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('listings',rows)}/>
-    <EarthNationalResearchPanel key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
+    <EarthNationalResearchPanel subject={presentationScopeHold?null:subject} publicRecords={publicRecords} key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
     <SaudiNationalIntelligenceSourcesPanel key={'national-'+researchSessionEpoch} subject={subject} initialRegister={nationalRegister} onRegisterChange={changeNationalRegister}/>
     {message&&<p data-testid="market-study-action-notice" data-diagnostic-content translate="no" role="status" className="text-xs text-slate-200 mt-2">{researchActionText(message,locale)}</p>}
   </section>;

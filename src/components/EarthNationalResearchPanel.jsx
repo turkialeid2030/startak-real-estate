@@ -1,3 +1,4 @@
+import ParcelEvidenceReview from './ParcelEvidenceReview.jsx';
 import React,{useLayoutEffect,useMemo,useRef,useState} from 'react';
 const ResearchCsvUpload=require('./ResearchCsvUpload');
 const {FEATURES,importEarthResearchCsv,mergeEarthResearch,filterEarthResearch,
@@ -10,33 +11,44 @@ const LABELS={REPORTED_SALE:'صفقة منشورة غير متحقق منها',
  ASKING_OFFER:'عرض معلن',VALUE_INDICATION:'قيمة استرشادية',
  PLANNING_CONTEXT:'معلومات مخطط',MARKET_AGGREGATE:'مؤشر مجمع',
  GEOGRAPHIC_CONTEXT:'معلومات مكانية',REGISTRY_CONTEXT:'بيانات سجل معروضة'};
-export default function EarthNationalResearchPanel({onResearchChange,initialRecords,subjectKey}){
+export default function EarthNationalResearchPanel({onResearchChange,initialRecords,subjectKey,subject,publicRecords}){
  const {locale}=useLocale();const en=locale==='en';
  const L=value=>researchSourceLabel(value,locale);
  const fmt=value=>researchNumber(value,locale);
  const [records,setRecords]=useState(()=>initialRecords||[]);
  const readEpoch=useRef(0);
- useLayoutEffect(()=>()=>{readEpoch.current++;},[subjectKey,records]);
  const [featureId,setFeatureId]=useState('TRANSACTION_TABLE');
  const [observedOn,setObservedOn]=useState(()=>new Date().toISOString().slice(0,10));
+ useLayoutEffect(()=>()=>{readEpoch.current++;},[subjectKey,records,featureId,observedOn]);
  const [city,setCity]=useState(''),[filterFeature,setFilterFeature]=useState('');
  const [location,setLocation]=useState({});
+ const [blocked,block]=useState(false);
+ const [revision,revise]=useState(0);
+ useLayoutEffect(()=>{revise(n=>n+1);},[records,publicRecords,subject]);
  const [notice,setNotice]=useState('');
  const summary=useMemo(()=>earthResearchSummary(records),[records]);
  const filtered=useMemo(()=>filterEarthResearch(records,{city,featureId:filterFeature,...location}),[records,city,filterFeature,location]);
  const onImport=async file=>{
   if(!file)return;
+  const token=++readEpoch.current;
   if(file.size>MAX_CSV_BYTES){setNotice({ar:'الملف يتجاوز الحد البحثي',en:'CSV exceeds the research size limit'});return;}
   try{
-   const token=++readEpoch.current;
+
    const csv=await file.text();
    if(token!==readEpoch.current)return;
    const parsed=importEarthResearchCsv(csv,{featureId,observedOn});
    const merged=mergeEarthResearch(records,parsed.records);
+   if(merged.conflicts.length){
+    block(true);
+    setNotice({ar:'تعارض في دفعة أرض. رُفضت الدفعة كاملة وبقيت البيانات السابقة. راجع الملف قبل إعادة الاستيراد.',
+     en:'Conflicting Earth records. The batch was rejected and previous data retained. Review the file before importing again.'});
+    return;
+   }
+   if(parsed.records.length)block(false);
    setRecords(merged.records);onResearchChange?.(merged.records);setCity('');setFilterFeature('');setLocation({});
    setNotice({ar:'أضيف '+merged.added+' سجلًا؛ مكرر '+merged.duplicates+'؛ متعارض '+merged.conflicts.length+'؛ مستبعد '+parsed.rejected.length+'. لا توجد صفقات أو صكوك مؤكدة من هذا الاستيراد.',
     en:'Added '+merged.added+'; duplicates '+merged.duplicates+'; conflicts '+merged.conflicts.length+'; excluded '+parsed.rejected.length+'. No independently confirmed transactions or titles.'});
-  }catch{setNotice({ar:'تعذر استيراد الملف؛ تحقق من أعمدة البيانات والتواريخ والقيم.',en:'CSV import failed; check data columns, dates, and values.'});}
+  }catch{if(token!==readEpoch.current)return;setNotice({ar:'تعذر استيراد الملف؛ تحقق من أعمدة البيانات والتواريخ والقيم.',en:'CSV import failed; check data columns, dates, and values.'});}
  };
  return <section dir={en?'ltr':'rtl'} data-testid="earth-national-research"
   className="mt-5 w-full min-w-0 max-w-full overflow-hidden rounded-xl border border-sky-800 bg-slate-950 p-4 text-slate-100">
@@ -112,6 +124,7 @@ export default function EarthNationalResearchPanel({onResearchChange,initialReco
   <p className="mt-2 text-xs text-slate-400">
     {en?'Showing ':'المعروض '}{Math.min(filtered.length,75)} {en?'of ':'من '}{filtered.length}. {en?'Earth publications alone do not verify title or qualify a sale price for the valuation model.':'بيانات أرض المنشورة لا تثبت بذاتها صلاحية الصك أو اعتماد سعر صفقة في نموذج التقييم.'}
   </p>
-  {notice&&<p data-testid="earth-import-status" role="status" className="mt-2 text-xs text-sky-200">{en?notice.en:notice.ar}</p>}
+  {subject&&!blocked&&<ParcelEvidenceReview key={revision} subject={subject} earth={records} publicRecords={publicRecords||[]} en={en}/>}
+  {notice&&<p data-testid="earth-import-status"  role="status" className="mt-2 text-xs text-sky-200">{en?notice.en:notice.ar}</p>}
  </section>;
 }

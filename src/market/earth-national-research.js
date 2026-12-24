@@ -67,8 +67,11 @@ function importEarthResearchCsv(csv,{featureId,observedOn,asOf=new Date()}={}){
  const names=parsed.columns.map(normalize);
  if(new Set(names).size!==names.length)throw Error('EARTH_DUPLICATED_HEADERS');
  const idx={};
- for(const [field,aliases] of Object.entries(headerMap))
-  idx[field]=names.findIndex(name=>aliases.some(alias=>normalize(alias)===name));
+ for(const [field,aliases] of Object.entries(headerMap)){
+  const columns=names.map((name,i)=>aliases.some(alias=>normalize(alias)===name)?i:-1).filter(i=>i!==-1);
+  if(columns.length>1)throw Error('EARTH_DUPLICATED_HEADERS');
+  idx[field]=columns[0]??-1;
+ }
  if((idx.city<0||idx.district<0)&&idx.cityDistrict<0)
   throw Error('EARTH_MISSING_CITY_DISTRICT_COLUMNS');
  const accepted=[],rejected=[];

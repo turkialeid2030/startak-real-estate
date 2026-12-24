@@ -35,6 +35,8 @@ const ALIASES=Object.freeze({
   region:['المنطقة','region'],propertyCount:['عدد العقارات','propertycount'],
   classification:['تصنيف العقار','propertyclassification','classification'],
   propertyType:['نوع العقار','propertytype'],
+  planNumber:['المخطط','رقم المخطط','planNumber'],
+  parcelNumber:['رقم القطعة','parcelNumber'],
 });
 function asNumber(v){
   // Do not strip arbitrary commas or whitespace: a malformed "1,2" or
@@ -95,6 +97,8 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
       city,district,date,price,area,priceSqm:price/area,
       ...(column.propertyCount>=0?{propertyCount:get('propertyCount')}:{}),
       ...(column.region>=0?{region:get('region')}:{}),
+      ...(column.planNumber>=0?{planNumber:get('planNumber')}:{}),
+      ...(column.parcelNumber>=0?{parcelNumber:get('parcelNumber')}:{}),
       classification:get('classification'),propertyType:get('propertyType'),
       reference,quarter,sourceUrl:SOURCE_REPOSITORY+'/blob/main/moj/sales/MOJ-Sales-'+quarter+'.csv',
       subtypeReported:Boolean(get('propertyType')),subtypeVerified:false,
@@ -139,7 +143,8 @@ function deriveDistrictSnapshot(records,{city,district,classification='',asOf=ne
     const ref=propertyKey(r.reference??'');
     if(!byRef.has(ref)||!(Date.parse(r.date+'T00:00:00Z')<=cutoff))continue;
     const signature=JSON.stringify([r.date,r.price,r.area,clean(r.region),clean(r.city),
-      clean(r.district),clean(r.classification),clean(r.propertyType),qs(r.propertyCount)]);
+      clean(r.district),clean(r.classification),clean(r.propertyType),qs(r.propertyCount),
+      propertyKey(r.planNumber??""),propertyKey(r.parcelNumber??"")]);
     if(byRef.get(ref)===null)byRef.set(ref,signature);
     else if(byRef.get(ref)!==signature)conflicts.add(ref);
   }
