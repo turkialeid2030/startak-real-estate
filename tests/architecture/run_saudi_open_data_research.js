@@ -85,3 +85,21 @@ readOpenQuarters({fetchImpl:fakeFetch,quarters:['2026-Q1'],asOf}).then(snapshot=
  assert.equal(OPEN_QUARTERS.length,3);
  console.log('OPEN_LICENSED_MOJ_DATA_RESEARCH: PASS');
 }).catch(error=>{console.error(error);process.exitCode=1;});
+
+const neighborhood=rows=>deriveDistrictSnapshot(rows,{city:sample.city,district:sample.district,asOf});
+assert.equal(result.exclusions.duplicateRows,1);
+const conflict={...sample,reference:'٧٦٠٠١',price:2000000,district:'other'};
+for(const records of [[...data.records,conflict],[conflict,...data.records]]){
+ const snapshot=neighborhood(records);
+ assert.equal(snapshot.exclusions.conflictingRows,1);
+ assert.equal(snapshot.count,2);
+ assert.equal(snapshot.medianPriceSqm,null);
+}
+assert.equal(neighborhood([...data.records,{...conflict,date:'2099-01-01'}]).count,3);
+const flagged=neighborhood([{...sample,reference:''},{...sample,reference:'B',propertyCount:'2'},
+ {...sample,reference:'C',propertyCount:undefined}]);
+assert.equal(flagged.exclusions.missingReference,1);
+assert.equal(flagged.exclusions.notSingle,2);
+assert.equal(flagged.count,0);
+assert.throws(()=>parseQuarter(csv.replace('السعر','السعر,price'),{quarter:'2026-Q1',asOf}),/DATASET_AMBIGUOUS_price/);
+assert.equal(parseQuarter(csv.replace('1,800,000",600','1,800,000",600,900'),{quarter:'2026-Q1',asOf}).excludedInvalid,3);

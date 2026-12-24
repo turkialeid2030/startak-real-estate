@@ -4,6 +4,7 @@
 // Attribution: Saudi Ministry of Justice / Saudi Open Data License.
 // These records are NOT reliable property-subtype comparables.
 const {parseNumericText}=require('../validation/numeric-text');
+const {propertyKey}=require('./paired-errors');
 const OPEN_QUARTERS = Object.freeze(['2025-Q3','2025-Q4','2026-Q1']);
 const DATA_ROOT = 'https://raw.githubusercontent.com/civillizard/Saudi-Real-Estate-Data/main/moj/sales/';
 const SOURCE_REPOSITORY = 'https://github.com/civillizard/Saudi-Real-Estate-Data';
@@ -66,7 +67,10 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
   }
   const column={};
   for(const [canonical,aliases] of Object.entries(ALIASES)){
-    const names=new Set(aliases.map(clean)); column[canonical]=header.findIndex(h=>names.has(clean(h)));
+    const names=new Set(aliases.map(clean));
+    const matches=header.map((h,i)=>names.has(clean(h))?i:-1).filter(i=>i!==-1);
+    if(matches.length>1)throw Error('DATASET_AMBIGUOUS_'+canonical);
+    column[canonical]=matches[0]??-1;
   }
   for(const required of ['city','district','price','area','date'])if(column[required]<0)throw Error('DATASET_SCHEMA_MISSING_'+required);
   const asOfDate=asOf instanceof Date?asOf:new Date(asOf);
@@ -74,6 +78,7 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
   const records=[];let bad=0;
   for(let i=1;i<lines.length;i++){
     const cells=splitCsv(lines[i]);
+    if(cells.length!==header.length){bad++;continue;}
     const get=k=>column[k]>=0?(cells[column[k]]??''):'';
     const price=asNumber(get('price')),area=asNumber(get('area')),date=isoDate(legacy?get('date').replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,'$3/$1/$2'):get('date'));
     if(!(price>0&&area>0&&date&&date<=today&&price/area>0&&price/area<2_000_000)){bad++;continue;}
@@ -88,7 +93,8 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
     const reference=get('reference');
     records.push({
       city,district,date,price,area,priceSqm:price/area,
-      ...(column.propertyCount>=0&&column.region>=0?{region:get('region'),propertyCount:get('propertyCount')}:{}),
+      ...(column.propertyCount>=0?{propertyCount:get('propertyCount')}:{}),
+      ...(column.region>=0?{region:get('region')}:{}),
       classification:get('classification'),propertyType:get('propertyType'),
       reference,quarter,sourceUrl:SOURCE_REPOSITORY+'/blob/main/moj/sales/MOJ-Sales-'+quarter+'.csv',
       subtypeVerified:Boolean(get('propertyType')),
@@ -107,19 +113,42 @@ function deriveDistrictSnapshot(records,{city,district,classification='',asOf=ne
   const cityKey=clean(city),districtKey=clean(district),clsKey=clean(classification);
   if(!cityKey||!districtKey)return {status:'LOCATION_REQUIRED',count:0,medianPriceSqm:null};
   const earliest=now.getTime()-maxAgeDays*86400000;
-  const matches=records.filter(r=>clean(r.city)===cityKey&&clean(r.district)===districtKey&&
-    (!clsKey||clean(r.classification)===clsKey)&&
-    Date.parse(r.date+'T00:00:00Z')>=earliest&&Date.parse(r.date+'T00:00:00Z')<=now.getTime());
+  // Check references across eligible locations before selecting this district.
+  // A future observation must never change a historical snapshot.
+  const byRef=new Map(),conflicts=new Set(),matches=[];
+  const cutoff=now.getTime();
+  for(const r of records){
+    if(clean(r.city)!==cityKey||clean(r.district)!==districtKey||
+        (clsKey&&clean(r.classification)!==clsKey))continue;
+    const day=Date.parse(r.date+'T00:00:00Z');
+    if(!(day>=earliest&&day<=cutoff))continue;
+    const ref=propertyKey(r.reference??'');
+    if(ref)byRef.set(ref,null);
+    matches.push({r,ref});
+  }
+  // Only build signatures for the references relevant to this query.
+  if(byRef.size)for(const r of records){
+    const ref=propertyKey(r.reference??'');
+    if(!byRef.has(ref)||!(Date.parse(r.date+'T00:00:00Z')<=cutoff))continue;
+    const signature=JSON.stringify([r.date,r.price,r.area,clean(r.region),clean(r.city),
+      clean(r.district),clean(r.classification),clean(r.propertyType),qs(r.propertyCount)]);
+    if(byRef.get(ref)===null)byRef.set(ref,signature);
+    else if(byRef.get(ref)!==signature)conflicts.add(ref);
+  }
   const distinct=new Map();
-  for(const r of matches){
-    const key=r.reference?String(r.reference):[r.date,r.price,r.area,r.district,r.city,r.quarter].join('|');
-    if(!distinct.has(key))distinct.set(key,r);
+  const exclusions={missingReference:0,conflictingRows:0,notSingle:0,duplicateRows:0};
+  for(const {r,ref} of matches){
+    if(!ref){exclusions.missingReference++;continue;}
+    if(conflicts.has(ref)){exclusions.conflictingRows++;continue;}
+    if(qs(r.propertyCount)!=='1'){exclusions.notSingle++;continue;}
+    if(distinct.has(ref)){exclusions.duplicateRows++;continue;}
+    distinct.set(ref,r);
   }
   const unique=[...distinct.values()];
   const prices=unique.map(r=>r.priceSqm);
   return {status:unique.length>=3?'HISTORIC_NEIGHBORHOOD_CONTEXT':'INSUFFICIENT_TRANSACTIONS',
     city,district,classification:classification||'جميع التصنيفات',
-    count:unique.length,medianPriceSqm:unique.length>=3?median(prices):null,
+    count:unique.length,exclusions,medianPriceSqm:unique.length>=3?median(prices):null,
     minDate:unique.length?unique.reduce((a,r)=>a<r.date?a:r.date,unique[0].date):null,
     maxDate:unique.length?unique.reduce((a,r)=>a>r.date?a:r.date,unique[0].date):null,
     referenceExamples:unique.slice(0,8).map(r=>({date:r.date,price:r.price,area:r.area,priceSqm:r.priceSqm,reference:r.reference,classification:r.classification,propertyType:r.propertyType,sourceUrl:r.sourceUrl})),

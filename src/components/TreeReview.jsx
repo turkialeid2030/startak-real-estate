@@ -13,17 +13,18 @@ export default function TreeReview({review,en}){
  <p>{t('التغطية الفعلية لهدف ٩٠٪','Observed coverage against 90% target')} {pct(review.coveragePct)} · {t('وسيط عرض النطاق نسبة إلى التقدير','Median width relative to estimate')} {pct(review.medianWidthPct)}</p>
  <p>{t('النطاقات تخص الشجرة المصححة فقط. يستخدم مرجع الستة أشهر ومقارن المساحة الفترة السابقة كاملة. تشترط الشريحة الضيقة خمس صفقات وإلا يعود المقارن إلى مرجع الستة أشهر.','Intervals apply only to the adjusted tree. Six-month median and area peers use all prior six months. Narrow bands need five sales, otherwise the six-month median applies.')}</p>
  <p data-testid="area-coverage">{t('تقديرات ضمن الشريحة الضيقة','Narrow-band estimates')} {review.fineAreaCount} / {review.count} · {t('ضمن هامش عشرة بالمئة لمقارن المساحة','Area peers within 10%')} {pct(review.areaPeer?.within10Pct)}</p>
+ <p data-testid="pattern-review">{t('اختبار حساسية على ستة أشهر. الصفوف الإضافية المتطابقة في التاريخ والمساحة والسعر داخل المجموعة','Six-month sensitivity. Additional rows sharing date, area and price within group')} {review.repeatedTrainingRows} · {t('يُحتسب كل نمط مرة واحدة دون حذف صفقات. عند غياب خمسة أنماط يُستخدم وسيط الستة أشهر. عدد حالات الرجوع','Each pattern receives one vote without removing sales. Under five patterns the six-month median applies. Fallback count')} {review.patternFallback}</p>
  <label className="block my-3">{t('بحث في المنطقة والمدينة والحي والتصنيف','Search region, city, district or class')}
  <input className="block w-full rounded bg-slate-800 p-2" maxLength={80} value={filter} onChange={e=>change(e.target.value)}/></label>
  <p>{t('وسيط الخطأ النسبي المطلق لكل طريقة. تعرض الشرائح من ثلاثين تقديرًا، والتغطية من ثلاثين نطاقًا. لا تثبت التغطية التاريخية دقة عقار بعينه.','Median absolute percentage errors. Slices need 30 estimates and coverage needs 30 intervals. Historical coverage does not establish individual accuracy.')}</p>
  <div className="max-h-80 overflow-auto"><table className="w-full text-center">
  <thead className="sticky top-0 bg-slate-800"><tr>
- {[t('السوق','Market'),t('العدد','Count'),t('الوسيط','Median'),t('الشجرة','Tree'),t('بعد التصحيح','Adjusted'),t('الاختيار المحلي','Local selection'),t('وسيط ستة أشهر','Six-month median'),t('مقارن المساحة','Area peers'),t('عدد الشريحة الضيقة','Narrow count'),t('النطاقات','Intervals'),t('التغطية','Coverage')].map(v=><th key={v} className="p-2">{v}</th>)}
+ {[t('السوق','Market'),t('العدد','Count'),t('الوسيط','Median'),t('الشجرة','Tree'),t('بعد التصحيح','Adjusted'),t('الاختيار المحلي','Local selection'),t('وسيط ستة أشهر','Six-month median'),t('مقارن المساحة','Area peers'),t('عدد الشريحة الضيقة','Narrow count'),t('وسيط الأنماط','Pattern median'),t('النطاقات','Intervals'),t('التغطية','Coverage')].map(v=><th key={v} className="p-2">{v}</th>)}
  </tr></thead><tbody>
  {[review,...groups].map((r,i)=><tr key={i} className="border-t border-slate-700">
  <th className="p-2 text-start">{i?labels[r.level]+' · '+r.path.join(' / '):t('كامل العينة','All')}</th>
  <td>{r.count}</td><td>{pct(r.baseline?.medianApePct)}</td><td>{pct(r.tree?.medianApePct)}</td>
  <td>{pct(r.adjusted?.medianApePct)}</td><td>{pct(r.selected?.medianApePct)}</td><td>{pct(r.sixMonth?.medianApePct)}</td>
- <td>{pct(r.areaPeer?.medianApePct)}</td><td>{r.fineAreaCount}</td><td>{r.intervals}</td><td>{pct(r.coveragePct)}</td></tr>)}
+ <td>{pct(r.areaPeer?.medianApePct)}</td><td>{r.fineAreaCount}</td><td>{pct(r.patternMedian?.medianApePct)}</td><td>{r.intervals}</td><td>{pct(r.coveragePct)}</td></tr>)}
  </tbody></table></div></details>;
 }

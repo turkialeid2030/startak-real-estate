@@ -612,6 +612,12 @@ export default function PropertyMarketLocationPanel({
           {publicNeighborhood.count<3?L(' — لا توجد مقارنات كافية'):''}.
         </p>
         <p className="mt-2 text-amber-200">{L("لا تُحوَّل مؤشرات الحي تلقائيًا إلى قيمة مجمع سكني أو برج أو فندق؛ قد تتضمن السجلات صفقات أراضٍ مختلفة تمامًا. ولا تعد البيانات أحدث من الفصول المنشورة.")}</p>
+        {publicNeighborhood.exclusions&&<p data-testid="district-exclusions" className="mt-2">
+          {english?'Excluded rows · Missing reference':'صفوف مستبعدة · مرجع مفقود'} {publicNeighborhood.exclusions.missingReference}
+          {english?' · Conflicting reference':' · مرجع متعارض'} {publicNeighborhood.exclusions.conflictingRows}
+          {english?' · Single property unconfirmed':' · عدد العقارات غير مثبت بواحد'} {publicNeighborhood.exclusions.notSingle}
+          {english?' · Identical duplicate':' · تكرار مطابق'} {publicNeighborhood.exclusions.duplicateRows}
+        </p>}
         {!!publicNeighborhood.referenceExamples?.length&&<details className="mt-2">
           <summary className="min-h-[28px] cursor-pointer text-sky-200">{L("عرض أمثلة الصفقات المنشورة مع المصادر")}</summary>
           <div className="mt-2 max-h-64 overflow-auto">

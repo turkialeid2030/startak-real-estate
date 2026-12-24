@@ -42,7 +42,6 @@ const csv='رقم مرجعي,المنطقة,المدينة,الحي,التاري
 const parsed=parseQuarter(csv,{quarter:'2023-Q1'});
 assert.equal(parsed.records[0].date,'2023-02-20');
 assert.throws(()=>parseQuarter(csv.replace('2/20','4/20'),{quarter:'2023-Q1'}));
-console.log('Tree time split, independent calibration, coverage and segment boundaries verified');
 assert.equal(report.intervalTarget,'adjusted');
 assert.equal(report.selectionGroups,1);
 assert.equal(report.selected.count,31);
@@ -55,3 +54,15 @@ assert.equal(changed.areaPeer.biasSar-report.areaPeer.biasSar,-170000);
 const sparse=run([...train,...adjust,...calibrate,...test.map(r=>({...r,area:350}))]);
 assert.equal(sparse.fineAreaCount,0);
 assert.deepEqual(sparse.areaPeer,sparse.sixMonth);
+// Identical date, price and area do not establish parcel identity. Keep all
+// test sales, and fall back when fewer than five training patterns remain.
+assert.equal(report.repeatedTrainingRows,66);
+assert.equal(report.patternFallback,31);
+assert.deepEqual(report.patternMedian,report.sixMonth);
+const diverse=train.map((r,i)=>({...r,price:300000+1000*i}));
+const distinct=run([...diverse,...adjust,...calibrate,...test]);
+assert.equal(distinct.patternFallback,0);
+assert.equal(distinct.patternMedian.count,31);
+assert.equal(distinct.repeatedTrainingRows,58);
+assert.equal(distinct.patternMedian.maeSar,29500);
+console.log('Tree time split, calibration and repeat-pattern sensitivity verified');
