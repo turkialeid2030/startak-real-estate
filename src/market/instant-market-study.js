@@ -81,6 +81,8 @@ function median(values) {
 }
 function isExternalEstimate(url){
   const u=new URL(url);
+  // A valuation service is not evidence of the sale or lease itself.
+  if(/(^|\.)tathmin\.online\.?$/i.test(u.hostname))return true;
   return /(^|\.)earthapp\.com\.sa\.?$/i.test(u.hostname) && /^\/value(?:\/|$)/i.test(u.pathname);
 }
 function sourceAvailable(url) {

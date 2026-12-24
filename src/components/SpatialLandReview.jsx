@@ -16,7 +16,7 @@ export default function SpatialLandReview({subject,sales,date,en}){
  const fmt=n=>n===null?'—':new Intl.NumberFormat(en?'en-US':'ar-SA',{maximumFractionDigits:2}).format(n);
  return <details data-testid="spatial-land-review" className="my-4 min-w-0 rounded-xl border border-teal-800 bg-slate-950 p-4 text-sm text-slate-100">
  <summary className="cursor-pointer font-bold text-teal-200">{t('الأرض • حساسية السعر للمسافة والتاريخ','Land · Price sensitivity to distance and time')}</summary>
- <p className="my-3">{t('بحث بالريال على صفقات مسجلة كمنفذة بمعرّف وإحداثيات. لا يشمل تقديرات أرض أو العروض. البيانات غير موثقة مستقلًا.','SAR research on sales marked executed with IDs and coordinates. Excludes Earth estimates and listings. Data not independently verified.')}</p>
+ <p className="my-3">{t('بحث بالريال على صفقات مسجلة كمنفذة بمعرّف وإحداثيات. لا يشمل تقديرات أرض وتثمين أو العروض. البيانات غير موثقة مستقلًا.','SAR research on sales marked executed with IDs and coordinates. Excludes Earth and Tathmin estimates and listings. Data not independently verified.')}</p>
  {!r?<p>{t('راجع بنية المدخلات والتاريخ','Check input structure and date')}</p>:<>
  <p>{t('مستبعد من المحرك','Engine exclusions')} {r.excluded} · {t('مرجع أو موقع غير مؤهل','Ineligible reference or location')} {r.missing} · {t('تطابق محتمل','Possible duplicates')} {r.duplicates}</p>
  {r.holds.map(k=><p key={k} className="text-amber-300">{t(...labels[k])}</p>)}
@@ -27,7 +27,7 @@ export default function SpatialLandReview({subject,sales,date,en}){
  <p>{t('مدى الإجمالي عند حذف صفقة بالتناوب من عينة خمسة كيلومترات خلال سنة','Total range dropping one sale at a time within 5 km and 365 days')} · {r.sensitivity?fmt(r.sensitivity.low)+' – '+fmt(r.sensitivity.high):t('يلزم أربع صفقات','Four sales needed')}</p>
  <p className="my-3 text-teal-200">{t('مقارنة يدوية مؤقتة مع وسيط السنة لكامل الأرض. الموجب أعلى من المؤشر. أدخل فقط قيمًا مصرحًا بها لنفس القطعة والتاريخ.','Temporary total comparisons against the annual median. Positive means above. Only enter authorized figures for the same parcel and date.')}</p>
  <div className="grid gap-3 sm:grid-cols-2">
- {[[ 'earth','تقدير أرض','Earth estimate'],['other','تقدير مستقل آخر','Other estimate'],['purchase','سعر الشراء','Purchase price'],['residual','قيمة الأرض المتبقية بعد التطوير','Residual land value']].map(([id,ar,english])=>{
+ {[[ 'earth','تقدير أرض','Earth estimate'],['tathmin','تقدير تثمين الفوري','Tathmin instant estimate'],['other','تقدير مستقل آخر','Other estimate'],['purchase','سعر الشراء','Purchase price'],['residual','قيمة الأرض المتبقية بعد التطوير','Residual land value']].map(([id,ar,english])=>{
  const value=quotes[id]||'',gap=compareEstimate(r.total,value);
  return <label key={id}>{t(ar,english)}<input className="block w-full rounded bg-slate-800 p-2" autoComplete="off" inputMode="decimal" maxLength={32} value={value} onChange={e=>setQuotes({...quotes,[id]:e.target.value})}/>
  <output>{gap?fmt(gap.differenceSar)+' · '+fmt(gap.gapPct)+'%':value?t('قيمة غير صالحة','Invalid value'):'—'}</output>{gap?.reviewRequired&&<span className="block text-amber-200">{t("فرق يبلغ ٢٠٪ أو أكثر. راجع مصدر السعر وتاريخ المقارنة.","Gap of at least 20%. Review price source and date.")}</span>}</label>;

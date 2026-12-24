@@ -35,6 +35,11 @@ const risk={iterations:200,seed:7,distributions:variableKeys.map((key,j)=>({key,
  assert.equal(extra({sourceRecordId:'sale0',price:10}).total,null);
  assert.equal(extra({sourceUrl:'https://other.example/sale'}).total,null);
  assert.equal(run([...sales,sales[0]]).total,out.total);
+ for(const url of ['https://tathmin.online/#/valuation','https://tathmin.online/valuation','https://www.tathmin.online/']){
+  const rows=[sales[0],sales[1],{...sales[2],sourceUrl:url}];
+  assert.equal(run(rows).total,null);
+  assert.equal(evaluateMarketStudy({subject,sales:rows,asOf:new Date(scope.asOf)}).eligibleSalesCount,2);
+ }
  const earth={...sales[2],sourceUrl:'https://map.earthapp.com.sa/value?x=1'};
  assert.equal(evaluateMarketStudy({subject,sales:[sales[0],sales[1],earth],asOf:new Date(scope.asOf)}).saleIndicationSar,null);
  assert.equal(compareEstimate(out.total,'١٥٠٬٠٠٠').gapPct,20);
