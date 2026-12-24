@@ -15,7 +15,7 @@ function reviewSpatialCase(scope,context,study,packets,evidence){
  const lifecycle=reviewLifecycle(scope,context,study,packets);
  const comparisons={purchase:compareEstimate(spatial.total,study.price)};
  const reviews=lifecycle.reviews.map(r=>({...r,spatialBinding:r.binding&&spatial.total!==null?
-  sha256Hex(JSON.stringify([r.binding,spatial.fingerprint,spatial.avm,comparisons])):null}));
+  sha256Hex(JSON.stringify([r.binding,spatial.fingerprint,spatial.avm,spatial.parcel,comparisons])):null}));
  return {...lifecycle,reviews,spatial,comparisons,independentlyVerified:false,transactionAuthorized:false};
 }
 module.exports={reviewSpatialCase};

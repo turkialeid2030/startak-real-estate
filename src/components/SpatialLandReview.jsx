@@ -1,3 +1,4 @@
+import ParcelComparison from './ParcelComparison.jsx';
 import {AvmComparison} from './AvmResearch.jsx';
 import React,{useMemo,useState} from 'react';
 const {spatialLandReview,compareEstimate}=require('../market/spatial-land-review');
@@ -34,7 +35,8 @@ export default function SpatialLandReview({subject,sales,date,en}){
  return <label key={id}>{t(ar,english)}<input className="block w-full rounded bg-slate-800 p-2" autoComplete="off" inputMode="decimal" maxLength={32} value={value} onChange={e=>setQuotes({...quotes,[id]:e.target.value})}/>
  <output>{gap?fmt(gap.differenceSar)+' · '+fmt(gap.gapPct)+'%':value?t('قيمة غير صالحة','Invalid value'):'—'}</output>{gap?.reviewRequired&&<span className="block text-amber-200">{t("فرق يبلغ ٢٠٪ أو أكثر. راجع مصدر السعر وتاريخ المقارنة.","Gap of at least 20%. Review price source and date.")}</span>}</label>;
  })}
- </div></>}
+ </div> {r.parcel&&<ParcelComparison key={r.fingerprint} subject={subject} sales={sales} date={date} en={en} models={r.parcel.areaModels}/>}
+ </>}
  </>}
  </details>;
 }

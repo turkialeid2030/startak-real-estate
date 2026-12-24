@@ -3,7 +3,9 @@ const {money}=require('../engines/financial/precision');
 const {median}=require('./instant-market-study');
 const {errorAt,summarize,propertyKey}=require('./paired-errors');
 const {isoDate,OPEN_QUARTERS}=require('./saudi-open-data-research');
-const version='LOCAL_AVM_1';
+const {localFit}=require('./avm-local-models');
+const version='LOCAL_AVM_2';
+const priorQuarters=Object.freeze(['2024-Q3','2024-Q4','2025-Q1']);
 const hold={version,productionAuthorized:false,independentlyVerified:false,transactionAuthorized:false,externalProviderCallAuthorized:false};
 const check=v=>{if(!v)throw Error('AVM_REVIEW_REQUIRED');};
 const valid=n=>Number.isFinite(n)&&n>0&&n<=1e15;
@@ -54,14 +56,16 @@ function score(errors){
  return {...stats,p90Pct:values[Math.ceil(.9*values.length)-1]};
 }
 // Fixed historical split. Only aggregated diagnostics leave this function.
-function backtest(records){
+function backtest(records,window='2026-Q1'){
+ check(window==='2026-Q1'||window==='2025-Q1');
+ const prior=window==='2025-Q1';
  check(Array.isArray(records)&&records.length<=480000);
  const groups=new Map(),fits=new Map(),seen=new Set(),targets=[];
- const dates=['2025-07-01','2025-10-01','2026-01-01','2026-04-01'];
+ const dates=prior?['2024-07-01','2024-10-01','2025-01-01','2025-04-01']:['2025-07-01','2025-10-01','2026-01-01','2026-04-01'];
  const quarters=new Set();
  let excluded=0,training=0;
  for(const r of records){
-  const q=OPEN_QUARTERS.indexOf(r.quarter);
+  const q=(prior?priorQuarters:OPEN_QUARTERS).indexOf(r.quarter);
   check(q>=0&&typeof r.date==='string'&&r.date===isoDate(r.date)&&r.date>=dates[q]&&r.date<dates[q+1]);
   const fields=[r.region,r.city,r.district,r.classification];
   if(!fields.every(v=>typeof v==='string'&&v.trim())||String(r.propertyCount)!=='1'||
@@ -69,33 +73,35 @@ function backtest(records){
     !valid(r.price/r.area)||r.price/r.area>=2000000){excluded++;continue;}
   const ref=propertyKey(r.reference);
   check(!seen.has(ref));seen.add(ref);quarters.add(q);
-  const key=JSON.stringify([...fields.map(propertyKey),Math.floor(Math.log2(r.area))]);
+  const key=JSON.stringify([...fields.map(propertyKey),propertyKey(r.propertyType||""),Math.floor(Math.log2(r.area))]);
   if(q===2){targets.push({key,area:r.area,actual:r.price,segment:r.classification});continue;}
   if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push({unit:r.price/r.area,age:(Date.parse(dates[2])-Date.parse(r.date))/86400000});
+  groups.get(key).push({area:r.area,unit:r.price/r.area,age:(Date.parse(dates[2])-Date.parse(r.date))/86400000});
   training++;
  }
  check(quarters.size===3);
- for(const [key,points] of groups)if(points.length>=5)fits.set(key,fit(points));
- const errors={baseline:[],trimmed:[],recent:[],ensemble:[]},byClass=new Map();
+ for(const [key,points] of groups)if(points.length>=5)fits.set(key,{rates:fit(points),local:localFit(points)});
+ const errors={baseline:[],trimmed:[],recent:[],ensemble:[],regression:[],neighbors:[]},byClass=new Map();
  let disagreements=0;
  for(const row of targets){
   if(!byClass.has(row.segment))byClass.set(row.segment,{count:0,errors:[]});
   const segment=byClass.get(row.segment);segment.count++;
   if(!fits.has(row.key))continue;
-  const result=predict(fits.get(row.key),row.area);
+  const model=fits.get(row.key);
+  const result=predict(model.rates,row.area);
+  const totals={...result.totals,...model.local(row.area)};
   if(result.disagreement)disagreements++;
   for(const id of Object.keys(errors)){
-   const err=errorAt(money(result.totals[id]),money(row.actual),null);
+   const err=errorAt(money(totals[id]),money(row.actual),null);
    errors[id].push(err);
    if(id==='ensemble')segment.errors.push(err);
   }
  }
  const scored=errors.ensemble.length;
  check(records.length===training+targets.length+excluded&&Object.values(errors).every(v=>v.length===scored));
- return {...hold,cutoff:'2025-12-31',through:'2026-03-31',training,excluded,targets:targets.length,
+ return {...hold,cutoff:prior?'2024-12-31':'2025-12-31',through:prior?'2025-03-31':'2026-03-31',training,excluded,targets:targets.length,
   scored,abstained:targets.length-scored,disagreements,parcelAccuracyEstablished:false,
   metrics:Object.fromEntries(Object.entries(errors).map(([k,v])=>[k,score(v)])),
   segments:[...byClass].map(([classification,s])=>({classification,targets:s.count,metrics:s.errors.length>=30?score(s.errors):null}))};
 }
-module.exports={fit,predict,backtest};
+module.exports={fit,predict,backtest,priorQuarters};

@@ -1,4 +1,5 @@
 'use strict';
+const {compareParcels}=require('./parcel-comparison');
 const {fit,predict}=require('./avm-research');
 const {selectedSales,median,extractCoordinates,distanceKm,number}=require('./instant-market-study');
 const {resolveStudyAsOf}=require('./study-asof');
@@ -36,7 +37,7 @@ function spatialLandReview(input){
   const key=JSON.stringify([p.lat,p.lng,sale.date,size]);
   if(seen.has(key)){duplicates++;continue;}
   seen.add(key);
-  points.push({km,age:(Date.parse(date)-Date.parse(sale.date))/86400000,unit:price/size});
+  points.push({index:sales.indexOf(sale),area:size,km,age:(Date.parse(date)-Date.parse(sale.date))/86400000,unit:price/size});
  }
  if(duplicates)holds.push('COLLISION');
  if(points.length<3)holds.push('SAMPLE');
@@ -56,7 +57,8 @@ function spatialLandReview(input){
  }
  const avm=total!==null&&points.length>=5?predict(fit(points),area):null;
  check(!avm||avm.totals.baseline===total);
- return {avm,date,area,holds,bands,total,sensitivity,missing,duplicates,excluded:sales.length-eligibleSales.length,
+ const parcel=avm?compareParcels(points,area,input.details):null;
+ return {parcel,avm,date,area,holds,bands,total,sensitivity,missing,duplicates,excluded:sales.length-eligibleSales.length,
   fingerprint:sha256Hex(JSON.stringify(input)),certified:false,transactionAuthorized:false,independentlyVerified:false};
 }
 module.exports={spatialLandReview,compareEstimate};
