@@ -21,10 +21,14 @@ function compareLocal(agentId,runs){
     runs.some(r=>r.task!==agent.task||!Array.isArray(r.cases)||r.cases.length>2000))
    throw Error('INVALID_COMPARISON');
  const limits={runs,maxCostMicros:0,minimumAccuracy:.9,maximumBrier:.1,
-  minimumPerClass:10,minimumClassRecall:.8};
+  minimumAnsweredLowerBound:.8,minimumPerClass:10,minimumClassRecall:.8};
  const result=compareReviews(limits);
  const pair=pairForReview(agentId,limits);
- return {pair,scores:result.details.map(d=>d.score),screened:result.screenedModelIds,
+ return {pair,scores:result.details.map(({score,screening})=>({
+    ...score,answeredLower95:screening.answeredWilson95?.low??null,
+    minimumRecall:screening.worstClassRecall,
+    insufficientSample:Boolean(screening.thinLabels.length||screening.missingLabels.length)
+  })),screened:result.screenedModelIds,
   disagreements:result.disagreements.length,externalProviderCallAuthorized:false};
 }
 module.exports={governance,compareLocal};

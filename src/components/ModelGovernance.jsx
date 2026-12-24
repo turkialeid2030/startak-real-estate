@@ -41,6 +41,7 @@ export default function ModelGovernance({en}){
  </details>;
 }
 function Lab({id,t,field}){
+ const pct=n=>n==null?'—':(100*n).toFixed(1)+'%';
  const [raw,set]=useState(''),[result,show]=useState(null);
  return <div>
   <label>{t('ألصق مصفوفة JSON لنتائج اختبار اصطناعي لنموذجين أو أكثر دون أي مستند خاص','Paste synthetic JSON runs for two or more models. No private documents.')}
@@ -50,7 +51,8 @@ function Lab({id,t,field}){
   {result===false&&<p role="alert">{t('تحقق من الصيغة وتطابق المهمة والعينة','Check format, task and shared sample')}</p>}
   {result&&<div role="status"><p>{t('اختلافات','Disagreements')} {result.disagreements}</p>
    <p>{t("زوج المراجعة المحلي","Local review pair")} · {result.pair.primary?<bdi translate="no">{result.pair.primary+" / "+result.pair.challenger}</bdi>:t("امتناع","Abstain")}</p>
-   {result.scores.map(s=><p key={s.modelId}><bdi translate="no">{s.modelId}</bdi> · {t('الدقة','Accuracy')} {(100*s.accuracy).toFixed(1)}% · {t('إجابات غير آمنة','Unsafe answers')} {s.unsafeAnswers} · {t('التكلفة بميكرو دولار','USD micros')} {s.costMicros} · {result.screened.includes(s.modelId)?t('لمراجعة إضافية','Further review'):t('معلق','Held')}</p>)}
+   <p>{t('يشترط الفرز المحلي عشر حالات لكل فئة، ودقة ٩٠٪، واسترجاع كل فئة ٨٠٪، وحدًا أدنى لفاصل ويلسون ٩٥٪ للإجابات غير الممتنعة يبلغ ٨٠٪. لا يثبت الفرز اعتماد المزود.','Offline screen requires ten cases per class, 90% accuracy, 80% recall per class and a 95% Wilson lower bound of 80% for answered cases. Screening does not qualify providers.')}</p>
+   {result.scores.map(s=><p key={s.modelId}><bdi translate="no">{s.modelId}</bdi> · {t('الدقة','Accuracy')} {(100*s.accuracy).toFixed(1)}% · {t('إجابات غير آمنة','Unsafe answers')} {s.unsafeAnswers} · {t('التكلفة بميكرو دولار','USD micros')} {s.costMicros} · {t('حجم العينة','Sample size')} {s.count} · {t('امتناع','Abstentions')} {s.abstentions} · {t('أدنى استرجاع','Lowest recall')} {pct(s.minimumRecall)} · {t('حد ويلسون الأدنى','Wilson lower bound')} {pct(s.answeredLower95)} · {s.insufficientSample&&t('عينة ناقصة · ','Insufficient sample · ')} {result.screened.includes(s.modelId)?t('لمراجعة إضافية','Further review'):t('معلق','Held')}</p>)}
   </div>}
  </div>;
 }

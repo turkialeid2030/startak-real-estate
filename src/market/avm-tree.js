@@ -38,7 +38,8 @@ function estimate(node,row){
 function metrics(rows){
  const errors=k=>summarize(rows.map(r=>errorAt(r[k],r.actual,null)));
  const bands=rows.filter(r=>r.band);
- return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),
+ return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),areaPeer:errors('areaPeer'),sixMonth:errors('sixMonth'),
+  fineAreaCount:rows.filter(r=>r.fineArea).length,
   intervals:bands.length,coveragePct:bands.length>=30?100*bands.filter(r=>r.actual>=r.band[0]&&r.actual<=r.band[1]).length/bands.length:null,
   medianWidthPct:bands.length>=30?median(bands.map(r=>100*(r.band[1]-r.band[0])/r.adjusted)):null};
 }
@@ -88,6 +89,21 @@ function analyzeTree(rows,start){
  const widths=new Map();
  for(const [k,v] of calibration)if(v.length>=30)
   widths.set(k,Math.exp(v.sort((a,b)=>a-b)[Math.ceil(.9*(v.length+1))-1]));
+ // Independent six-month comparator on the same scored targets. Never
+ // borrow a target price or transfer the adjusted tree interval to it.
+ const rates=new Map(),fineRates=new Map();
+ const bin=r=>JSON.stringify([r.key,Math.floor(16*Math.log2(r.area))]);
+ for(const group of fit.values())for(const r of group){
+  add(rates,r.key,r.unit);add(fineRates,bin(r),r.unit);
+ }
+ for(const r of [...bias,...range]){
+  add(rates,r.key,r.unit);add(fineRates,bin(r),r.unit);
+ }
+ for(const [k,v] of rates)rates.set(k,median(v));
+ for(const [k,v] of fineRates){
+  if(v.length<5)fineRates.delete(k);
+  else fineRates.set(k,median(v));
+ }
  const scored=[],groups=new Map();
  for(const r of test){
   const model=models.get(r.key);
@@ -96,6 +112,10 @@ function analyzeTree(rows,start){
   const band=w===undefined?null:[money(point/w),money(point*w)];
   const record={baseline:money(model.baseline*r.area),tree:money(estimate(model.tree,r)),
    adjusted:point,actual:money(r.actual),band};
+  const peer=fineRates.get(bin(r));
+  record.sixMonth=money(rates.get(r.key)*r.area);
+  record.fineArea=peer!==undefined;
+  record.areaPeer=money((peer??rates.get(r.key))*r.area);
   record.selected=[record.baseline,point,money((record.baseline+point)/2)][selection.get(local(r))??0];
   check(record.actual>0&&point>0&&(!band||band[0]<=point&&point<=band[1]));
   scored.push(record);

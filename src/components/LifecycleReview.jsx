@@ -93,6 +93,22 @@ export default function LifecycleReview({en,linkedCase}){
  <button type="button" className={button} disabled={!study||study.annual.length<2} onClick={()=>update({months:x.months.map((m,i)=>({...m,plan:m.plan??require('../engines/financial/precision').allocateMoney(study.annual[Math.floor(i/12)].noi,12)[i%12]}))})}>{t('تعبئة الخطة الفارغة من أول سنتين','Fill missing plans from first two years')}</button>
  {x.months.map((m,i)=><details key={i}><summary>{t('شهر','Month')} {i+1} · {fmt(m.plan)} · {t('صافي النقد','Net cash')} {fmt(asset?.months[i].net)} · {t('غير المحصل','Unpaid')} {fmt(asset?.months[i].unpaid)} · {t('الانحراف','Variance')} {fmt(asset?.months[i].variance)}</summary>
  <div className={grid}>{[['plan','المخطط','Plan'],['due','المستحق','Due'],['arrearsCollected','تحصيل متأخرات','Prior arrears collected'],['advance','مقدم محصل','Advance received'],['receipts','المحصل الإجمالي','Receipts'],['expenses','مصروفات','Expenses'],['capex','رأسمالي','Capex'],['occupied','الإشغال %','Occupied %'],['collected','التحصيل %','Collection %']].map(f=>control(f,m,p=>update({months:x.months.map((r,j)=>j===i?{...m,...p}:r)})))}</div></details>)}
+ {asset?.observed&&<section className="my-3" data-testid="asset-reconciliation">
+ <h4>{t('مطابقة الأشهر المرصودة داخل الحيازة','Reconciliation for reported months during hold')} · {asset.observed.count}</h4>
+ <p>{t('تُستبعد الأشهر الفارغة وما بعد التخارج. القسط المجدول لا يشمل سداد الرصيد عند البيع ولا يثبت الدفع.','Excludes blank and post-exit months. Scheduled service excludes exit payoff and does not verify payment.')}</p>
+ <div className={grid}>
+ {show('خطة الأشهر المرصودة','Matched plan',asset.observed.plan)}
+ {show('صافي التشغيل المستحق','Accrued operating income',asset.observed.accrued)}
+ {show('الانحراف عن الخطة','Plan variance',asset.observed.variance)}
+ {show('غير المحصل من المستحق','Unpaid current dues',asset.observed.unpaid)}
+ {show('متأخرات محصلة','Prior arrears received',asset.observed.arrears)}
+ {show('دفعات مقدمة','Advances',asset.observed.advance)}
+ {show('إنفاق رأسمالي','Capital expenditure',asset.observed.capex)}
+ {show('صافي النقد قبل التمويل','Cash before financing',asset.observed.net)}
+ {show('خدمة الدين المجدولة','Scheduled service',asset.observed.service)}
+ {show('النقد بعد الأقساط','Cash after instalments',asset.observed.afterService)}
+ {show('أشهر العجز','Shortfall months',asset.observed.shortfallMonths.join(' · ')||'—')}
+ </div></section>}
  {asset?<><div className={grid}>
  {show('القيمة الحالية','Current value',asset.value)}{show('القيمة المستهدفة','Target value',asset.goal)}{show('أثر التشغيل','Operating uplift',asset.uplift)}{show('أثر تغير الرسملة','Repricing',asset.repricing)}{show('فجوة الدخل بعد الإشغال','Gap after occupancy change',asset.gap)}
  {show('صافي القيمة المضافة للمبادرة','Net initiative value',asset.netCreation)}{show('الاسترداد بالسنوات','Payback years',asset.payback)}{show('عائد التحسين','Improvement yield',pc(asset.incrementalYield))}

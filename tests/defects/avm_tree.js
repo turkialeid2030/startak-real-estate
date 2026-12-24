@@ -48,3 +48,10 @@ assert.equal(report.selectionGroups,1);
 assert.equal(report.selected.count,31);
 assert.equal(run([...train,...adjust,...calibrate.slice(2),...test]).selected.maeSar,report.baseline.maeSar);
 assert.equal(require('../../src/market/saudi-open-data-research').isoDate('2026-01-02xyz'),null);
+// The later two pre-test months enter the six-month benchmark only.
+assert.equal(report.sixMonth.maeSar,16500);
+assert.equal(report.fineAreaCount,31);
+assert.equal(changed.areaPeer.biasSar-report.areaPeer.biasSar,-170000);
+const sparse=run([...train,...adjust,...calibrate,...test.map(r=>({...r,area:350}))]);
+assert.equal(sparse.fineAreaCount,0);
+assert.deepEqual(sparse.areaPeer,sparse.sixMonth);

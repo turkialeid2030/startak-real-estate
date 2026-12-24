@@ -56,12 +56,14 @@ function investment(x){
  const net=add(sale,-mul(sale,saleRate));
  const project=Array(121).fill(0),equity=Array(121).fill(0),annual=[];
  project[0]=-bridge.detailed;equity[0]=add(project[0],loan);
+ const scheduledService=[];
  let balance=loan;
  for(let y=0;y<years;y++){
   const annualNoi=noi(y),monthly=allocateMoney(add(annualNoi,-reserve),12);
   let service=0;
   for(let j=0;j<12;j++){
    const m=y*12+j+1,d=schedule[m-1],paid=d?.totalPayment??0;
+   scheduledService.push(paid);
    balance=d?.balance??0;service=add(service,paid);
    const exit=m===years*12;
    project[m]=add(monthly[j],exit?net:0);
@@ -71,7 +73,7 @@ function investment(x){
    afterReserve:service?dscr(add(annualNoi,-reserve),service):null});
  }
  const discount=rate(x.discount);
- return {bridge,base,loan,balance,byIncome,byGrowth,net,annual,project,equity,
+ return {bridge,base,scheduledService,loan,balance,byIncome,byGrowth,net,annual,project,equity,
    projectReturn:reviewMonthlySeries(project,discount),equityReturn:reviewMonthlySeries(equity,rate(x.equityDiscount))};
 }
 module.exports={check,number,rate,amount,investment};

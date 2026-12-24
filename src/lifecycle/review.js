@@ -24,8 +24,10 @@ function assess(input,caseId){
  const study=investment(x),asset=assets(x,study),partnership=partner(x,study);
  const holds=[];
  if(study.bridge.variance!==0)holds.push('COST');
+ if(asset.observed?.shortfallMonths.length)holds.push('LIQUIDITY');
+ if(asset.months.some(m=>m.inHorizon===false))holds.push('HORIZON');
  if(asset.months.some(m=>m.collectionMismatch))holds.push('CASH');
- if(asset.leases.some(l=>l.expiresBeforeSale)&&!reference(x.evidence.renewal))holds.push('ROLLOVER');
+ if(asset.leases.some(l=>l.expiresBeforeSale||l.expiresOnSale)&&!reference(x.evidence.renewal))holds.push('ROLLOVER');
  if(!asset.complete)holds.push('LEASES');
  if(asset.leases.some(l=>l.renewalReview))holds.push('RENEWAL');
  if(!asset.value||!asset.goal)holds.push('VALUE');

@@ -37,6 +37,7 @@ async function test(){
   const runs=matrix.models.filter(m=>m.matched).slice(0,2).map(m=>({modelId:m.id,task:agent.task,dataClass,
    referenceId:'fixture',cases:[{id:'1',expected:'ABSTAIN'}],outputs:[{id:'1',answer:'SUPPORTED',confidence:1,costMicros:0}]}));
   const offline=compareLocal(agent.id,runs);
+  assert(offline.scores.every(s=>s.insufficientSample&&s.answeredLower95===0));
   assert.equal(offline.pair.status,'ABSTAIN');
   assert.equal(offline.scores[0].unsafeAnswers,1);
   assert.throws(()=>compareLocal(agent.id,[runs[0],runs[0]]));
@@ -46,6 +47,22 @@ async function test(){
  const m={plan:8000,due:11000,receipts:10000,arrearsCollected:700,advance:500,expenses:2000,capex:1500,occupied:80,collected:80};
  const a=run({months:[m,...x.months.slice(1)]}).asset.months[0];
  assert.deepEqual([a.actual,a.variance,a.unpaid,a.net,a.collectionMismatch],[9000,1000,2200,6500,false]);
+ const observed=run({months:[m,...x.months.slice(1)]}).asset.observed;
+ assert.equal(observed.count,1);
+ assert.equal(observed.plan,8000);
+ assert.equal(observed.unpaid,2200);
+ assert.equal(observed.afterService,1196.72);
+ assert.equal(r.asset.observed,null);
+ const negative={...m,capex:10000};
+ const short=run({months:[m,negative,...x.months.slice(2)]});
+ assert(short.holds.includes('LIQUIDITY'));
+ assert.deepEqual(short.asset.observed.shortfallMonths,[2]);
+ assert.equal(short.asset.observed.net,4500);
+ const outside=run({years:1,months:[...x.months.slice(0,12),m,...x.months.slice(13)]});
+ assert(outside.holds.includes('HORIZON'));
+ assert.equal(outside.asset.observed,null);
+ const leap=run({asOf:'2028-02-29',years:1,leases:[{...x.leases[0],end:'2029-02-28'}]});
+ assert(leap.asset.leases[0].expiresOnSale&&leap.holds.includes('ROLLOVER'));
  assert.equal(run({exitFee:5}).study.loan,r.study.loan);
  assert.equal(r.asset.complete,true);
  assert.equal(r.study.annual[0].noi,100000);
