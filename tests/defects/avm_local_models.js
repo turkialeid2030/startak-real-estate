@@ -32,4 +32,14 @@ assert.equal(run(rows).metrics.neighbors.maeSar,0);
 assert.equal(run([...rows.slice(0,-1),{...rows[5],propertyType:'flat'}]).scored,0);
 assert.throws(()=>backtest(rows));
 assert.throws(()=>parseQuarter('city,district,date,price,area\nc,d,2024/06/01,100000,200',{quarter:'2025-Q2'}),/QUARTER_MISMATCH/);
+const {researchWindow}=require('../../src/market/avm-research');
+assert.throws(()=>researchWindow('2025-Q2'));
+assert.deepEqual(researchWindow('2024-Q1').quarters,['2023-Q3','2023-Q4','2024-Q1']);
+assert.equal(researchWindow('2024-Q2').cutoff,'2024-03-31');
+const changed=rows.map((r,i)=>({...r,quarter:['2023-Q2','2023-Q3','2023-Q4'][i<3?0:i<5?1:2],
+ date:i<3?'2023-04-01':i<5?'2023-07-01':'2023-10-01',propertyType:i===5?'':'villa'}));
+const disjoint=backtest(changed,'2023-Q4');
+assert.equal(disjoint.abstained,1);
+assert.equal(disjoint.typeCoverage.disjoint,true);
+assert.equal(disjoint.treeReview.areaPattern,null);
 console.log('Parcel, area model, use, property type and quarter isolation checks passed');

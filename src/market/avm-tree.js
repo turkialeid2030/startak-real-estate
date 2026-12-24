@@ -38,7 +38,7 @@ function estimate(node,row){
 function metrics(rows){
  const errors=k=>summarize(rows.map(r=>errorAt(r[k],r.actual,null)));
  const bands=rows.filter(r=>r.band);
- return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),areaPeer:errors('areaPeer'),sixMonth:errors('sixMonth'),patternMedian:errors('patternMedian'),
+ return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),areaPattern:errors('areaPattern'),areaPatternCount:rows.filter(r=>r.narrowPattern).length,areaPeer:errors('areaPeer'),sixMonth:errors('sixMonth'),patternMedian:errors('patternMedian'),
   patternFallback:rows.filter(r=>r.patternFallback).length,
   fineAreaCount:rows.filter(r=>r.fineArea).length,
   intervals:bands.length,coveragePct:bands.length>=30?100*bands.filter(r=>r.actual>=r.band[0]&&r.actual<=r.band[1]).length/bands.length:null,
@@ -107,18 +107,27 @@ function analyzeTree(rows,start){
  }
  // Sensitivity only. Multiple deeds can share a pattern. Do not remove
  // records, infer parcel identity, or change the test denominator.
- const patterns=new Map(),patternRates=new Map();
+ const narrow=new Map(),patterns=new Map(),patternRates=new Map();
  let repeatedTrainingRows=0;
  function indexPattern(r){
   if(!patterns.has(r.key))patterns.set(r.key,new Map());
   const group=patterns.get(r.key),signature=JSON.stringify([r.date,r.area,r.actual]);
   if(group.has(signature))repeatedTrainingRows++;
-  else group.set(signature,r.unit);
+  else {
+   group.set(signature,r.unit);
+   add(narrow,bin(r),r.unit);
+  }
  }
  for(const group of fit.values())for(const r of group)indexPattern(r);
  for(const r of bias)indexPattern(r);
  for(const r of range)indexPattern(r);
  for(const [key,group] of patterns)if(group.size>=5)patternRates.set(key,median([...group.values()]));
+ // A narrow bin needs five distinct training patterns. Preserve every
+ // target and retain the original selector for paired comparisons.
+ for(const [key,units] of narrow){
+  if(units.length<5)narrow.delete(key);
+  else narrow.set(key,median(units));
+ }
  const scored=[],groups=new Map();
  for(const r of test){
   const model=models.get(r.key);
@@ -131,6 +140,8 @@ function analyzeTree(rows,start){
   record.sixMonth=money(rates.get(r.key)*r.area);
   record.patternFallback=!patternRates.has(r.key);
   record.patternMedian=record.patternFallback?record.sixMonth:money(patternRates.get(r.key)*r.area);
+  record.narrowPattern=narrow.has(bin(r));
+  record.areaPattern=record.narrowPattern?money(narrow.get(bin(r))*r.area):record.patternMedian;
   record.fineArea=peer!==undefined;
   record.areaPeer=money((peer??rates.get(r.key))*r.area);
   record.selected=[record.baseline,point,money((record.baseline+point)/2)][selection.get(local(r))??0];

@@ -13,6 +13,8 @@ function reconcileMonths(months){
  check(bridge===net,'CASH_BRIDGE');
  return {count:observed.length,plan:sum('plan'),accrued:sum('actual'),variance:sum('variance'),
   unpaid:sum('unpaid'),arrears:sum('arrears'),advance:sum('advance'),capex:sum('capex'),
+  currentAfterService:sum('currentAfterService'),
+  currentShortfallMonths:observed.filter(m=>m.currentAfterService<0).map(m=>m.month),
   net,service,afterService:add(net,-service),shortfallMonths:observed.filter(m=>m.afterService<0).map(m=>m.month)};
 }
 function assets(x,study){
@@ -42,6 +44,8 @@ function assets(x,study){
   const scheduledService=study.scheduledService[i]??null;
   return {month:i+1,plan,actual,variance:add(actual,-plan),unpaid:add(due,-applied),net,
     arrears:amount(m.arrearsCollected),advance:amount(m.advance),capex,scheduledService,
+    // Current rent collected only, excluding arrears, advances and one-off capex.
+    currentAfterService:scheduledService===null?null:add(applied,-m.expenses,-scheduledService),
     inHorizon:scheduledService!==null,afterService:scheduledService===null?null:add(net,-scheduledService),
     occupancy:rate(m.occupied),collection:rate(m.collected),collectionMismatch:due?Math.abs(applied/due-rate(m.collected))>.0001:m.collected!==0};
  });

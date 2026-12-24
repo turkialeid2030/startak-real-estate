@@ -11,9 +11,13 @@ function partner(x,study){
  const missing=clauses.filter(k=>typeof x.evidence?.[k]!=='string'||!x.evidence[k].trim());
  const owner=amount(x.ownerCapital),developer=amount(x.developerCapital),capital=add(owner,developer);
  check(capital>0&&['fixed','priority','tiered'].includes(x.method),'TERMS');
- const share=rate(x.ownerProfit),months=number(x.duration,1,120);
+ const share=rate(x.ownerProfit),months=x.cashBasis==='exit'?study.annual.length*12:number(x.duration,1,120);
  check(Number.isInteger(months),'TERM');
- const cash=amount(x.cash),retained=amount(x.retained),claims=amount(x.claims);
+ const cashBasis=x.cashBasis??'independent';
+ check(['independent','exit'].includes(cashBasis),'CASH_BASIS');
+ // Sale costs and the loan payoff are already deducted in exitAfterDebt.
+ const cash=cashBasis==='exit'?Math.max(0,study.exitAfterDebt):amount(x.cash);
+ const retained=amount(x.retained),claims=amount(x.claims);
  const balance=add(cash,-retained,-claims),available=Math.max(0,balance);
  const returned=Math.min(available,capital),ownerReturn=mul(returned,owner/capital);
  const profit=add(available,-returned);
@@ -23,7 +27,7 @@ function partner(x,study){
  const ownerProfit=add(priority,mul(add(rest,-promote),share));
  const ownerPaid=add(ownerReturn,ownerProfit),developerPaid=add(available,-ownerPaid);
  check(add(ownerPaid,developerPaid)===available,'RECONCILIATION');
- return {score,band:score===null||x.card!=='separate'?null:score>=85?'strong':score>=70?'conditional':'review',
+ return {cashBasis,cash,score,band:score===null||x.card!=='separate'?null:score>=85?'strong':score>=70?'conditional':'review',
    missing,capital,ownerWeight:owner/capital,ownership:rate(x.ownership),votes:rate(x.votes),
    fundingDifference:add(capital,study.equity[0]),available,shortfall:Math.max(0,-balance),
    returned,unrecovered:add(capital,-returned),priority,unpaidPreference:add(preferred,-priority),

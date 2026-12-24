@@ -65,4 +65,15 @@ assert.equal(distinct.patternFallback,0);
 assert.equal(distinct.patternMedian.count,31);
 assert.equal(distinct.repeatedTrainingRows,58);
 assert.equal(distinct.patternMedian.maeSar,29500);
+// Repetition alone cannot satisfy the five-pattern narrow-band threshold.
+assert.equal(report.areaPatternCount,0);
+assert.deepEqual(report.areaPattern,report.sixMonth);
+assert.equal(distinct.areaPatternCount,31);
+assert.equal(distinct.areaPattern.maeSar,27000);
+const broader=run([...diverse,...adjust,...calibrate,...test.map(r=>({...r,area:350}))]);
+assert.equal(broader.areaPatternCount,0);
+assert.deepEqual(broader.areaPattern,broader.patternMedian);
+const shifted=run([...diverse,...adjust,...calibrate,...test.map(r=>({...r,price:500000}))]);
+assert.equal(shifted.areaPattern.biasSar-distinct.areaPattern.biasSar,-170000);
+assert.deepEqual(run([...diverse,...adjust,...calibrate,...test].reverse()),distinct);
 console.log('Tree time split, calibration and repeat-pattern sensitivity verified');

@@ -15,7 +15,7 @@ function reviewLifecycle(scope,context,input,packets){
  const reviews=finance.reviews.map(r=>{
   const {topic}=review.specialists.find(s=>s.id===r.id);
   const binding=r.binding?createHash('sha256').update(JSON.stringify([scope,review.fingerprint,topic,r.binding])).digest('hex'):null;
-  return {...r,topic,binding};
+  return {...r,topic,binding,reviewHolds:[...review.holds],evidenceAuthenticated:review.evidenceAuthenticated};
  });
  return {review,reviews,decision:review.decision,externalProviderCallAuthorized:false};
 }

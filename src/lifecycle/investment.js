@@ -73,7 +73,9 @@ function investment(x){
    afterReserve:service?dscr(add(annualNoi,-reserve),service):null});
  }
  const discount=rate(x.discount);
- return {bridge,base,scheduledService,loan,balance,byIncome,byGrowth,net,annual,project,equity,
+ const exitAfterDebt=add(net,-balance);
+ return {exitAfterDebt,exitGap:Math.max(0,-exitAfterDebt),finalEquity:equity[years*12],
+   bridge,base,scheduledService,loan,balance,byIncome,byGrowth,net,annual,project,equity,
    projectReturn:reviewMonthlySeries(project,discount),equityReturn:reviewMonthlySeries(equity,rate(x.equityDiscount))};
 }
 module.exports={check,number,rate,amount,investment};

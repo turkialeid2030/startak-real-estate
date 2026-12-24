@@ -38,7 +38,7 @@ export default function LifecycleReview({en,linkedCase}){
   return <label key={id} className="min-w-0">{t(a,b)}<input data-life-field={id} className={field} type={type} maxLength={250} step="any" value={obj[id]??''} onChange={e=>write({[id]:type==='number'?(e.target.value===''?null:Number(e.target.value)):e.target.value})}/></label>;
  }
  function select(id,a,b,keys,ar,eng){
-  return <label>{t(a,b)}<select className={field} data-life-field={id} value={x[id]??(id==='scenario'?'development':'')} onChange={e=>{const v=e.target.value;
+  return <label>{t(a,b)}<select className={field} data-life-field={id} value={x[id]??(id==='scenario'?'development':id==='cashBasis'?'independent':'')} onChange={e=>{const v=e.target.value;
    update({[id]:v,...(id==='card'?{evidence:Object.fromEntries(Object.entries(x.evidence).filter(([k])=>!k.startsWith('score'))),scores:Array(weights[v].length).fill(null)}:{})});}}>
    {keys.map((k,i)=><option key={k} value={k}>{t(ar[i],eng[i])}</option>)}</select></label>;
  }
@@ -80,6 +80,9 @@ export default function LifecycleReview({en,linkedCase}){
  {show('فرق التكلفة','Cost discrepancy',study.bridge.variance)}{show('القرض','Principal',study.loan)}{show('الدين عند البيع','Exit debt',study.balance)}
  {show('صافي قيمة المشروع الحالية','Project NPV',study.projectReturn.npv)}{show('عائد المشروع السنوي','Annual project IRR',pc(study.projectReturn.annualIrr))}
  {show('صافي قيمة الملكية الحالية','Equity NPV',study.equityReturn.npv)}{show('عائد الملكية السنوي','Annual equity IRR',pc(study.equityReturn.annualIrr))}
+ {show('صافي البيع قبل الدين','Net sale before debt',study.net)}
+ {show('عجز سداد الدين عند البيع','Exit funding gap',study.exitGap)}
+ {show('تدفق الملكية في الشهر الأخير','Final equity cash flow',study.finalEquity)}
  {show('قيمة الرسملة','Capitalized sale',study.byIncome)}{show('قيمة النمو البديلة','Growth alternative',study.byGrowth)}
  </div>
  {study.annual.map(a=><p key={a.year}>{t('السنة','Year')} {a.year} · {t('صافي التشغيل','NOI')} {fmt(a.noi)} · {t('تغطية الدين قبل وبعد الاحتياطي','DSCR before and after reserve')} {fmt(a.dscr)} / {fmt(a.afterReserve)}</p>)}
@@ -106,6 +109,8 @@ export default function LifecycleReview({en,linkedCase}){
  {show('إنفاق رأسمالي','Capital expenditure',asset.observed.capex)}
  {show('صافي النقد قبل التمويل','Cash before financing',asset.observed.net)}
  {show('خدمة الدين المجدولة','Scheduled service',asset.observed.service)}
+ {show('التحصيل الجاري بعد المصروف والقسط دون المقدمات والمتأخرات والإنفاق الرأسمالي','Current collections after expenses and service, excluding advances, arrears and capex',asset.observed.currentAfterService)}
+ <p>{t('أشهر عجز التحصيل الجاري','Current collection shortfall months')} · {asset.observed.currentShortfallMonths.join(' · ')||'—'}</p>
  {show('النقد بعد الأقساط','Cash after instalments',asset.observed.afterService)}
  {show('أشهر العجز','Shortfall months',asset.observed.shortfallMonths.join(' · ')||'—')}
  </div></section>}
@@ -119,11 +124,13 @@ export default function LifecycleReview({en,linkedCase}){
  {select('card','بطاقة التقييم من مئة وتغييرها يمسح الدرجات','Scorecard out of 100, switching resets scores',['combined','separate'],['سباعية','ثمانية'],['Seven','Eight'])}
  <div className={grid}>{criteria.map((a,i)=>control([i,a+' '+weights[x.card][i]+'%',english[i]+' '+weights[x.card][i]+'%'],x.scores,p=>update({scores:x.scores.map((v,j)=>j===i?p[i]:v)})))}</div>
  <div className={grid}>{criteria.map((a,i)=>control(['score'+i,'دليل '+a,english[i]+' evidence','text'],x.evidence,p=>update({evidence:{...x.evidence,...p}})))}</div>
+ {select('cashBasis','مصدر نقد الشراكة','Partnership cash basis',['independent','exit'],['نقد مستقل يحتاج مطابقة','صافي البيع بعد سداد القرض'],['Independent cash pending reconciliation','Net sale after loan payoff'])}
+ {x.cashBasis==='exit'&&<p>{t('تُستخدم مدة الحيازة. لا تكرر الدين أو تكاليف البيع ضمن الالتزامات. يلزم تمويل أي عجز بصورة مستقلة.','Uses the holding term. Exclude loan payoff and sale costs from claims. Fund any gap separately.')}</p>}
  {select('method','بعد رد رأس المال','After capital return',['fixed','priority','tiered'],['ثابت','أولوية المالك','أولوية ثم حافز المطور'],['Fixed','Owner priority','Priority then promote'])}
- <div className={grid}>{terms.map(f=>control(f))}
+ <div className={grid}>{terms.filter(([id])=>x.cashBasis!=='exit'||!['cash','duration'].includes(id)).map(f=>control(f))}
  {x.method!=='fixed'&&control(['preference','أولوية سنوية بسيطة %','Simple annual preference %'])}
  {x.method==='tiered'&&<>{control(['hurdle','عتبة نقدية بعد الأولوية','Cash threshold after preference'])}{control(['incentive','حافز فوق العتبة %','Promote above threshold %'])}</>}</div>
- {deal&&<div className={grid}>{show('الدرجة','Score',deal.score)}{show('فرق التمويل','Capital difference',deal.fundingDifference)}{show('المتاح','Available',deal.available)}{show('رأس مال غير مسترد','Unrecovered',deal.unrecovered)}{show('الأولوية المدفوعة','Priority',deal.priority)}{show('الحافز','Promote',deal.promote)}{show('إجمالي المالك','Owner payout',deal.ownerPaid)}{show('إجمالي المطور','Developer payout',deal.developerPaid)}</div>}
+ {deal&&<div className={grid}>{show('الدرجة','Score',deal.score)}{show('فرق التمويل','Capital difference',deal.fundingDifference)}{show('نقد قبل الالتزامات الأخرى','Cash before other claims',deal.cash)}{show('المتاح التقديري','Estimated available',deal.available)}{show('أولوية غير مدفوعة','Unpaid preference',deal.unpaidPreference)}{show('رأس مال غير مسترد','Unrecovered',deal.unrecovered)}{show('الأولوية المدفوعة','Priority',deal.priority)}{show('الحافز','Promote',deal.promote)}{show('إجمالي المالك','Owner payout',deal.ownerPaid)}{show('إجمالي المطور','Developer payout',deal.developerPaid)}</div>}
  </details>
  <details><summary>{t('٤ • الحوكمة ومذكرة اللجنة','4 · Governance and committee memo')}</summary>
  <p>{t('أدخل مراجع الأدلة دون أسرار أو بيانات شخصية.','Enter evidence references without secrets or personal data.')}</p>

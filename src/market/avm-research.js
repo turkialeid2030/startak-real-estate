@@ -2,7 +2,7 @@
 const {money}=require('../engines/financial/precision');
 const {median}=require('./instant-market-study');
 const {errorAt,summarize,propertyKey}=require('./paired-errors');
-const {isoDate,OPEN_QUARTERS}=require('./saudi-open-data-research');
+const {isoDate}=require('./saudi-open-data-research');
 const {localFit}=require('./avm-local-models');
 const {analyzeTree}=require('./avm-tree');
 const version='LOCAL_AVM_3';
@@ -57,18 +57,26 @@ function score(errors){
  check(stats.count===values.length&&close(stats.medianApePct,median(values)));
  return {...stats,p90Pct:values[Math.ceil(.9*values.length)-1]};
 }
-// Fixed historical split. Only aggregated diagnostics leave this function.
+// Only reviewed calendar windows are accepted. The CLI and engine share
+// the same split so a file label cannot silently change the evaluation date.
+function researchWindow(period){
+ check(['2023-Q3','2023-Q4','2024-Q1','2024-Q2','2024-Q3','2024-Q4','2025-Q1','2026-Q1'].includes(period));
+ const [year,q]=period.split('-Q').map(Number);
+ const starts=[-2,-1,0,1].map(i=>Date.UTC(year,3*(q-1+i),1));
+ const iso=ms=>new Date(ms).toISOString().slice(0,10);
+ const dates=starts.map(iso);
+ const quarters=dates.slice(0,3).map(d=>d.slice(0,4)+'-Q'+Math.ceil(Number(d.slice(5,7))/3));
+ return {quarters,dates,cutoff:iso(starts[2]-1),through:iso(starts[3]-1)};
+}
 function backtest(records,window='2026-Q1'){
- const typed=window==='2023-Q3',history=[];
- check(typed||window==='2026-Q1'||window==='2025-Q1');
- const prior=window==='2025-Q1';
+ const {quarters:expected,dates,cutoff,through}=researchWindow(window);
+ const history=[],missingType=[0,0,0],eligible=[0,0,0];
  check(Array.isArray(records)&&records.length<=480000);
  const groups=new Map(),fits=new Map(),seen=new Set(),targets=[];
- const dates=typed?['2023-01-01','2023-04-01','2023-07-01','2023-10-01']:prior?['2024-07-01','2024-10-01','2025-01-01','2025-04-01']:['2025-07-01','2025-10-01','2026-01-01','2026-04-01'];
  const quarters=new Set();
  let excluded=0,training=0;
  for(const r of records){
-  const q=(typed?typedQuarters:prior?priorQuarters:OPEN_QUARTERS).indexOf(r.quarter);
+  const q=expected.indexOf(r.quarter);
   check(q>=0&&typeof r.date==='string'&&r.date===isoDate(r.date)&&r.date>=dates[q]&&r.date<dates[q+1]);
   const fields=[r.region,r.city,r.district,r.classification];
   if(!fields.every(v=>typeof v==='string'&&v.trim())||String(r.propertyCount)!=='1'||
@@ -77,6 +85,8 @@ function backtest(records,window='2026-Q1'){
   const ref=propertyKey(r.reference);
   check(!seen.has(ref));seen.add(ref);quarters.add(q);
   const key=JSON.stringify([...fields.map(propertyKey),propertyKey(r.propertyType||""),Math.floor(Math.log2(r.area))]);
+  eligible[q]++;
+  if(!String(r.propertyType||"").trim())missingType[q]++;
   history.push({key,area:r.area,actual:r.price,date:r.date,region:r.region.trim(),city:r.city.trim(),
    district:r.district.trim(),segment:r.classification.trim(),type:String(r.propertyType||'').trim()});
   if(q===2){targets.push({key,area:r.area,actual:r.price,segment:r.classification});continue;}
@@ -104,9 +114,12 @@ function backtest(records,window='2026-Q1'){
  }
  const scored=errors.ensemble.length;
  check(records.length===training+targets.length+excluded&&Object.values(errors).every(v=>v.length===scored));
- return {...hold,treeReview:analyzeTree(history,dates[2]),cutoff:typed?'2023-06-30':prior?'2024-12-31':'2025-12-31',through:typed?'2023-09-30':prior?'2025-03-31':'2026-03-31',training,excluded,targets:targets.length,
+ return {...hold,treeReview:analyzeTree(history,dates[2]),cutoff,through,
+  typeCoverage:{eligible,missingType,disjoint:(missingType[2]===eligible[2]&&!missingType[0]&&!missingType[1])||
+   (!missingType[2]&&missingType[0]===eligible[0]&&missingType[1]===eligible[1])},
+  training,excluded,targets:targets.length,
   scored,abstained:targets.length-scored,disagreements,parcelAccuracyEstablished:false,
   metrics:Object.fromEntries(Object.entries(errors).map(([k,v])=>[k,score(v)])),
   segments:[...byClass].map(([classification,s])=>({classification,targets:s.count,metrics:s.errors.length>=30?score(s.errors):null}))};
 }
-module.exports={fit,predict,backtest,priorQuarters,typedQuarters};
+module.exports={researchWindow,fit,predict,backtest,priorQuarters,typedQuarters};
