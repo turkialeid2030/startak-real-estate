@@ -67,3 +67,24 @@ const overlap=review(expanded.map((r,i)=>i===1?{...r,area:501}:r));
 assert.equal(overlap.area.flaggedKeys,1);
 assert.equal(overlap.either.removed,2);
 assert.equal(overlap.either.better+overlap.either.worse+overlap.either.unchangedAffected,1);
+
+// Five months fit, one month calibrates. A later sale cannot alter earlier weights.
+const labRows=Array.from({length:36},(_,i)=>({...base,reference:'lab'+i,
+ date:i<5?'2025-08-01':i<35?'2025-12-01':'2026-01-01',
+ quarter:i<5?'2025-Q3':i<35?'2025-Q4':'2026-Q1',price:i<5?100000:120000}));
+const lab=input=>backtest(input).accuracyLab;
+const first=lab(labRows);
+assert.equal(first.frozenInterval.count,1);
+assert.equal(first.frozenInterval.hits,1);
+assert.equal(first.challenger.medianApePct,0);
+assert.equal(first.frozenInterval.pointMetrics.maeSar,20000);
+assert.equal(first.markets.length,0);
+assert.equal(first.better+first.worse+first.unchanged,first.scored);
+assert.deepEqual(lab(labRows.slice().reverse()),first);
+assert.equal(lab(labRows.slice(1)).frozenInterval.count,0);
+assert.equal(lab(labRows.filter((_,i)=>i!==6)).frozenInterval.coveragePct,null);
+const miss=lab(labRows.map((r,i)=>i===35?{...r,price:130000}:r));
+assert.equal(miss.frozenInterval.hits,0);
+assert.equal(miss.frozenInterval.meanWidthPct,first.frozenInterval.meanWidthPct);
+assert.equal(miss.productionAuthorized,false);
+assert.equal(lab(labRows.map((r,i)=>i===35?{...r,city:'unseen'}:r)).challenger,null);

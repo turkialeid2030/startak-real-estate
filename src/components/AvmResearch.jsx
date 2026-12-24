@@ -3,6 +3,24 @@ import React,{useState} from 'react';
 const {backtest}=require('../market/avm-research');
 const names={regression:['انحدار المساحة اللوغاريتمي','Log area regression'],neighbors:['الجيران الأقرب بالمساحة','Nearest by area'],baseline:['وسيط المتر','Median'],trimmed:['متوسط بعد قص ٢٠٪ من كل طرف','20% trimmed mean'],recent:['متوسط مرجح بالحداثة','Recency weighted mean'],ensemble:['وسيط النماذج الثلاثة','Median of models']};
 const fmt=(v,en)=>new Intl.NumberFormat(en?'en':'ar-SA',{maximumFractionDigits:2}).format(v);
+function AccuracyLab({lab,baseline,en}){
+ const t=(ar,english)=>en?english:ar;
+ const pct=x=>fmt(x,en)+'%';
+ const interval=lab.frozenInterval;
+ return <details data-testid="avm-accuracy-lab" className="my-3 rounded border border-teal-700 p-3">
+  <summary>{t('مختبر الدقة على الصفقات نفسها','Accuracy lab on matched sales')}</summary>
+  <p>{t('وسيط الخطأ النسبي المطلق للنموذج الحالي','Current median absolute percentage error')} {pct(baseline.medianApePct)}
+   {' · '}{t('وسيط المتر المرجح بالمساحة والحداثة','Area and recency weighted median rate')} {pct(lab.challenger.medianApePct)}</p>
+  <p>{t('تحسن','Improved')} {lab.better} · {t('تراجع','Worsened')} {lab.worse} · {t('ثابت','Unchanged')} {lab.unchanged}</p>
+  <p>{t('خطأ النموذج المرجح عند المئين التسعين','Weighted model error at the 90th percentile')} {pct(lab.challenger.p90Pct)}
+   {' · '}{t('ضمن هامش عشرة بالمئة','Within ten percent')} {pct(lab.challenger.within10Pct)}</p>
+  {lab.challenger.p90Pct>=100&&<p role="status">{t('بعض التقديرات شديدة الانحراف. راجع المقارنات قبل استخدام النتائج.','Some estimates have extreme errors. Review comparables before using results.')}</p>}
+  <p>{t('اختبار بحثي دون تغيير تقدير العقار. لا يثبت تطابق القطع.','Research only. Does not change pricing or establish parcel identity.')}</p>
+  {interval.count>0?<><p>{t('نموذج منفصل تدرب على خمسة أشهر وعُيّر في الشهر السادس. التغطية المستهدفة ٩٠٪ دون ضمان.','Separate model fitted on five months and calibrated in month six. Target coverage 90%, not guaranteed.')}</p>
+   <p>{t('التغطية الفعلية','Observed coverage')} {pct(interval.coveragePct)} ({interval.hits} / {interval.count}) · {t('متوسط عرض النطاق نسبة إلى التقدير','Mean interval width relative to estimate')} {pct(interval.meanWidthPct)}</p></>:
+   <p>{t('عينة المعايرة غير كافية','Insufficient calibration sample')}</p>}
+ </details>;
+}
 export function AvmComparison({result,en}){
  const t=(a,b)=>en?b:a;
  if(!result)return <p>{t('تحتاج مقارنة النماذج خمس صفقات مؤهلة على الأقل.','Model comparison requires at least five eligible sales.')}</p>;
@@ -33,6 +51,7 @@ export default function AvmResearch({data,en,date}){
  </tr></thead><tbody>{Object.entries(result.metrics).map(([id,v])=><tr className="border-t border-slate-700" key={id}><td>{t(...names[id])}</td>
  {[v.medianApePct,v.p90Pct,v.within20Pct].map((n,i)=><td className="p-2" key={i}>{fmt(n,en)}%</td>)}</tr>)}</tbody></table></div>}
  {result.typeCoverage.disjoint&&<p role="status">{t('امتنع المحرك عن التقدير لاختلاف توافر نوع العقار بين التدريب والاختبار.','No estimates because property type coverage differs between training and test periods.')}</p>}
+ {result.scored>0&&<AccuracyLab lab={result.accuracyLab} baseline={result.metrics.ensemble} en={en}/>}
  <TreeReview review={result.treeReview} en={en}/>
  </>}
  </div>;
