@@ -26,6 +26,7 @@ const {evaluateAppraisalReportQuality}=require('../market/property-report-qualit
 import ValuationQualityPanel from './ValuationQualityPanel.jsx';
 import SuhailNationalResearchPanel from './SuhailNationalResearchPanel.jsx';
 import SaudiListingSourcesResearchPanel from './SaudiListingSourcesResearchPanel.jsx';
+import SpatialLandReview from './SpatialLandReview.jsx';
 import EarthNationalResearchPanel from './EarthNationalResearchPanel.jsx';
 import SaudiNationalIntelligenceSourcesPanel from './SaudiNationalIntelligenceSourcesPanel.jsx';
 import ResearchEvidenceFusionPanel from './ResearchEvidenceFusionPanel.jsx';
@@ -723,6 +724,7 @@ export default function PropertyMarketLocationPanel({
       L('HOLD — تعارض تدقيق أو تغيير بيانات الهوية؛ تمنع القيمة الموحدة والتصدير البحثي حتى التسوية')}.
     </div>
     {!presentationScopeHold&&<ValuationQualityPanel readiness={valuationReadiness} quality={appraisalQuality} studyAsOf={studyAsOf}/>}
+    {subject.assetType==="LAND"&&!presentationScopeHold&&!studyAsOf.issues.length&&<SpatialLandReview key={evidenceSubjectKey+studyAsOf.date} en={english} subject={subject} sales={allSales} date={studyAsOf.date}/> }
     <MarketOfferResearchPanel subject={subject} offers={marketOffers} setOffers={setMarketOffers} asOf={studyAsOf.asOf} subjectScopeHold={presentationScopeHold}/>
     <div className={presentationScopeHold?'hidden':''} aria-hidden={presentationScopeHold}>
     <TransactionCohortAndUnitMixPanel subject={subject} sales={allSales} askingOffers={marketOffers} asOf={studyAsOf.asOf}

@@ -79,12 +79,21 @@ function median(values) {
   const sorted = [...values].sort((a,b) => a-b), half = Math.floor(sorted.length/2);
   return sorted.length % 2 ? sorted[half] : (sorted[half-1]+sorted[half])/2;
 }
+function isExternalEstimate(url){
+  const u=new URL(url);
+  return /(^|\.)earthapp\.com\.sa\.?$/i.test(u.hostname) && /^\/value(?:\/|$)/i.test(u.pathname);
+}
 function sourceAvailable(url) {
   if (typeof url !== 'string') return false;
   try { const x = new URL(url); return x.protocol === 'https:' && !x.username && !x.password; }
   catch { return false; }
 }
 function evaluateMarketStudy(input = {}) {
+  return studyCore(input,false);
+}
+// Preserve the original report shape. Only the local spatial review needs the selected rows.
+function selectedSales(input){return studyCore(input,true);}
+function studyCore(input,selectionOnly){
   // Imported research archives and untrusted callers may supply explicit null
   // or the wrong container types, bypassing destructuring defaults. Never
   // dereference them or treat missing sale/lease cohorts as verified evidence.
@@ -187,7 +196,7 @@ function evaluateMarketStudy(input = {}) {
     const groups = new Map();
     const conflicts = new Set();
     for (const row of rows) {
-      const eligible = admissible(row,amountKey,areaKey);
+      const eligible = admissible(row,amountKey,areaKey) && !isExternalEstimate(row.sourceUrl);
       // Inspect a stable provider identity before filtering by eligibility.
       // A contradictory status, date, amount or area is not resolved merely
       // because one copy would have been excluded from this cohort.
@@ -215,6 +224,7 @@ function evaluateMarketStudy(input = {}) {
     return [...groups].filter(([key,entry])=>entry.eligible&&!conflicts.has(key)).map(([,entry])=>entry.row);
   };
   const eligibleSales = uniqueEligible(sales, 'price', type === 'LAND' ? 'landArea' : 'builtArea');
+  if(selectionOnly)return {eligibleSales,issues,location};
   const eligibleRentals = needsIncomeInputs ? uniqueEligible(rentals, 'annualRent', 'rentableArea') : [];
   const saleUnitValues = eligibleSales.map(r => number(r.price) / number(type === 'LAND' ? r.landArea : r.builtArea));
   const rentUnitValues = eligibleRentals.map(r => number(r.annualRent) / number(r.rentableArea));
@@ -302,4 +312,4 @@ function evaluateMarketStudy(input = {}) {
     methodology: 'Median of at least three recent (<=365 days), same-type, user-supplied executed transactions or leases: within 5 km where coordinates are available, otherwise only same declared city and district. District approximation disclosed. Two independent methods may be averaged solely for an illustrative scenario if their gap is below 20%; at or above 20% the primary value is withheld for explicit reconciliation. Subject land/built/rentable areas must use matching bases, and comparisons outside 50–200% of subject area are excluded from the simple extrapolation. Same-source record IDs deduplicated across URLs; conflicting identities withhold the combined value and project-impact scenario pending reconciliation. No automatic project uplift.',
   };
 }
-module.exports = { ASSET_TYPES, number, extractCoordinates, distanceKm, evaluateMarketStudy };
+module.exports = { ASSET_TYPES, number, extractCoordinates, distanceKm, evaluateMarketStudy, selectedSales, median };
