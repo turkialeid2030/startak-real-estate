@@ -17,7 +17,7 @@ const inputs=[
 const operating=[['area','المساحة التأجيرية بالمتر المربع','Rentable area in square metres'],['cap','الرسملة الحالية %','Current cap %'],['targetCap','الرسملة المستهدفة %','Target cap %'],['targetNoi','صافي التشغيل المستهدف','Target annual NOI'],['targetOccupancy','الإشغال المستهدف %','Target occupancy %'],['downtime','خسارة التعطل لمرة واحدة','One-time disruption loss'],['improvement','تكلفة مبادرة التحسين','Improvement budget'],['increment','صافي الدخل السنوي الإضافي','Annual NOI uplift']];
 const terms=[['ownerCapital','قيمة مساهمة المالك','Owner capital'],['developerCapital','قيمة مساهمة المطور','Developer capital'],['ownership','ملكية المالك %','Owner equity %'],['votes','تصويت المالك %','Owner votes %'],['ownerProfit','حصة المالك من الفائض %','Owner residual share %'],['cash','نقد متاح قبل الالتزامات','Cash before claims'],['claims','التزامات قبل التوزيع','Senior claims'],['retained','احتجاز نقدي','Cash retained'],['duration','مدة الاستثمار بالأشهر','Investment months']];
 const labels='الأطراف|الغرض|المساهمات|تقييم الحصص|الملكية|التمويل|التوزيع والخسائر|الإدارة|الصلاحيات|تعارض المصالح|التقارير|التعثر|الإخلال|تعطل القرار|التخارج|تقييم التخارج|حقوق البيع|النزاع|السرية|الإنهاء|الملاءة|الفحص الفني|الفحص القانوني|السمعة|السوق|التراخيص|أفضل استخدام|الشروط|الموازنة|الدخل'.split('|');
-const reasons={CASH:'فرق التحصيل',ROLLOVER:'انتهاء خلال الحيازة دون سند للتجديد',COST:'فرق التكلفة',LEASES:'مطابقة الإيجارات',RENEWAL:'عقد ينتهي خلال ١٨٠ يومًا',VALUE:'أساس القيمة',CAPITAL:'فجوة تمويل أو نقد',SCORE:'تقييم الشريك',EVIDENCE:'مراجع ناقصة',CONFLICT:'تعارض المصالح',RISK:'سجل المخاطر',VOTE:'النصاب والموافقات',DEADLOCK:'تعطل القرار',MEMO:'مذكرة القرار',CONDITION:'شروط ناقصة',DOWNSIDE:'ضغط الربح أو تغطية الدين'};
+const reasons={DEVELOPMENT:'خسارة في اختبار التطوير',CASH:'فرق التحصيل',ROLLOVER:'انتهاء خلال الحيازة دون سند للتجديد',COST:'فرق التكلفة',LEASES:'مطابقة الإيجارات',RENEWAL:'عقد ينتهي خلال ١٨٠ يومًا',VALUE:'أساس القيمة',CAPITAL:'فجوة تمويل أو نقد',SCORE:'تقييم الشريك',EVIDENCE:'مراجع ناقصة',CONFLICT:'تعارض المصالح',RISK:'سجل المخاطر',VOTE:'النصاب والموافقات',DEADLOCK:'تعطل القرار',MEMO:'مذكرة القرار',CONDITION:'شروط ناقصة',DOWNSIDE:'ضغط الربح أو تغطية الدين'};
 function attempt(fn){try{return fn();}catch{return null;}}
 export default function LifecycleReview({en,linkedCase}){
  const t=(a,b)=>en?b:a;
@@ -38,7 +38,7 @@ export default function LifecycleReview({en,linkedCase}){
   return <label key={id} className="min-w-0">{t(a,b)}<input data-life-field={id} className={field} type={type} maxLength={250} step="any" value={obj[id]??''} onChange={e=>write({[id]:type==='number'?(e.target.value===''?null:Number(e.target.value)):e.target.value})}/></label>;
  }
  function select(id,a,b,keys,ar,eng){
-  return <label>{t(a,b)}<select className={field} data-life-field={id} value={x[id]??''} onChange={e=>{const v=e.target.value;
+  return <label>{t(a,b)}<select className={field} data-life-field={id} value={x[id]??(id==='scenario'?'development':'')} onChange={e=>{const v=e.target.value;
    update({[id]:v,...(id==='card'?{evidence:Object.fromEntries(Object.entries(x.evidence).filter(([k])=>!k.startsWith('score'))),scores:Array(weights[v].length).fill(null)}:{})});}}>
    {keys.map((k,i)=><option key={k} value={k}>{t(ar[i],eng[i])}</option>)}</select></label>;
  }
@@ -74,7 +74,8 @@ export default function LifecycleReview({en,linkedCase}){
  {select('rentBasis','أساس الإيجار','Rent basis',['contract','potential'],['تعاقدي للمشغول','محتمل لكامل المساحة'],['Contracted','Full potential'])}
  {select('loanBasis','أساس القرض','Loan basis',['price','cost'],['سعر الشراء','إجمالي التكلفة'],['Price','Total cost'])}
  {select('exitMethod','طريقة البيع','Exit method',['income','growth'],['رسملة الدخل المستقبلي','نمو السعر'],['Forward NOI','Price growth'])}
- {inputs.map(f=>control(f))}</div>
+ {select('scenario','نطاق القرار','Decision scope',['development','hold'],['حيازة واختبار تطوير','حيازة فقط'],['Hold with development stress','Hold only'])}
+ {inputs.filter(([id])=>x.scenario!=='hold'||!['sales','salesDrop','overrun'].includes(id)).map(f=>control(f))}</div>
  {study?<><div className={grid}>
  {show('فرق التكلفة','Cost discrepancy',study.bridge.variance)}{show('القرض','Principal',study.loan)}{show('الدين عند البيع','Exit debt',study.balance)}
  {show('صافي قيمة المشروع الحالية','Project NPV',study.projectReturn.npv)}{show('عائد المشروع السنوي','Annual project IRR',pc(study.projectReturn.annualIrr))}
@@ -82,7 +83,7 @@ export default function LifecycleReview({en,linkedCase}){
  {show('قيمة الرسملة','Capitalized sale',study.byIncome)}{show('قيمة النمو البديلة','Growth alternative',study.byGrowth)}
  </div>
  {study.annual.map(a=><p key={a.year}>{t('السنة','Year')} {a.year} · {t('صافي التشغيل','NOI')} {fmt(a.noi)} · {t('تغطية الدين قبل وبعد الاحتياطي','DSCR before and after reserve')} {fmt(a.dscr)} / {fmt(a.afterReserve)}</p>)}
- <h4>{t('اختبار تطوير منفصل عن تدفقات الحيازة','Development sensitivity separate from hold flows')}</h4>
+ {study.bridge.cases.length>0&&<h4>{t('اختبار تطوير منفصل عن تدفقات الحيازة','Development sensitivity separate from hold flows')}</h4>}
  {study.bridge.cases.map((r,i)=><p key={i}>{i<4?t('المعلن','Declared'):t('المفصل','Detailed')} · −{r.drop}% / +{r.rise}% · {t('ربح','Profit')} {fmt(r.profit)} · {t('هامش','Margin')} {pc(r.margin)} · {t('عائد التكلفة','ROI')} {pc(r.roi)}</p>)}</>:<p>{t('أكمل القيم وراجع المدة والدخل ومعدل التخارج.','Check amounts, tenor, income and exit assumptions.')}</p>}
  </details>
  <details><summary>{t('٢ • الأصل وتعظيم القيمة','2 · Asset and value creation')}</summary>
@@ -124,7 +125,7 @@ export default function LifecycleReview({en,linkedCase}){
  {control(['rationale','مبررات','Reasons','text'])}
  {x.proposal==='conditional'&&<>{control(['closure','دليل الإقفال','Closure reference','text'])}{control(['condition','شرط','Condition','text'])}{control(['responsible','مسؤول','Responsible','text'])}{control(['deadline','أجل','Deadline','date'])}</>}
  </div></details>
- {packet?<><p role="status">{t('للمراجعة البشرية فقط. نقاط التعليق','Human review only. Holds')} · {packet.holds.map(k=>en?k:reasons[k]).join(' · ')||'—'}</p>
+ {packet?<><p>{t('المراجع غير موثقة استقلاليًا. يلزم تصنيف البطاقة السباعية يدويًا ومراجعة أي خطر متبقٍ يبلغ 15 من 25 فأكثر.','References are unverified. Review unclassified seven-factor cards and residual risk of 15/25 or higher.')}</p><p role="status">{t('للمراجعة البشرية فقط. نقاط التعليق','Human review only. Holds')} · {packet.holds.map(k=>en?k:reasons[k]).join(' · ')||'—'}</p>
  <details><summary>{t('مسارات المراجعة الستة عشر دون اتصال خارجي','16 review routes, no external calls')}</summary>{specialists.map(s=><p key={s.id}>{en?s.en:s.ar}</p>)}</details>
  {exchange&&<button type="button" className={button} onClick={()=>download(exchange.workspace,'flows')}>{t('تنزيل تدفقات المشروع غير المشفرة لمساحة السيناريوهات الشهرية','Export unencrypted project for monthly scenarios')}</button>}
  <button type="button" className={button} onClick={()=>download({input:x,packet},'study')}>{t('تنزيل الدراسة ومراجعها دون تشفير','Download unencrypted study with references')}</button></>:<p>{t('أكمل المدخلات والأرقام والتاريخ لإعداد المذكرة.','Complete inputs, numbers and date for the memo.')}</p>}

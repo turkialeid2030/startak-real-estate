@@ -14,6 +14,9 @@ function costBridge(x){
  const detailed=add(amount(x.price),amount(x.works),amount(x.purchaseFees),amount(x.other));
  const declared=amount(x.total);
  check(detailed>0&&declared>0,'COST');
+ const scenario=x.scenario===undefined?'development':x.scenario;
+ check(['hold','development'].includes(scenario),'SCENARIO');
+ if(scenario==='hold')return {detailed,variance:add(declared,-detailed),cases:[]};
  const sales=amount(x.sales);
  return {detailed,variance:add(declared,-detailed),cases:[declared,detailed].flatMap((basis,i)=>
   [[0,0],[x.salesDrop,0],[0,x.overrun],[x.salesDrop,x.overrun]].map(([drop,rise])=>{

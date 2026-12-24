@@ -17,7 +17,7 @@ function portfolio(inputs,caseId){
    const id=l.tenant.trim();
    tenants.set(id,add(tenants.get(id)||0,l.rent));rent=add(rent,l.rent);
   }
-  return {assetId,sourceRef:r.fingerprint,flow:{id:assetId+'-project',rate:x.discount/100,cf:r.study.project},
+  return {assetId,reviewHolds:r.holds,sourceRef:r.fingerprint,flow:{id:assetId+'-project',rate:x.discount/100,cf:r.study.project},
    plan:{basis:'UNLEVERED_BEFORE_LISTED_CHARGES',contracts:[],charges:[],units:1}};
  });
  const workspace={schema:'LOCAL_MONTHLY_ASSETS_1',caseId,currency:'SAR',asOf,assets};

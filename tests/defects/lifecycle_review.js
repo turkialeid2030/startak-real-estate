@@ -15,6 +15,32 @@ async function test(){
  const {portfolio}=require('../../src/lifecycle/portfolio');
  assert.throws(()=>portfolio([x,x],x.caseId));
  const second={...x,propertyRef:'second'};
+ const riskRow={name:'market',owner:'team',remedy:'review',due:x.asOf,probability:5,impact:5,residualProbability:5,residualImpact:5};
+ const proposal={sales:0,proposal:'go',card:'combined',scores:Array(7).fill(0),risks:[riskRow],
+  evidence:Object.fromEntries([...require('../../src/lifecycle/partnership').clauses,'financial','technical','legal','reputation','market','permits','alternatives','terms','budget','incomeSource',...Array.from({length:7},(_,i)=>'score'+i)].map(k=>[k,'X']))};
+ const flagged=run(proposal);
+ for(const h of ['SCORE','RISK','EVIDENCE','DEVELOPMENT'])assert(flagged.holds.includes(h));
+ const hold=run({...proposal,scenario:'hold',sales:null});
+ assert(!hold.holds.includes('DEVELOPMENT'));
+ assert.deepEqual(hold.study.project,flagged.study.project);
+ assert.throws(()=>run({scenario:'other'}));
+ const exportData=portfolio([x,{...second,...proposal}],x.caseId).workspace;
+ const prepared=require('../../src/engines/financial/monthly-workspace').prepareWorkspace(exportData,x.caseId);
+ assert.deepEqual(prepared[1].reviewHolds,flagged.holds);
+ assert(prepared[2].reviewHolds.includes('DEVELOPMENT'));
+ const {governance,compareLocal}=require('../../src/ai/model-governance');
+ const dataClass='PUBLIC_SYNTHETIC';
+ for(const agent of require('../../src/ai/specialists').specialists){
+  const matrix=governance(agent.id,dataClass);
+  assert.equal(matrix.models.length,12);
+  assert(matrix.models.every(m=>m.policy.externalProviderCallAuthorized===false));
+  const runs=matrix.models.filter(m=>m.matched).slice(0,2).map(m=>({modelId:m.id,task:agent.task,dataClass,
+   referenceId:'fixture',cases:[{id:'1',expected:'ABSTAIN'}],outputs:[{id:'1',answer:'SUPPORTED',confidence:1,costMicros:0}]}));
+  const offline=compareLocal(agent.id,runs);
+  assert.equal(offline.pair.status,'ABSTAIN');
+  assert.equal(offline.scores[0].unsafeAnswers,1);
+  assert.throws(()=>compareLocal(agent.id,[runs[0],runs[0]]));
+ }
  assert.equal(portfolio([x,second],x.caseId).largestTenant,1);
  assert.throws(()=>portfolio([x,{...second,discount:9}],x.caseId));
  const m={plan:8000,due:11000,receipts:10000,arrearsCollected:700,advance:500,expenses:2000,capex:1500,occupied:80,collected:80};

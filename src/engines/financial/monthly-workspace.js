@@ -21,7 +21,10 @@ function prepareWorkspace(input,caseId){
  check(Array.isArray(input.assets)&&input.assets.length>0&&input.assets.length<=32);
  const seen=new Set();
  const rows=reconcileFlows(input.assets.map(asset=>{
-  exact(asset,'assetId sourceRef flow plan');
+  const hasReview=Object.hasOwn(asset,'reviewHolds');
+  exact(asset,'assetId sourceRef flow plan'+(hasReview?' reviewHolds':''));
+  if(hasReview)check(Array.isArray(asset.reviewHolds)&&asset.reviewHolds.length<=32&&
+    asset.reviewHolds.every(v=>typeof v==='string'&&/^[A-Z_]{1,32}$/.test(v)));
   ref(asset.assetId);ref(asset.sourceRef);
   check(!seen.has(asset.assetId));seen.add(asset.assetId);
   exact(asset.flow,'id rate cf');
@@ -32,12 +35,12 @@ function prepareWorkspace(input,caseId){
   const {plan}=input.assets[i];
   exact(plan,'basis contracts charges units');
   const contract=overlay(row,plan);
-  return {...row,comparison:'UNVERIFIED_INPUT',contract,cf:contract.cf};
+  return {...row,reviewHolds:input.assets[i].reviewHolds??['UNREVIEWED'],comparison:'UNVERIFIED_INPUT',contract,cf:contract.cf};
  });
  if(adjusted.length>1){
   const cf=Array.from({length:121},(_,m)=>moneyAdd(...adjusted.map(r=>r.cf[m])));
   const rate=rows[0].rate;
-  adjusted.push({id:'PORTFOLIO',rate,cf,comparison:'UNVERIFIED_INPUT',base:reviewMonthlySeries(cf,rate)});
+  adjusted.push({id:'PORTFOLIO',reviewHolds:[...new Set(adjusted.flatMap(r=>r.reviewHolds))],rate,cf,comparison:'UNVERIFIED_INPUT',base:reviewMonthlySeries(cf,rate)});
  }
  return adjusted;
 }

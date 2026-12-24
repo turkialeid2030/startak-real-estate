@@ -44,7 +44,7 @@ function asNumber(v){
 function isoDate(s){
   const raw=String(s??'').trim().replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))
    .replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c)));
-  const m=raw.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})/);
+  const m=raw.match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})(?:[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?Z?)?$/);
   if(!m)return null;
   const out=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');
   const d=new Date(out+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===out?out:null;

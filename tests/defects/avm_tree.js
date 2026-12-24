@@ -43,3 +43,8 @@ const parsed=parseQuarter(csv,{quarter:'2023-Q1'});
 assert.equal(parsed.records[0].date,'2023-02-20');
 assert.throws(()=>parseQuarter(csv.replace('2/20','4/20'),{quarter:'2023-Q1'}));
 console.log('Tree time split, independent calibration, coverage and segment boundaries verified');
+assert.equal(report.intervalTarget,'adjusted');
+assert.equal(report.selectionGroups,1);
+assert.equal(report.selected.count,31);
+assert.equal(run([...train,...adjust,...calibrate.slice(2),...test]).selected.maeSar,report.baseline.maeSar);
+assert.equal(require('../../src/market/saudi-open-data-research').isoDate('2026-01-02xyz'),null);

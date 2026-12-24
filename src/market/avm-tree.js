@@ -38,7 +38,7 @@ function estimate(node,row){
 function metrics(rows){
  const errors=k=>summarize(rows.map(r=>errorAt(r[k],r.actual,null)));
  const bands=rows.filter(r=>r.band);
- return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),
+ return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),
   intervals:bands.length,coveragePct:bands.length>=30?100*bands.filter(r=>r.actual>=r.band[0]&&r.actual<=r.band[1]).length/bands.length:null,
   medianWidthPct:bands.length>=30?median(bands.map(r=>100*(r.band[1]-r.band[0])/r.adjusted)):null};
 }
@@ -68,12 +68,22 @@ function analyzeTree(rows,start){
  const factors=new Map();
  for(const [k,v] of corrections)if(v.length>=30)factors.set(k,Math.exp(median(v)));
  const adjusted=(model,r)=>money(estimate(model.tree,r)*(factors.get(local(r))??1));
+ // Select on the last pre-test month only. Intervals below still belong
+ // exclusively to adjusted, never transfer them to the selected estimator.
+ const validation=new Map(),selection=new Map();
  for(const r of range){
   const model=models.get(r.key);
   if(!model)continue;
   const pred=adjusted(model,r);
   check(pred>0);
+  const base=money(model.baseline*r.area);
+  add(validation,local(r),[base,pred,money((base+pred)/2)].map(v=>Math.abs(v/r.actual-1)));
   add(calibration,local(r),Math.abs(Math.log(r.actual/pred)));
+ }
+ for(const [key,losses] of validation){
+  if(losses.length<30)continue;
+  const scores=[0,1,2].map(i=>median(losses.map(v=>v[i])));
+  selection.set(key,scores.indexOf(Math.min(...scores)));
  }
  const widths=new Map();
  for(const [k,v] of calibration)if(v.length>=30)
@@ -86,6 +96,7 @@ function analyzeTree(rows,start){
   const band=w===undefined?null:[money(point/w),money(point*w)];
   const record={baseline:money(model.baseline*r.area),tree:money(estimate(model.tree,r)),
    adjusted:point,actual:money(r.actual),band};
+  record.selected=[record.baseline,point,money((record.baseline+point)/2)][selection.get(local(r))??0];
   check(record.actual>0&&point>0&&(!band||band[0]<=point&&point<=band[1]));
   scored.push(record);
   for(const parts of [['city',r.region,r.city],['district',r.region,r.city,r.district],
@@ -97,7 +108,7 @@ function analyzeTree(rows,start){
   const [level,...path]=JSON.parse(key);
   segments.push({level,path,...metrics(values)});
  }
- return {version:'LOCAL_TREE_1',nominalCoveragePct:90,counts,adjustedGroups:factors.size,
+ return {version:'LOCAL_TREE_1',selectionGroups:selection.size,intervalTarget:'adjusted',nominalCoveragePct:90,counts,adjustedGroups:factors.size,
   calibratedGroups:widths.size,abstained:test.length-scored.length,...metrics(scored),segments,
   productionAuthorized:false,independentlyVerified:false,parcelAccuracyEstablished:false};
 }
