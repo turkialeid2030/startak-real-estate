@@ -77,7 +77,7 @@ export default function MonthlyScenarios({en,linkedCase}){
  <select aria-label={t('التدفق','Flow')} className="mt-3 max-w-full bg-slate-800 p-2" value={index} onChange={e=>select(Number(e.target.value))}>
  {rows.map((r,i)=><option key={r.id} value={i}>{r.id}</option>)}</select>
  <p>NPV {fmt(row.base.npv)} SAR · IRR {fmt(row.base.annualIrr,true)} · {row.comparison}</p>
- {scoped&&rows.filter(r=>r.reviewHolds?.length).map(r=><p key={r.id} className="text-amber-200">{t('تحفظات المصدر','Source holds')} · {r.id} · {r.reviewHolds.join(' · ')}</p>)}
+ {scoped&&rows.filter(r=>r.reviewHolds?.length).map(r=><p key={r.id} className="text-amber-200">{t('تحفظات المصدر','Source holds')} · <bdi translate="no">{r.id}</bdi> · {r.reviewHolds.map(k=>en?k:require('../lifecycle/hold-labels')[k]||'مراجعة إضافية').join(' · ')}</p>)}
  {scoped&&<p>{input.asOf} · {t('عدد الأصول','Assets')} {input.assets.length} · {t('تحتاج المبالغ والعقود لمراجعة مستقلة','Independent contract review required')}</p>}
  {row.contract&&<div>
  <p>{t('صافي القيمة بعد التمويل','Financed NPV')} {fmt(row.contract.equity.npv)} SAR · IRR {fmt(row.contract.equity.annualIrr,true)}</p>
