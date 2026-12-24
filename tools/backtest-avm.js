@@ -15,4 +15,4 @@ for(const quarter of quarters){
  sources.push({quarter,totalLines,excludedInvalid,sha256:createHash('sha256').update(bytes).digest('hex')});
  for(const r of records)rows.push(r);
 }
-console.log(JSON.stringify({attribution:'Saudi Ministry of Justice, Saudi Open Data License, civillizard mirror (unverified)',sources,result:backtest(rows,window)},null,2));
+console.log(JSON.stringify({attribution:'Saudi Ministry of Justice, Saudi Open Data License, civillizard mirror (unverified)',sources,result:backtest(rows,window,{reviewParcels:true})},null,2));

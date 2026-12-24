@@ -68,7 +68,7 @@ function researchWindow(period){
  const quarters=dates.slice(0,3).map(d=>d.slice(0,4)+'-Q'+Math.ceil(Number(d.slice(5,7))/3));
  return {quarters,dates,cutoff:iso(starts[2]-1),through:iso(starts[3]-1)};
 }
-function backtest(records,window='2026-Q1'){
+function backtest(records,window='2026-Q1',{reviewParcels=false}={}){
  const {quarters:expected,dates,cutoff,through}=researchWindow(window);
  const history=[],missingType=[0,0,0],eligible=[0,0,0];
  check(Array.isArray(records)&&records.length<=480000);
@@ -91,7 +91,7 @@ function backtest(records,window='2026-Q1'){
    district:r.district.trim(),segment:r.classification.trim(),type:String(r.propertyType||'').trim()});
   if(q===2){targets.push({key,area:r.area,actual:r.price,segment:r.classification});continue;}
   if(!groups.has(key))groups.set(key,[]);
-  groups.get(key).push({area:r.area,unit:r.price/r.area,age:(Date.parse(dates[2])-Date.parse(r.date))/86400000});
+  groups.get(key).push({source:reviewParcels?r:undefined,area:r.area,unit:r.price/r.area,age:(Date.parse(dates[2])-Date.parse(r.date))/86400000});
   training++;
  }
  check(quarters.size===3);
@@ -114,7 +114,8 @@ function backtest(records,window='2026-Q1'){
  }
  const scored=errors.ensemble.length;
  check(records.length===training+targets.length+excluded&&Object.values(errors).every(v=>v.length===scored));
- return {...hold,treeReview:analyzeTree(history,dates[2]),cutoff,through,
+ const review=reviewParcels?{parcelSensitivity:require('./avm-parcel-sensitivity').parcelSensitivity(groups,targets,fits,fit,predict)}:{};
+ return {...hold,...review,treeReview:analyzeTree(history,dates[2]),cutoff,through,
   typeCoverage:{eligible,missingType,disjoint:(missingType[2]===eligible[2]&&!missingType[0]&&!missingType[1])||
    (!missingType[2]&&missingType[0]===eligible[0]&&missingType[1]===eligible[1])},
   training,excluded,targets:targets.length,

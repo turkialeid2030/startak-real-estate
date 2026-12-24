@@ -45,3 +45,25 @@ assert.equal(panel.productionAuthorized,false);
 options[specialists[0].task].runs[0].dataClass='INTERNAL_CONFIDENTIAL';
 assert.throws(()=>researchPanel(options));
 console.log('Synthetic AVM, arithmetic checks, temporal split and offline routing passed');
+
+// Only training observations may trigger a parcel exclusion.
+const review=input=>backtest(input,'2026-Q1',{reviewParcels:true}).parcelSensitivity;
+assert.equal(review(rows).status,'NO_PARCEL_COVERAGE');
+const sales=rows.map((r,i)=>({...r,planNumber:'01',parcelNumber:i===1?'٠٧':i===0?'07':String(i)}));
+sales[1].price=200000;
+const thin=review(sales);
+assert.equal(thin.sameDayPrice.lost,1);
+assert.equal(thin.either.paired,null);
+assert.equal(thin.area.removed,0);
+assert.equal(review(sales.map((r,i)=>i===1?{...r,parcelNumber:'7'}:r)).either.removed,0);
+const expanded=[...sales,...[6,7].map(i=>({...sales[3],reference:String(i),parcelNumber:String(i)}))];
+const compared=review(expanded);
+assert.equal(compared.either.removed,2);
+assert.equal(compared.either.paired.before.count,1);
+assert.equal(compared.either.paired.after.count,1);
+assert.equal(compared.either.lost,0);
+assert.equal(review(expanded.map((r,i)=>i===5?{...r,parcelNumber:'07',area:501}:r)).area.removed,0);
+const overlap=review(expanded.map((r,i)=>i===1?{...r,area:501}:r));
+assert.equal(overlap.area.flaggedKeys,1);
+assert.equal(overlap.either.removed,2);
+assert.equal(overlap.either.better+overlap.either.worse+overlap.either.unchangedAffected,1);
