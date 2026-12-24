@@ -1,4 +1,5 @@
 'use strict';
+const {fit,predict}=require('./avm-research');
 const {selectedSales,median,extractCoordinates,distanceKm,number}=require('./instant-market-study');
 const {resolveStudyAsOf}=require('./study-asof');
 const {assertPlainJson}=require('../validation/plain-json-boundary');
@@ -53,7 +54,9 @@ function spatialLandReview(input){
   const sorted=points.map(p=>p.unit).sort((a,b)=>a-b);
   sensitivity={low:median(sorted.slice(0,-1))*area,high:median(sorted.slice(1))*area};
  }
- return {date,area,holds,bands,total,sensitivity,missing,duplicates,excluded:sales.length-eligibleSales.length,
+ const avm=total!==null&&points.length>=5?predict(fit(points),area):null;
+ check(!avm||avm.totals.baseline===total);
+ return {avm,date,area,holds,bands,total,sensitivity,missing,duplicates,excluded:sales.length-eligibleSales.length,
   fingerprint:sha256Hex(JSON.stringify(input)),certified:false,transactionAuthorized:false,independentlyVerified:false};
 }
 module.exports={spatialLandReview,compareEstimate};

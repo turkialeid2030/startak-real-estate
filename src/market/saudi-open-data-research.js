@@ -31,6 +31,7 @@ const ALIASES=Object.freeze({
   price:['السعر','قيمة الصفقة','price','saleprice'],area:['المساحة','area','area_m2','المساحة m2'],
   date:['تاريخ الصفقة ميلادي','تاريخ الصفقة الميلادي','تاريخ الصفقة','date','gregoriandate'],
   reference:['الرقم المرجعي للصفقة','الرقم المرجعي','transaction reference','referencenumber'],
+  region:['المنطقة','region'],propertyCount:['عدد العقارات','propertycount'],
   classification:['تصنيف العقار','propertyclassification','classification'],
   propertyType:['نوع العقار','propertytype'],
 });
@@ -81,6 +82,7 @@ function parseQuarter(text,{quarter,asOf=new Date()}={}){
     const reference=get('reference');
     records.push({
       city,district,date,price,area,priceSqm:price/area,
+      ...(column.propertyCount>=0&&column.region>=0?{region:get('region'),propertyCount:get('propertyCount')}:{}),
       classification:get('classification'),propertyType:get('propertyType'),
       reference,quarter,sourceUrl:SOURCE_REPOSITORY+'/blob/main/moj/sales/MOJ-Sales-'+quarter+'.csv',
       subtypeVerified:Boolean(get('propertyType')),

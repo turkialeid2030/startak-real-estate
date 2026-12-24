@@ -1,3 +1,4 @@
+import {AvmComparison} from './AvmResearch.jsx';
 import React,{useMemo,useState} from 'react';
 const {spatialLandReview,compareEstimate}=require('../market/spatial-land-review');
 const labels={
@@ -24,6 +25,7 @@ export default function SpatialLandReview({subject,sales,date,en}){
  <thead><tr>{[t('يوم','Days'),t('كم','Km'),t('عدد','Count'),t('وسيط المتر','Median per m²'),t('الإجمالي','Total')].map(h=><th key={h} className="p-2">{h}</th>)}</tr></thead>
  <tbody>{r.bands.map(b=><tr className="border-t border-slate-700" key={b.radius+'-'+b.days}>{[b.days,b.radius,b.count,b.unit,b.total].map((v,i)=><td key={i} className="py-2">{fmt(v)}</td>)}</tr>)}</tbody></table></div>
  {r.total!==null&&<>
+ <AvmComparison result={r.avm} en={en}/>
  <p>{t('مدى الإجمالي عند حذف صفقة بالتناوب من عينة خمسة كيلومترات خلال سنة','Total range dropping one sale at a time within 5 km and 365 days')} · {r.sensitivity?fmt(r.sensitivity.low)+' – '+fmt(r.sensitivity.high):t('يلزم أربع صفقات','Four sales needed')}</p>
  <p className="my-3 text-teal-200">{t('مقارنة يدوية مؤقتة مع وسيط السنة لكامل الأرض. الموجب أعلى من المؤشر. أدخل فقط قيمًا مصرحًا بها لنفس القطعة والتاريخ.','Temporary total comparisons against the annual median. Positive means above. Only enter authorized figures for the same parcel and date.')}</p>
  <div className="grid gap-3 sm:grid-cols-2">

@@ -26,6 +26,7 @@ const {evaluateAppraisalReportQuality}=require('../market/property-report-qualit
 import ValuationQualityPanel from './ValuationQualityPanel.jsx';
 import SuhailNationalResearchPanel from './SuhailNationalResearchPanel.jsx';
 import SaudiListingSourcesResearchPanel from './SaudiListingSourcesResearchPanel.jsx';
+import AvmResearch from './AvmResearch.jsx';
 import SpatialLandReview from './SpatialLandReview.jsx';
 import EarthNationalResearchPanel from './EarthNationalResearchPanel.jsx';
 import SaudiNationalIntelligenceSourcesPanel from './SaudiNationalIntelligenceSourcesPanel.jsx';
@@ -624,6 +625,7 @@ export default function PropertyMarketLocationPanel({
             </table>
           </div>
         </details>}
+        {!studyAsOf.issues.length&&<AvmResearch data={publicLoadMeta} date={studyAsOf.date} en={english}/>}
         {publicLoadMeta.errors.length>0&&<p className="mt-2 text-rose-200">{L("تعذر جلب:")} {publicLoadMeta.errors.map(e=>e.quarter).join(english?', ':'، ')}{L(". المخرجات لا تمثل تغطية كاملة.")}</p>}
       </div>}
     </section>
