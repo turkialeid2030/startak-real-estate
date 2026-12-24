@@ -20,8 +20,9 @@ function grow(rows,depth=0){
   for(let i=1;i<=n-5;i++){
    left+=Math.log(sorted[i-1].unit);
    if(i<5||sorted[i-1][field]===sorted[i][field])continue;
+   // For numerically tied gains keep the earlier field and lower cut.
    const gain=left**2/i+(sum-left)**2/(n-i)-sum**2/n;
-   if(gain>1e-9&&(!best||gain>best.gain))
+   if(gain>1e-9&&(!best||gain>best.gain+1e-8))
     best={field,gain,cut:(sorted[i-1][field]+sorted[i][field])/2};
   }
  }

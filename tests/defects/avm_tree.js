@@ -16,6 +16,10 @@ const test=batch('2026-01-01',31,330000);
 const rows=[...train,...adjust,...calibrate,...test];
 const run=r=>backtest(r).treeReview;
 const report=run(rows);
+// Aligned date and area partitions give equal gains. Area takes priority even
+// when the later date would send a small test parcel to the high-price leaf.
+const tied=train.map((row,i)=>({...row,date:i<5?"2025-07-02":"2025-08-02"}));
+assert.equal(run([...tied,...adjust,...calibrate,...test]).tree.maeSar,30000);
 assert.deepEqual(report.counts,[10,30,30,31]);
 assert.equal(report.tree.maeSar,30000);
 assert.equal(report.adjusted.maeSar,0);
