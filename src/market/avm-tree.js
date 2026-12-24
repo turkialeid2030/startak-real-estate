@@ -35,10 +35,25 @@ function estimate(node,row){
  while(node.field)node=row[node.field]<=node.cut?node.left:node.right;
  return node.rate*row.area;
 }
+function areaComparison(rows){
+ const prior=[],candidate=[],guarded=[];
+ let guardedCount=0,sameAreaCount=0,gained10=0,lost10=0;
+ for(const r of rows){
+  const a=errorAt(r.areaPattern,r.actual,null),b=errorAt(r.sameArea,r.actual,null);
+  prior.push(a);candidate.push(b);guarded.push(r.useExact?b:a);
+  if(r.useExact)guardedCount++;
+  if(r.exact)sameAreaCount++;
+  if(!a.within10&&b.within10)gained10++;
+  if(a.within10&&!b.within10)lost10++;
+ }
+ return {count:rows.length,sameAreaCount,gained10,lost10,
+  guardedCount,guarded:summarize(guarded),areaPattern:summarize(prior),sameArea:summarize(candidate)};
+}
 function metrics(rows){
  const errors=k=>summarize(rows.map(r=>errorAt(r[k],r.actual,null)));
  const bands=rows.filter(r=>r.band);
- return {count:rows.length,baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),areaPattern:errors('areaPattern'),areaPatternCount:rows.filter(r=>r.narrowPattern).length,areaPeer:errors('areaPeer'),sixMonth:errors('sixMonth'),patternMedian:errors('patternMedian'),
+ return {...areaComparison(rows),
+  baseline:errors('baseline'),tree:errors('tree'),adjusted:errors('adjusted'),selected:errors('selected'),areaPatternCount:rows.filter(r=>r.narrowPattern).length,areaPeer:errors('areaPeer'),sixMonth:errors('sixMonth'),patternMedian:errors('patternMedian'),
   patternFallback:rows.filter(r=>r.patternFallback).length,
   fineAreaCount:rows.filter(r=>r.fineArea).length,
   intervals:bands.length,coveragePct:bands.length>=30?100*bands.filter(r=>r.actual>=r.band[0]&&r.actual<=r.band[1]).length/bands.length:null,
@@ -107,7 +122,10 @@ function analyzeTree(rows,start){
  }
  // Sensitivity only. Multiple deeds can share a pattern. Do not remove
  // records, infer parcel identity, or change the test denominator.
- const narrow=new Map(),patterns=new Map(),patternRates=new Map();
+ // The parent key includes region, city, district, class, type and broad area band.
+ // Use the recorded area without rounding. Equal size never implies equal parcel.
+ const exactKey=r=>JSON.stringify([r.key,r.area]);
+ const exactRates=new Map(),narrow=new Map(),patterns=new Map(),patternRates=new Map();
  let repeatedTrainingRows=0;
  function indexPattern(r){
   if(!patterns.has(r.key))patterns.set(r.key,new Map());
@@ -116,22 +134,53 @@ function analyzeTree(rows,start){
   else {
    group.set(signature,r.unit);
    add(narrow,bin(r),r.unit);
+   add(exactRates,exactKey(r),r.unit);
   }
  }
  for(const group of fit.values())for(const r of group)indexPattern(r);
  for(const r of bias)indexPattern(r);
+ // Freeze the first five months before screening month six. Compare only
+ // distinct, eligible validation patterns with both estimators available.
+ const allowed=new Set(),validationSeen=new Set(),tallies=new Map();
+ const cachedExact=new Map(),cachedBand=new Map();
+ const unitMedian=(key,index,cache)=>{
+  if(!cache.has(key))cache.set(key,median([...index.get(key)]));
+  return cache.get(key);
+ };
+ for(const r of range){
+  const size=exactKey(r),areaBin=bin(r);
+  if(!models.has(r.key)||(exactRates.get(size)?.length??0)<5)continue;
+  const signature=JSON.stringify([size,r.date,r.actual]);
+  if(validationSeen.has(signature))continue;
+  validationSeen.add(signature);
+  const k=local(r);
+  if(!tallies.has(k))tallies.set(k,{count:0,delta10:0,delta20:0});
+  const t=tallies.get(k),actual=money(r.actual);
+  const a=errorAt(money(unitMedian(areaBin,narrow,cachedBand)*r.area),actual,null);
+  const b=errorAt(money(unitMedian(size,exactRates,cachedExact)*r.area),actual,null);
+  t.count++;t.delta10+=Number(b.within10)-Number(a.within10);
+  t.delta20+=Number(b.within20)-Number(a.within20);
+ }
+ for(const [key,t] of tallies)
+  if(t.count>=30&&t.delta10>0&&t.delta20>=0)allowed.add(key);
  for(const r of range)indexPattern(r);
  for(const [key,group] of patterns)if(group.size>=5)patternRates.set(key,median([...group.values()]));
  // A narrow bin needs five distinct training patterns. Preserve every
  // target and retain the original selector for paired comparisons.
- for(const [key,units] of narrow){
-  if(units.length<5)narrow.delete(key);
-  else narrow.set(key,median(units));
+ for(const index of [narrow,exactRates])for(const [key,units] of index){
+  if(units.length<5)index.delete(key);
+  else index.set(key,median(units));
  }
- const scored=[],groups=new Map();
+ const scored=[],groups=new Map(),cohorts=new Map();
  for(const r of test){
   const model=models.get(r.key);
   if(!model)continue;
+  if(!cohorts.has(r.key))cohorts.set(r.key,{
+   path:[r.region,r.city,r.district,r.segment,r.type],areaFrom:2**Math.floor(Math.log2(r.area)),
+   rows:[]
+  });
+  const cohort=cohorts.get(r.key);
+
   const point=adjusted(model,r),w=widths.get(local(r));
   const band=w===undefined?null:[money(point/w),money(point*w)];
   const record={baseline:money(model.baseline*r.area),tree:money(estimate(model.tree,r)),
@@ -142,6 +191,10 @@ function analyzeTree(rows,start){
   record.patternMedian=record.patternFallback?record.sixMonth:money(patternRates.get(r.key)*r.area);
   record.narrowPattern=narrow.has(bin(r));
   record.areaPattern=record.narrowPattern?money(narrow.get(bin(r))*r.area):record.patternMedian;
+  record.exact=exactRates.has(exactKey(r));
+  record.sameArea=record.exact?money(exactRates.get(exactKey(r))*r.area):record.areaPattern;
+  record.useExact=record.exact&&allowed.has(local(r));
+  cohort.rows.push(record);
   record.fineArea=peer!==undefined;
   record.areaPeer=money((peer??rates.get(r.key))*r.area);
   record.selected=[record.baseline,point,money((record.baseline+point)/2)][selection.get(local(r))??0];
@@ -156,7 +209,13 @@ function analyzeTree(rows,start){
   const [level,...path]=JSON.parse(key);
   segments.push({level,path,...metrics(values)});
  }
- return {version:'LOCAL_TREE_1',repeatedTrainingRows,selectionGroups:selection.size,intervalTarget:'adjusted',nominalCoveragePct:90,counts,adjustedGroups:factors.size,
+ // Report matched cells separately from overlapping marginal slices.
+ // Suppress cells with fewer than 30 scored targets, including their labels.
+ const cells=[];
+ for(const {rows,path,areaFrom} of cohorts.values())if(rows.length>=30)
+  cells.push({level:'cell',path,areaFrom,areaTo:2*areaFrom,...areaComparison(rows)});
+ cells.sort((a,b)=>b.count-a.count||JSON.stringify(a.path).localeCompare(JSON.stringify(b.path))||a.areaFrom-b.areaFrom);
+ return {cells,validationGroups:allowed.size,version:'LOCAL_TREE_1',repeatedTrainingRows,selectionGroups:selection.size,intervalTarget:'adjusted',nominalCoveragePct:90,counts,adjustedGroups:factors.size,
   calibratedGroups:widths.size,abstained:test.length-scored.length,...metrics(scored),segments,
   productionAuthorized:false,independentlyVerified:false,parcelAccuracyEstablished:false};
 }
