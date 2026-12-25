@@ -1,4 +1,5 @@
 'use strict';
+const {localFit}=require('./avm-local-models');
 const {money}=require('../engines/financial/precision');
 const {errorAt,summarize}=require('./paired-errors');
 
@@ -26,7 +27,26 @@ function estimator(points){
   throw Error('AVM_LAB_INVALID_WEIGHTS');
  };
 }
-function accuracyLab(groups,targets,baseline,start,score){
+// Freeze the candidate set before seeing any target. The separate V6 interval
+// remains attached to the five-month weighted estimator, never the selector.
+const candidates=['weighted','regression','neighbors','blend'];
+function predictions(weighted,local,area){
+ const {regression,neighbors}=local(area);
+ return {weighted,regression:money(regression),neighbors:money(neighbors),
+  blend:money(Math.exp((Math.log(weighted)+Math.log(regression)+Math.log(neighbors))/3))};
+}
+function choose(rows,score){
+ if(rows.length<30)return 'weighted';
+ const metrics=candidates.map(k=>score(rows.map(r=>r[k])));
+ const loss=m=>m.medianApePct+.1*m.p90Pct;
+ let best=0;
+ for(let i=1;i<metrics.length;i++){
+  if(metrics[i].p90Pct<=metrics[0].p90Pct&&loss(metrics[i])<loss(metrics[best]))best=i;
+ }
+ return candidates[best];
+}
+function accuracyLab(groups,targets,baseline,start,score,fits){
+ const validation=new Map(),choices=new Map(),selected=[];
  const cutoff=new Date(start);
  cutoff.setUTCMonth(cutoff.getUTCMonth()-1);
  const days=(Date.parse(start)-cutoff.getTime())/86400000;
@@ -38,15 +58,27 @@ function accuracyLab(groups,targets,baseline,start,score){
  for(const [key,points] of groups){
   if(points.length<5)continue;
   const full=estimator(points);
-  const frozen=estimator(points.filter(p=>p.age>days));
+  const earlier=points.filter(p=>p.age>days);
+  const frozen=estimator(earlier);
   const group=market(key);
   models.set(key,{full,frozen,group});
   if(!frozen)continue;
+  const local=localFit(earlier),patterns=new Set();
+  if(!validation.has(group))validation.set(group,[]);
   for(const p of points)if(p.age<=days){
+   const point=frozen(p.area);
    if(!residuals.has(group))residuals.set(group,[]);
-   residuals.get(group).push(Math.abs(Math.log(p.salePrice/frozen(p.area))));
+   residuals.get(group).push(Math.abs(Math.log(p.salePrice/point)));
+   // One vote per same-day size and price pattern in this district cohort.
+   const pattern=JSON.stringify([p.age,p.area,p.salePrice]);
+   if(patterns.has(pattern))continue;
+   patterns.add(pattern);
+   const values=predictions(point,local,p.area);
+   validation.get(group).push(Object.fromEntries(candidates.map(k=>[k,errorAt(values[k],money(p.salePrice),null)])));
   }
  }
+ for(const [group,rows] of validation)choices.set(group,choose(rows,score));
+ const usage=Object.fromEntries(candidates.map(k=>[k,0]));
  const widths=new Map();
  for(const [key,v] of residuals)if(v.length>=30){
   widths.set(key,v.sort((a,b)=>a-b)[Math.ceil(.9*(v.length+1))-1]);
@@ -55,13 +87,18 @@ function accuracyLab(groups,targets,baseline,start,score){
  let hits=0,width=0,better=0,worse=0;
  for(const r of targets){
   const group=market(r.key);
-  if(!segments.has(group))segments.set(group,{targets:0,old:[],next:[]});
+  if(!segments.has(group))segments.set(group,{targets:0,old:[],next:[],selected:[]});
   const segment=segments.get(group);
   segment.targets++;
   const m=models.get(r.key);
   if(!m)continue;
   const actual=money(r.actual),prior=baseline[errors.length];
-  const e=errorAt(m.full(r.area),actual,null);
+  const price=m.full(r.area);
+  const e=errorAt(price,actual,null);
+  const method=choices.get(group)??'weighted';
+  usage[method]++;
+  const picked=method==='weighted'?e:errorAt(predictions(price,fits.get(r.key).local,r.area)[method],actual,null);
+  selected.push(picked);segment.selected.push(picked);
   if(e.apePct<prior.apePct)better++;
   if(e.apePct>prior.apePct)worse++;
   errors.push(e);segment.old.push(prior);segment.next.push(e);
@@ -74,12 +111,14 @@ function accuracyLab(groups,targets,baseline,start,score){
  if(errors.length!==baseline.length)throw Error('AVM_LAB_PAIR_MISMATCH');
  const n=intervalErrors.length;
  return {productionAuthorized:false,parcelAccuracyEstablished:false,scored:errors.length,better,worse,
+  selection:{usage,metrics:score(selected)},
   unchanged:errors.length-better-worse,challenger:score(errors),
   frozenInterval:{calibrationStart:cutoff.toISOString().slice(0,10),nominalPct:90,count:n,hits,
    coveragePct:n?100*hits/n:null,meanWidthPct:n?width/n:null,pointMetrics:score(intervalErrors)},
   markets:[...segments].filter(([,s])=>s.old.length>=30).map(([key,s])=>{
    const [region,city,classification,type]=JSON.parse(key);
-   return {region,city,classification,type,targets:s.targets,baseline:summarize(s.old),challenger:summarize(s.next)};
+   return {region,city,classification,type,targets:s.targets,baseline:summarize(s.old),challenger:score(s.next),
+    validationCount:validation.get(key)?.length??0,method:choices.get(key)??'weighted',selected:score(s.selected)};
   })};
 }
 module.exports={accuracyLab};

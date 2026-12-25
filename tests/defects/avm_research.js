@@ -88,3 +88,16 @@ assert.equal(miss.frozenInterval.hits,0);
 assert.equal(miss.frozenInterval.meanWidthPct,first.frozenInterval.meanWidthPct);
 assert.equal(miss.productionAuthorized,false);
 assert.equal(lab(labRows.map((r,i)=>i===35?{...r,city:'unseen'}:r)).challenger,null);
+
+// The latest two training sales dominate by recency but not by count.
+// A distinct month of earlier validation evidence can change the method.
+const switchRows=labRows.map((r,i)=>({...r,
+ date:i===3||i===4?'2025-11-30':r.date,quarter:i===3||i===4?'2025-Q4':r.quarter,
+ price:i===3||i===4?200000:i>=5&&i<35?100000+i:100000}));
+const switched=lab(switchRows);
+assert.equal(switched.selection.usage.regression,1);
+assert.deepEqual(lab(switchRows.map((r,i)=>i===35?{...r,price:900000}:r)).selection.usage,switched.selection.usage);
+assert.equal(lab(switchRows.filter((_,i)=>i!==8)).selection.usage.weighted,1);
+assert.equal(lab(switchRows.map((r,i)=>i===8?{...r,price:100009}:r)).selection.usage.weighted,1);
+assert.equal(lab(switchRows.map((r,i)=>i===8?{...r,city:'other'}:r)).selection.usage.weighted,1);
+assert.deepEqual(switched.frozenInterval,lab(switchRows.slice().reverse()).frozenInterval);

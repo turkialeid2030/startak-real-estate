@@ -6,7 +6,9 @@ const fmt=(v,en)=>new Intl.NumberFormat(en?'en':'ar-SA',{maximumFractionDigits:2
 function AccuracyLab({lab,baseline,en}){
  const t=(ar,english)=>en?english:ar;
  const pct=x=>fmt(x,en)+'%';
- const interval=lab.frozenInterval;
+ const interval=lab.frozenInterval,selected=lab.selection.metrics;
+ const methods={weighted:['الوسيط المرجح','Weighted median'],regression:names.regression,
+  neighbors:names.neighbors,blend:['المتوسط الهندسي','Geometric mean']};
  return <details data-testid="avm-accuracy-lab" className="my-3 rounded border border-teal-700 p-3">
   <summary>{t('مختبر الدقة على الصفقات نفسها','Accuracy lab on matched sales')}</summary>
   <p>{t('وسيط الخطأ النسبي المطلق للنموذج الحالي','Current median absolute percentage error')} {pct(baseline.medianApePct)}
@@ -16,6 +18,21 @@ function AccuracyLab({lab,baseline,en}){
    {' · '}{t('ضمن هامش عشرة بالمئة','Within ten percent')} {pct(lab.challenger.within10Pct)}</p>
   {lab.challenger.p90Pct>=100&&<p role="status">{t('بعض التقديرات شديدة الانحراف. راجع المقارنات قبل استخدام النتائج.','Some estimates have extreme errors. Review comparables before using results.')}</p>}
   <p>{t('اختبار بحثي دون تغيير تقدير العقار. لا يثبت تطابق القطع.','Research only. Does not change pricing or establish parcel identity.')}</p>
+  <section className="my-3 rounded border border-slate-600 p-3" data-testid="avm-local-selection">
+   <h4 className="font-semibold">{t('اختيار النموذج حسب السوق','Model selection by market')}</h4>
+   <p>{t('نقارن أربعة أساليب في الشهر السابق للاختبار ونحتفظ بالوسيط المرجح عند توفر أقل من ثلاثين نمطًا مميزًا.','Four methods compared in the month before testing. Fewer than thirty distinct patterns retain the weighted median.')}</p>
+   <dl className="grid grid-cols-2 gap-2 my-2">
+    {[[t('وسيط الخطأ','Median error'),pct(selected.medianApePct)],
+      [t('المئين التسعون','90th percentile'),pct(selected.p90Pct)],
+      [t('ضمن عشرة بالمئة','Within ten percent'),pct(selected.within10Pct)],
+      [t('عدد التقديرات','Estimates'),selected.count]].map(([label,value])=>
+      <div key={label}><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+   </dl>
+   <p>{t('عدد التقديرات حسب الطريقة','Estimates by method')}</p>
+   <ul>{Object.entries(lab.selection.usage).map(([k,count])=>
+    <li key={k}>{t(...methods[k])} · {count}</li>)}</ul>
+   <p>{t('نطاق النموذج المنفصل أدناه لا ينطبق على هذا الاختيار.','The separate interval below does not apply to this selection.')}</p>
+  </section>
   {interval.count>0?<><p>{t('نموذج منفصل تدرب على خمسة أشهر وعُيّر في الشهر السادس. التغطية المستهدفة ٩٠٪ دون ضمان.','Separate model fitted on five months and calibrated in month six. Target coverage 90%, not guaranteed.')}</p>
    <p>{t('التغطية الفعلية','Observed coverage')} {pct(interval.coveragePct)} ({interval.hits} / {interval.count}) · {t('متوسط عرض النطاق نسبة إلى التقدير','Mean interval width relative to estimate')} {pct(interval.meanWidthPct)}</p></>:
    <p>{t('عينة المعايرة غير كافية','Insufficient calibration sample')}</p>}

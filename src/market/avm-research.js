@@ -115,7 +115,7 @@ function backtest(records,window='2026-Q1',{reviewParcels=false}={}){
  const scored=errors.ensemble.length;
  check(records.length===training+targets.length+excluded&&Object.values(errors).every(v=>v.length===scored));
  const review=reviewParcels?{parcelSensitivity:require('./avm-parcel-sensitivity').parcelSensitivity(groups,targets,fits,fit,predict)}:{};
- const accuracyLab=require('./avm-accuracy-lab').accuracyLab(groups,targets,errors.ensemble,dates[2],score);
+ const accuracyLab=require('./avm-accuracy-lab').accuracyLab(groups,targets,errors.ensemble,dates[2],score,fits);
  return {...hold,...review,accuracyLab,treeReview:analyzeTree(history,dates[2]),cutoff,through,
   typeCoverage:{eligible,missingType,disjoint:(missingType[2]===eligible[2]&&!missingType[0]&&!missingType[1])||
    (!missingType[2]&&missingType[0]===eligible[0]&&missingType[1]===eligible[1])},
