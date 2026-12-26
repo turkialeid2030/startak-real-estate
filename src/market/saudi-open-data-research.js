@@ -177,6 +177,20 @@ function deriveDistrictSnapshot(records,{city,district,classification='',asOf=ne
     marketValueCertified:false,
   };
 }
+// A mirror outage must never turn into a successful empty import. Retry only
+// transient responses to the same credential-free GET. Do not shorten Retry-After.
+async function fetchOpenQuarter(fetchImpl,url){
+  for(let attempt=0;;attempt++){
+    const response=await fetchImpl(url,{method:'GET',mode:'cors',cache:'no-store',credentials:'omit'});
+    if(response.ok||attempt>=2||![429,502,503,504].includes(response.status))return response;
+    const hint=response.headers?.get?.('retry-after')?.trim();
+    const advised=!hint?0:/^\d+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now();
+    if(!Number.isFinite(advised)||advised>10000)return response;
+    await response.body?.cancel?.();
+    const delay=Math.max(advised,1000*3**attempt+Math.floor(Math.random()*1000));
+    await new Promise(resolve=>setTimeout(resolve,delay));
+  }
+}
 async function readOpenQuarters({fetchImpl=fetch,quarters=OPEN_QUARTERS,onProgress=()=>{},asOf=new Date()}={}){
   const all=[],sources=[],errors=[];
   for(const quarter of quarters){
@@ -184,7 +198,7 @@ async function readOpenQuarters({fetchImpl=fetch,quarters=OPEN_QUARTERS,onProgre
     const url=DATA_ROOT+'MOJ-Sales-'+quarter+'.csv';
     onProgress({state:'FETCHING',quarter});
     try{
-      const response=await fetchImpl(url,{method:'GET',mode:'cors',cache:'no-store',credentials:'omit'});
+      const response=await fetchOpenQuarter(fetchImpl,url);
       if(!response.ok)throw Error('HTTP_'+response.status);
       const size=Number(response.headers?.get?.('content-length')||0);
       if(size>MAX_DOWNLOAD_BYTES)throw Error('DATASET_SIZE_LIMIT');
