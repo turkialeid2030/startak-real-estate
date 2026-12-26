@@ -210,6 +210,22 @@ function evaluate(rules = [rentRule, noticeRule], proposals = [rentProposal, not
   });
 }
 
+// Synthetic supplied limits, not regulatory defaults.
+for (const [rate, expected] of [[0.025, 102500], [0.02500009, 102500], [1e-7, 100000.01], [0, 100000]]) {
+  const rule = createGovernedRentalRegulationEvidence({...rentRule, numericValue: rate});
+  for (const offset of [-1, 0, 1]) {
+    const amount = (Math.round(expected * 100) + offset) / 100;
+    const proposal = createGovernedRentalActionProposal({...rentProposal, proposedAnnualRentSar: amount});
+    const output = evaluate([rule,noticeRule],[proposal,noticeProposal]);
+    const check = output.reviews.find(r => r.proposalId === proposal.proposalId).numericCheck;
+    assert.strictEqual(check.maximumProfessionallySuppliedAnnualRentSar, expected);
+    assert.strictEqual(check.arithmeticWithinSuppliedBound, offset <= 0);
+    assert.strictEqual(output.legalComplianceDetermined, false);
+  }
+}
+const fractional = createGovernedRentalActionProposal({...rentProposal, proposedAnnualRentSar: 100000.001});
+assert.strictEqual(evaluate([rentRule,noticeRule],[fractional,noticeProposal]).status, RENTAL_REGULATION_STATUS.HOLD_CALCULATION);
+
 const ready = evaluate();
 assert.strictEqual(ready.status, RENTAL_REGULATION_STATUS.READY_FOR_PROFESSIONAL_RENTAL_REGULATION_REVIEW);
 assert.strictEqual(ready.professionalRentalRegulationReviewReady, true);

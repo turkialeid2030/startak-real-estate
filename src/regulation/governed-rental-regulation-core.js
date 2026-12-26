@@ -1,6 +1,22 @@
 'use strict';
 const {assertPlainJson}=require('../validation/plain-json-boundary');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {toHalalas,fromHalalas}=require('../validation/governed-sar-halala');
+
+// A ceiling permits only whole halalas at or below the supplied bound.
+// Use the decimal rate as supplied, including scientific notation, without
+// rounding a fractional halala up or losing one at an exact boundary.
+function maximumRentWithIncrease(current, rate) {
+  const amount = toHalalas(current);
+  if (amount === null || !Number.isFinite(rate) || rate < 0 || rate > 1) return null;
+  const [mantissa, exponent = '0'] = String(rate).split('e');
+  const [whole, fraction = ''] = mantissa.split('.');
+  const scale = 10n ** BigInt(fraction.length - Number(exponent));
+  const base = BigInt(amount);
+  const maximum = base + base * BigInt(whole + fraction) / scale;
+  return fromHalalas(Number(maximum));
+}
+
 function safeInput(v){try{assertPlainJson(v,{maxNodes:500000});return !!v&&typeof v==='object'&&!Array.isArray(v);}catch{return false;}}
 function createRentalRegulationCore(digest,leaseEvidenceCore){
 const { LEASE_INCOME_GATE_STATUS, LEASE_VERIFICATION_STATUS, LEASE_EVIDENCE_SOURCE, createLeaseEvidenceRecord, createVerifiedRentRollSnapshot, reconcileLeaseIncomeEvidence } = leaseEvidenceCore;
@@ -597,12 +613,17 @@ function evaluateGovernedRentalRegulation(x = {}) {
       const currentRent = lease.contractedAnnualRentSarAsOfDate;
       let maximumAnnualRentSar;
       if (numericRule.numericBasis === NUMERIC_BASIS.NO_RENT_INCREASE) maximumAnnualRentSar = currentRent;
-      else if (numericRule.numericBasis === NUMERIC_BASIS.MAX_INCREASE_RATE_FROM_CURRENT_CONTRACT_RENT) maximumAnnualRentSar = currentRent * (1 + numericRule.numericValue);
+      else if (numericRule.numericBasis === NUMERIC_BASIS.MAX_INCREASE_RATE_FROM_CURRENT_CONTRACT_RENT) maximumAnnualRentSar = maximumRentWithIncrease(currentRent, numericRule.numericValue);
       else if (numericRule.numericBasis === NUMERIC_BASIS.MAX_ANNUAL_RENT_SAR) maximumAnnualRentSar = numericRule.numericValue;
-      if (!Number.isFinite(maximumAnnualRentSar)) {
+      if (maximumAnnualRentSar !== null && !Number.isFinite(maximumAnnualRentSar)) {
         return baseResult(RENTAL_REGULATION_STATUS.HOLD_CALCULATION, [`C15_NON_FINITE_RENT_BOUND:${proposal.proposalId}`], context);
       }
-      const arithmeticWithinSuppliedBound = proposal.proposedAnnualRentSar <= maximumAnnualRentSar;
+      const proposed = toHalalas(proposal.proposedAnnualRentSar);
+      const ceiling = toHalalas(maximumAnnualRentSar);
+      if (proposed === null || ceiling === null || toHalalas(currentRent) === null) {
+        return baseResult(RENTAL_REGULATION_STATUS.HOLD_CALCULATION, [`C15_RENT_PRECISION_INVALID:${proposal.proposalId}`], context);
+      }
+      const arithmeticWithinSuppliedBound = proposed <= ceiling;
       numericCheck = {
         dimension: 'ANNUAL_RENT_SAR',
         ruleId: numericRule.ruleId,
