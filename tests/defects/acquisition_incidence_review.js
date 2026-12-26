@@ -14,6 +14,17 @@ for(const mode of ['building','land']){
  const tax=mode==='building'?'transferFeeRate':'landTransferFeeRate',broker=mode==='building'?'commissionRate':'landCommissionRate';
  const record={id:'synthetic',name:'synthetic',mode,savedAt:'2026-12-04T12:00:00Z',inputs:{...fixture.input_set,...(mode==='building'?{exitTransferFeeRate:.05}:{}),rettRate:.05,rettEconomicBearer:'SELLER',brokerageRate:.025,brokeragePayer:'SHARED',brokerageBuyerShare:.4}};
  const original=JSON.stringify(record),r=prepare({...ctx,record});
+ if(mode==='land'){
+  const {landLength,landWidth,landPricePerSqm}=record.inputs;
+  const price=landLength*landWidth*landPricePerSqm;
+  const proposal=landMarketValue=>prepare({...ctx,record:{...record,inputs:{...record.inputs,landMarketValue}}});
+  for(const v of [null,0,price-.01,price+.01,price/2]){
+   assert.throws(()=>proposal(v),{code:'INCIDENCE_LAND_BASIS_CONFLICT'});checks++;
+  }
+  eq(proposal(price).allocations,r.allocations);
+  eq(proposal(price+.001).allocations,r.allocations);
+  eq(JSON.stringify(record),original);
+ }
  for(const recordedAt of ['2027-02-29T00:00:00Z','2026-12-04T12:00:00','2026-12-04T00:10:00+03:00','2026-12-04T12:00:00+14:30']){
   assert.throws(()=>prepare({...ctx,record,recordedAt}),{code:'INCIDENCE_REVIEW_DATE_INVALID'});checks++;
  }

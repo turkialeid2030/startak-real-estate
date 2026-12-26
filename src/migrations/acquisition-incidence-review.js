@@ -8,6 +8,7 @@ const {validateEngineInputs}=require('../validation/numeric-safety');
 const {validateSavedDealRecord}=require('../validation/saved-deal-schema');
 const {recordInputProvenance}=require('../app/input-provenance');
 const {sha256Hex}=require('../crypto/sha256');
+const {toMoney}=require('../engines/financial/precision');
 const FIELDS=Object.freeze([
  'rettRate','rettAmount','rettStatutoryLiableParty','rettEconomicBearer','rettBuyerShare','rettIncludedInAcquisitionBasis',
  'brokerageRate','brokerageAmount','brokeragePayer','brokerageBuyerShare','brokerageIncludedInAcquisitionBasis',
@@ -60,6 +61,14 @@ function prepareAcquisitionIncidenceReview({record,evidenceByCost,asOf,recordedA
  const building=record.mode==='building';
  const price=building?inputs.buildingPrice:inputs.landLength*inputs.landWidth*inputs.landPricePerSqm;
  if(!money(price)||price<=0||(!building&&![inputs.landLength,inputs.landWidth,inputs.landPricePerSqm].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0)))fail('INCIDENCE_PRICE_INVALID');
+ // The retired adapter preferred an explicit landMarketValue, while the
+ // current land engine prices the parcel from dimensions and unit price.
+ // A review must not silently change the basis of tax or brokerage.
+ if(!building&&own(inputs,'landMarketValue')){
+  const declared=inputs.landMarketValue;
+  if(!money(declared)||declared<=0||toMoney(declared)!==toMoney(price))
+   fail('INCIDENCE_LAND_BASIS_CONFLICT');
+ }
  const definitions=[
   {prefix:'rett',payerKey:'rettEconomicBearer',rateField:building?'transferFeeRate':'landTransferFeeRate'},
   {prefix:'brokerage',payerKey:'brokeragePayer',rateField:building?'commissionRate':'landCommissionRate'},
