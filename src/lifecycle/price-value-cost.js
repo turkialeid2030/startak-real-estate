@@ -1,0 +1,92 @@
+'use strict';
+const {money,moneyAdd:add}=require('../engines/financial/precision');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {median}=require('../market/instant-market-study');
+const {scope:studyScope,key:norm}=require('./study-scope');
+const reference=v=>norm(v).length>=2&&/[\p{N}\p{L}]/u.test(norm(v))&&!/^(?:0+|none|null|unknown|غير محدد|غير متاح|بدون|n\/a)$/.test(norm(v));
+const positive=v=>Number.isFinite(v)&&v>=.01&&v<=1e12;
+const date=v=>typeof v==='string'&&v.length===10?strictCalendarDateMs(v):NaN;
+const delta=(a,b)=>a===null||b===null?null:add(a,-b);
+const pct=(a,b)=>a===null||!b?null:100*a/b;
+const boundary={transactionAuthorized:false,finalValue:null,sourceAuthenticated:false};
+
+// Independently entered amounts always refer to the whole subject, in SAR.
+// A date difference is not implicitly a time adjustment.
+function marketReview(x){
+ const m=x.market||{},asOf=date(x.asOf);
+ const scope=!studyScope(x).length&&reference(m.location)&&reference(m.right);
+ const issues=scope?[]:['scope'];
+ if(m.sales!==undefined&&(!Array.isArray(m.sales)||m.sales.length>100))issues.push('size');
+ const amount=(field,kinds)=>{
+  const item=m[field];
+  if(!scope||!kinds.includes(item?.kind)||!reference(item.source)||!positive(item.amount)||
+    date(item.date)!==asOf){issues.push(field);return null;}
+  return money(item.amount);
+ };
+ const price=amount('price',['offer','sale','bid']);
+ const value=amount('value',['market']);
+ const cost=amount('cost',['construction','replacement','total']);
+ const same=price!==null&&value!==null&&norm(m.price.source)===norm(m.value.source);
+ if(same)issues.push('same');
+ const list=Array.isArray(m.sales)&&m.sales.length<=100?m.sales:[];
+ const refs=new Map(),parcels=new Map();
+ for(const r of list){
+  for(const [map,k] of [[refs,norm(r?.source)],[parcels,norm(r?.propertyRef)]])
+   map.set(k,(map.get(k)||0)+1);
+ }
+ const rates=[];
+ const checks=list.map(r=>{
+  if(!scope||!positive(x.area))return 'scope';
+  if(r?.kind!=='sale')return 'notSale';
+  if(!reference(r.source)||!reference(r.propertyRef)||!positive(r.amount)||!positive(r.area))return 'missing';
+  if(norm(r.propertyRef)===norm(x.propertyRef)||norm(r.source)===norm(m.price?.source))return 'self';
+  if(refs.get(norm(r.source))!==1||parcels.get(norm(r.propertyRef))!==1)return 'duplicate';
+  const age=(asOf-date(r.date))/86400000;
+  if(!(age>0&&age<=365))return 'date';
+  if(r.matched!==true||r.area/x.area<.75||r.area/x.area>1.25)return 'match';
+  const rate=r.amount/r.area;
+  if(!positive(rate))return 'missing';
+  rates.push(rate);
+  return 'eligible';
+ });
+ rates.sort((a,b)=>a-b);
+ const q=p=>rates.length>=5?rates[Math.ceil(p*rates.length)-1]:null;
+ const low=q(.25),high=q(.75),spread=low===null?null:high/low;
+ if(low===null)issues.push('thin');
+ if(spread!==null&&spread>=2)issues.push('wide');
+ if(checks.includes('duplicate'))issues.push('duplicate');
+ const indication=low!==null&&spread<2&&!issues.includes('duplicate')?money(median(rates)*x.area):null;
+ const gap=same?null:delta(price,value);
+ return {...boundary,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+  valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
+  count:rates.length,low,high,spread,indication,indicationGap:delta(value,indication)};
+}
+function decision(x,p,r,market){
+ const holds=[...market.issues];
+ const total=add(r.initial,r.cost);
+ const budget=r.npv+r.initial;
+ const safety=x.market?.safety;
+ const safe=Number.isFinite(safety)&&safety>=0&&safety<100;
+ if(!safe)holds.push('safety');
+ if(r.negotiation===null)holds.push('limit');
+ if(!r.target||r.npv<0)holds.push('hurdle');
+ if(r.annualIrr===null)holds.push('irr');
+ const safeUnit=safe&&budget>0?(safety===0?r.target:Math.floor(budget*(1-safety/100)/x.area*100)/100):null;
+ if(safeUnit!==null&&r.price>safeUnit)holds.push('buffer');
+ if(r.negotiation!==null&&r.price>r.negotiation)holds.push('owner');
+ if(market.value!==null&&r.initial>market.value)holds.push('premium');
+ // Round a required receipt upward, so the displayed threshold covers the hurdle.
+ const exitRequired=Math.max(0,p.exit-r.npv*(1+x.discount/100)**(p.months/12));
+ const exitBreakEven=exitRequired<=Number.MAX_SAFE_INTEGER/100?Math.ceil(exitRequired*100)/100:null;
+ if(exitBreakEven===null)holds.push('hurdle');
+ const annual=add(r.revenue,-p.expenses);
+ const leasable=p.method==='lease'?money(total/p.capacity):null;
+ const pallet=p.method==='pallet'?money(total/p.capacity):null;
+ return {...boundary,total,budget:money(budget),safeUnit,leasable,pallet,
+  headroom:r.target===null?null:delta(r.target,r.price),
+  marketGap:delta(r.initial,market.value),marginPct:budget>0?100*r.npv/budget:null,
+  yieldPct:p.method!=='sale'&&p.delay+12<=p.months?pct(annual,total):null,
+  exitBreakEven,
+  holds:[...holds,'review']};
+}
+module.exports={marketReview,decision};
