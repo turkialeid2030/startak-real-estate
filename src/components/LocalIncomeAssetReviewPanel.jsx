@@ -46,12 +46,17 @@ export default function LocalIncomeAssetReviewPanel(){
  return <section data-testid="local-income-review" dir={en?'ltr':'rtl'} className="mt-4 rounded-xl border border-slate-700 bg-slate-950/30 p-3 text-slate-100">
  <h3 className="text-sm font-semibold">{t('تحليل الأصول المدرة للدخل وتركز المستأجرين','Income asset and tenant concentration review')}</h3>
  <p className="mt-2 text-xs text-amber-200">{t('تحليل تعاقدي بحثي محلي. لا يثبت أصالة المستندات أو ملاءة المستأجر، ولا يحسب صافي الدخل التشغيلي أو قيمة العقار أو يمنح اعتمادًا.','Local contractual research. It does not authenticate documents or tenant creditworthiness, calculate NOI or property value, or grant approval.')}</p>
+ <p className="mt-2 text-xs">{t('عند فصل تاريخ سريان السياسة عن مراجعة النتائج، أرفق مرجع السريان. يجب أن تسري السياسة عند القياس، وأن تتم مراجعة النتائج عند القياس أو بعده.','For separate effective and review dates, include the source of the effective date. The policy must be in effect at measurement and the results reviewed at or after measurement.')}</p>
  <div className="mt-3 grid gap-2 md:grid-cols-3">{fields.map(([label,value,set,id])=><label key={id} className="text-xs">{label}<input data-testid={id} type={id==='income-review-date'?'date':'text'} maxLength={160} readOnly={id==='income-review-case'&&!!linkedCase} value={value} onChange={e=>{clear();set(e.target.value);}} className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"/></label>)}</div>
  <label className="mt-3 block text-xs">{t('استيراد ملف العقود وسجل الإيجارات والتقييمات وسياسة المراجعة','Import leases, rent roll, assessments and review policy')}<input ref={fileRef} type="file" data-testid="income-review-file" accept=".json,application/json" disabled={busy||!caseId.trim()||!property.trim()||!date} onChange={e=>load(e.target.files?.[0])} className="mt-1 block w-full"/></label>
  <p className="mt-2 text-xs text-slate-400">{t('تعاد مطابقة العقود الأصلية مع سجل الإيجارات. لا تحفظ الملفات تلقائيًا ولا ترفع إلى الخادم.','Original lease records are reconciled again to the rent roll. Files are not automatically stored or uploaded.')}</p>
  <button type="button" data-testid="income-review-reset" onClick={clear} className="mt-2 rounded border border-slate-700 px-3 py-2 text-xs">{t('مسح التحليل','Clear review')}</button>
  {busy&&<p role="status" className="text-xs">{t('جارٍ التحقق المحلي','Checking locally')}</p>}
  {result&&<p data-testid="income-review-status" data-status={result.status} className="mt-3 text-xs">{ok?t('مطابقة حسابية مكتملة — مراجعة مستقلة مطلوبة','Arithmetic reconciliation complete — independent review required'):t('معلّق — لم تعرض النتائج','HOLD — results suppressed')}</p>}
+ {ok&&result.reviewTiming&&<p data-testid="income-review-timing" className="mt-2 text-xs">
+  {t('سريان السياسة','Policy effective')} <time dir="ltr">{result.reviewTiming.effectiveAt}</time>
+  {' · '}{t('مراجعة النتائج','Results reviewed')} <time dir="ltr">{result.reviewTiming.reviewedAt}</time>
+ </p>}
  {result&&!ok&&<ul className="text-xs text-amber-200">{result.blockers.map(code=><li key={code}><code className="break-all">{code}</code></li>)}</ul>}
  {linked&&<div data-testid="income-review-local-custody" className="mt-3 rounded border border-slate-700 p-3 text-xs">
  <h4 className="font-semibold">{t('حفظ تحليل مشفر مرتبط بالصفقة النشطة','Encrypted income review linked to active deal')}</h4>
