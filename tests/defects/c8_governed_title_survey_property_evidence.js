@@ -1,6 +1,12 @@
 'use strict';
 
 const assert = require('assert');
+const api = require('../../src/property');
+const governedModule = require('../../src/property/governed-title-survey-verification');
+assert.strictEqual(api.governedTitleSurveyVerification, governedModule);
+for (const [key, value] of Object.entries(governedModule)) {
+  assert.strictEqual(api[key], Object.hasOwn(api.propertyEvidenceBridge, key) ? api.propertyEvidenceBridge[key] : value);
+}
 const {
   TRUTH_STATUS,
   VERIFICATION_STATUS,

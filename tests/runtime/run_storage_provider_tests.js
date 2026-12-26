@@ -193,6 +193,34 @@ async function withMockWindow(mockWindow, fn) {
     });
   });
 
+  await test('STORAGE-INCOMPLETE-HOST', async () => {
+    let calls = 0;
+    const unexpected = () => { calls++; };
+    const complete = { get: unexpected, set: unexpected, delete: unexpected };
+    for (const key of Object.keys(complete)) {
+      const saved = new Map();
+      await withMockWindow({
+        storage: { ...complete, [key]: null },
+        localStorage: {
+          getItem: k => saved.get(k) ?? null,
+          setItem: (k,v) => saved.set(k,v),
+          removeItem: k => saved.delete(k),
+        },
+      }, async () => {
+        const provider = createStorageProvider();
+        assert.strictEqual(provider, browserProvider);
+        await provider.set('review', 'local');
+        assert.strictEqual(await provider.get('review'), 'local');
+        await provider.delete('review');
+        assert.strictEqual(saved.size, 0);
+      });
+    }
+    assert.strictEqual(calls, 0);
+    await withMockWindow({ get storage() { throw new Error('Unavailable'); } }, () => {
+      assert.throws(() => createStorageProvider(), PersistenceUnavailableError);
+    });
+  });
+
   const failed = results.filter(r => r[1] !== 'PASS');
   console.log('');
   console.log('STORAGE_PROVIDER_TEST_CASES=' + results.length);

@@ -1,6 +1,12 @@
 'use strict';
 
 const assert = require('assert/strict');
+const api = require('../../src/income');
+const governedModule = require('../../src/income/governed-income-asset-intelligence');
+assert.strictEqual(api.governedIncomeAssetIntelligence, governedModule);
+for (const [key, value] of Object.entries(governedModule)) {
+  assert.strictEqual(api[key], Object.hasOwn(api.professionalIncomeForecast, key) ? api.professionalIncomeForecast[key] : value);
+}
 const {
   LEASE_EVIDENCE_SOURCE,
   LEASE_VERIFICATION_STATUS,
