@@ -31,6 +31,12 @@ export default function NoApiSourceBridgePanel({onReferencesChange,subject={},di
  const availableEntrypoints=SOURCE_ENTRYPOINTS.filter(ep=>ep.sourceId===sourceId);
  const activeEndpoint=BY_ENTRYPOINT_ID[entrypointId];
  const originalPage=activeEndpoint?.sourceId===sourceId?activeEndpoint.url:src.url;
+ function referenceLabel(r){
+  const source=BY_ID[r.sourceId];
+  const page=SOURCE_ENTRYPOINTS.find(ep=>ep.sourceId===r.sourceId&&ep.url===r.sourceUrl);
+  const name=en?source.nameEn:source.nameAr;
+  return page?name+' · '+(en?page.nameEn:page.nameAr):name;
+ }
  function changeSource(id){
   const next=BY_ID[id];if(!next)return;
   setSourceId(id);setEntrypointId('');setSourceUrl(next.url);setNotice(null);
@@ -103,6 +109,10 @@ export default function NoApiSourceBridgePanel({onReferencesChange,subject={},di
    {tr('اختر صفحة الخدمة الدقيقة وافتحها بنفسك في موقع الجهة؛ لا يجلب ستارتك محتواها ولا يرسل إليها بيانات العقار.',
     'Choose a specific provider page and open it yourself; Startak does not retrieve its content or send your property details.')}
   </p>
+  {sourceId==='PASEETAH'&&<p className="mt-2 text-xs" data-testid="paseetah-rights">
+   {tr('روابط بحث يدوي. راجع شروط الاستخدام وحدود الباقة قبل تصدير البيانات أو إعادة استخدامها. هذه الروابط لا تثبت سعر صفقة أو ترخيصًا.',
+    'Manual research links. Check terms and plan limits before exporting or reusing data. Links do not verify sale prices or licensing.')}
+  </p>}
   <div className="mt-3 grid gap-2 sm:grid-cols-2">
    <label className="text-xs">{tr('مصدر البحث','Research source')}
     <select className={FIELD} data-testid="noapi-source-select" value={sourceId} onChange={e=>changeSource(e.target.value)}>
@@ -179,7 +189,7 @@ export default function NoApiSourceBridgePanel({onReferencesChange,subject={},di
    {references.slice(-25).map((r,i)=><li key={r.sourceId+'|'+r.sourceUrl+'|'+i}
      className="rounded border border-slate-700 p-2">
      <a href={r.sourceUrl} rel="noopener noreferrer" target="_blank" className="text-sky-300 underline" data-user-content translate="no">
-      {en?BY_ID[r.sourceId].nameEn:BY_ID[r.sourceId].nameAr}
+      {referenceLabel(r)}
      </a>
      <span className="ms-2">{r.observedOn}</span>
      <span className="ms-2" data-user-content translate="no">{[r.city,r.district].filter(Boolean).join(' / ')}</span>

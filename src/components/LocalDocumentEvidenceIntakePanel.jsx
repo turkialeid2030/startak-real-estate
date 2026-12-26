@@ -247,7 +247,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   };
 
   return (
-    <section data-testid="local-document-evidence-intake" data-case-scope={suppliedCaseId||''} dir={dir} className="mx-auto mt-6 w-full max-w-7xl px-4 pb-8 md:px-8">
+    <section data-testid="local-document-evidence-intake" data-case-scope={suppliedCaseId||''} dir={dir} className="mx-auto mt-6 min-w-0 [overflow-wrap:anywhere] w-full max-w-7xl px-4 pb-8 md:px-8">
       <div className="rounded-2xl border border-slate-700/70 bg-[#101a2d] p-4 shadow-2xl shadow-black/20 md:p-5">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="max-w-3xl">
@@ -287,7 +287,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
         {ocrSource&&<div data-testid="local-ocr-controls" className="mt-4 space-y-3 rounded border border-slate-600 p-3 text-xs text-slate-200">
           <p>{isAr?'قراءة ضوئية محلية لصفحة واحدة. تُحمّل ملفات المحرك واللغتين من الموقع نفسه عند الطلب، ولا يُرسل المستند إلى مزود خارجي. الحد: صورة معالجة من 6 ملايين بكسل و60 ثانية؛ قد تفشل الصور الكبيرة أو الرديئة.':'Local single-page OCR. Engine and language assets load from this site on demand; the document is not uploaded to a provider. Limit: 6 million processed pixels and 60 seconds; large or poor images may fail.'}</p>
           <label className="block">{isAr?'رقم صفحة PDF للقراءة الضوئية':'PDF page number for OCR'}<input data-testid="local-ocr-page" className="ms-2 w-24 rounded bg-slate-950 p-2" inputMode="numeric" value={ocrPage} disabled={busy||ocrSource.record.result.format==='IMAGE'} onChange={e=>{setOcrPage(e.target.value);setOcrPreview(null);setRecord(null);publishRecord(null);}}/></label>
-          <fieldset data-testid="local-ocr-layout" disabled={busy}>
+          <fieldset data-testid="local-ocr-layout" className="min-w-0" disabled={busy}>
             <legend className="mb-2">{isAr?'تنسيق النص في الصورة':'Text layout in the image'}</legend>
             <div className="flex flex-wrap gap-2">{[['AUTO',isAr?'تلقائي':'Automatic'],['SINGLE_BLOCK',isAr?'كتلة نص واحدة':'Single text block']].map(([value,label])=><label key={value} className={`inline-flex items-center gap-2 rounded border px-3 py-2 ${ocrLayout===value?'border-amber-500 text-amber-200':'border-slate-600 text-slate-200'}`}><input type="radio" name={ocrLayoutGroup} value={value} checked={ocrLayout===value} className="accent-amber-400" onChange={()=>{setOcrLayout(value);setOcrPreview(null);setRecord(null);setError(null);publishRecord(null);}}/>{label}</label>)}</div>
           </fieldset>
@@ -295,7 +295,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
           <button data-testid="local-ocr-start" type="button" disabled={busy} onClick={startOcr} className="rounded border border-amber-500 px-3 py-2">{isAr?'قراءة الصفحة ضوئيًا':'Read page with local OCR'}</button>
           <p>{isAr?'النص والمواضع تقديرات آلية غير متحققة. درجة ثقة المحرك ليست نسبة دقة؛ يلزم فحص الأرقام والفواصل وترتيب الجداول أمام الأصل. لا يشمل هذا باقي صفحات الملف.':'Text and locations are unverified estimates. Engine confidence is not an accuracy rate. Check numbers, decimal separators and table order against the original. Other pages are not covered.'}</p>
         </div>}
-        {ocrPreview&&<figure data-testid="local-ocr-source-preview" className="mt-4 rounded border border-slate-600 p-3"><figcaption className="mb-2 text-xs text-slate-200">{isAr?'الصفحة المستخدمة في القراءة الضوئية — للمقارنة':'Page used for OCR — compare against this source'}</figcaption><img src={ocrPreview} alt={isAr?'معاينة صفحة المصدر المختارة':'Selected source page preview'} className="mx-auto max-h-[36rem] max-w-full object-contain"/></figure>}
+        {ocrPreview&&<figure data-testid="local-ocr-source-preview" className="mt-4 rounded border border-slate-600 p-3"><figcaption className="mb-2 text-xs text-slate-200">{isAr?'الصفحة المستخدمة في القراءة الضوئية — للمقارنة':'Page used for OCR — compare against this source'}</figcaption><img src={ocrPreview} alt={isAr?'معاينة صفحة المصدر المختارة':'Selected source page preview'} className="mx-auto block h-auto max-h-[36rem] max-w-full object-contain"/></figure>}
         {record?.result?.adapterId==='LOCAL_OCR_PAGE_V1'&&record.result.status==='PARSED'&&<button data-testid="local-ocr-export" type="button" onClick={exportOcr} className="mt-3 rounded border border-sky-600 px-3 py-2 text-xs text-sky-200">{isAr?'تصدير كل النص المستخرج ومواضعه ومراجعه':'Export all extracted text, positions and source references'}</button>}
 
         {error ? (

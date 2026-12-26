@@ -1,0 +1,95 @@
+import React from 'react';
+const {marketReview}=require('../lifecycle/price-value-cost');
+const text={
+ price:['السعر','Price'],value:['القيمة السوقية المقدرة','Appraised market value'],cost:['التكلفة المرجعية','Reference cost'],
+ offer:['عرض بيع','Asking'],bid:['عرض شراء','Bid'],sale:['صفقة منفذة','Executed sale'],
+ construction:['إنشاء','Construction'],total:['إجمالية','Total'],replacement:['إحلال','Replacement'],
+ scope:['أكمل هوية الأصل والموقع والحق','Complete identity, location and rights'],
+ same:['يلزم مرجع مستقل للقيمة عن السعر','Independent value reference needed'],
+ thin:['أقل من خمس صفقات مؤهلة','Under five eligible sales'],wide:['تشتت مرتفع','Wide dispersion'],
+ duplicate:['تكرار العقار أو الصفقة','Duplicate property or trade'],missing:['بيانات ناقصة أو غير صالحة','Missing or invalid data'],
+ self:['الأصل أو الصفقة محل الدراسة','Subject or own transaction'],size:['راجع القائمة بحد ١٠٠ صف','Check list, maximum 100 rows'],
+ notSale:['ليست صفقة منفذة','Not an executed sale'],date:['خارج الفترة السابقة','Outside prior window'],
+ match:['المطابقة أو المساحة غير مقبولة','Mismatch or area outside range'],eligible:['مؤهلة حسابيًا','Eligible for calculation'],
+ safety:['راجع نسبة الأمان','Check safety haircut'],limit:['ينقص سقف التفاوض','Negotiation limit missing'],
+ hurdle:['العائد المطلوب غير متحقق بسعر موجب مفترض','Hurdle not met at positive assumed price'],
+ irr:['العائد الداخلي غير محسوم','IRR unresolved'],buffer:['فوق الحد بعد الأمان','Above buffered maximum'],
+ owner:['فوق سقف التفاوض','Above negotiation limit'],premium:['فوق القيمة المدخلة','Above entered value'],
+ review:['مراجعة المالك مطلوبة','Owner review required']
+};
+const grid='grid gap-3 my-3 sm:grid-cols-2 lg:grid-cols-3';
+const style='w-full min-w-0 rounded bg-slate-800 p-2';
+function metrics(rows,fmt){
+ return <dl className={grid}>{rows.map(([key,label,v])=><div key={key} className="min-w-0">
+  <dt>{label}</dt><dd className="font-bold break-words" data-metric={key} dir="ltr">{v==null?'—':fmt(v)}</dd>
+ </div>)}</dl>;
+}
+export function PriceValueCost({x,change,en,fmt}){
+ const t=(a,b)=>en?b:a,label=k=>t(...text[k]);
+ const m=x.market||{},sales=m.sales||[],r=marketReview(x);
+ const update=patch=>change({...m,...patch});
+ function row(id,item,set){
+  return (k,title,type='text')=>{
+   const props={'data-pvc':id+'-'+k,className:style,value:item[k]??'',
+    onChange:e=>set({...item,[k]:type==='number'?(e.target.value===''?null:Number(e.target.value)):e.target.value})};
+   return <label className="min-w-0">{title}
+    {Array.isArray(type)?<select {...props}><option value="">—</option>{type.map(v=><option key={v} value={v}>{label(v)}</option>)}</select>:
+     <input {...props} autoComplete="off" type={type} step="any" maxLength={160}/>}</label>;
+  };
+ }
+ const field=row('subject',m,v=>change(
+  v.location===m.location&&v.right===m.right?v:{...v,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
+ ));
+ function amounts(f){
+  return <>{f('amount',t('الإجمالي بالريال','Total SAR'),'number')}{f('source',t('مرجع الدليل','Evidence ID'))}
+   {f('date',t('تاريخ القياس أو الصفقة','Effective or sale date'),'date')}</>;
+ }
+ return <details data-pvc-panel="" className="border border-teal-700 p-3 rounded-xl">
+  <summary>{t('السعر والقيمة والتكلفة وجودة المقارنات','Price, value, cost and comparable quality')}</summary>
+  <p>{t('أدخل مبالغ الأصل لنفس الحق ويوم القياس. الفروق ليست أرباحًا. التكلفة المرجعية لا تُضاف إلى التدفقات.','Same subject rights and date. Differences are not profits. Reference cost stays outside cash flows.')}</p>
+  <div className={grid}>{field('location',t('المدينة والحي','City and district'))}{field('right',t('الحق المقيم','Interest valued'))}
+   {field('safety',t('خصم أمان من ميزانية الشراء % ضمن فروض الدراسة','Study purchase budget haircut %'),'number')}</div>
+  {['price','value','cost'].map(k=>{
+   const f=row(k,m[k]||{},v=>update({[k]:k==='value'?{...v,kind:'market'}:v}));
+   return <fieldset key={k}><legend>{label(k)}</legend><div className={grid}>
+    {k!=='value'&&f('kind',t('التصنيف','Category'),k==='price'?['offer','bid','sale']:['construction','replacement','total'])}
+    {amounts(f)}</div></fieldset>;
+  })}
+  {metrics([['gap',t('السعر ناقص القيمة','Price less value'),r.priceGap],['premium',t('الفرق من القيمة %','Gap / value %'),r.premiumPct],
+   ['vc',t('القيمة ناقص التكلفة','Value less cost'),r.valueCost],['pc',t('السعر ناقص التكلفة','Price less cost'),r.priceCost]],fmt)}
+  <p>{t('مؤشر بحثي فقط. يلزم خمس صفقات فريدة خلال ٣٦٥ يومًا قبل القياس بمساحة ضمن ±٢٥٪. يُحجب عند التكرار أو بلوغ نسبة الربيع الأعلى للأدنى ضعفين.','Research only. Five unique sales in prior 365 days, area ±25%. Suppressed on duplicates or Q3/Q1 ≥ 2.')}</p>
+  {sales.map((s,i)=>{
+   const set=v=>update({sales:sales.map((a,j)=>i===j?v:a)});
+   const f=row(i,s,v=>set({...v,matched:false,rightsConfirmed:false}));
+   return <fieldset key={i} className="border-t py-2"><legend>{i+1} · {label(r.checks[i])}</legend>
+    <div className={grid}>{f('kind',t('النوع','Type'),['sale','offer'])}{f('propertyRef',t('مرجع العقار','Property ID'))}
+     {f('area',t('المساحة م²','Area m²'),'number')} {amounts(f)}{f('knownOn',t('تاريخ إتاحة الدليل','Evidence available on'),'date')}</div>
+    <label className="block"><input type="checkbox" checked={!!s.rightsConfirmed} onChange={e=>set({...s,rightsConfirmed:e.target.checked})}/>
+     {t('راجعت حق إعادة استخدام بيانات الصفقة','Reviewed rights to reuse this transaction')}</label>
+    <label><input type="checkbox" checked={!!s.matched} onChange={e=>set({...s,matched:e.target.checked})}/>
+     {t('راجعت تطابق الحي والنوع والاستخدام والحق','District, class, use and rights checked')}</label>
+    <button className="mx-3 underline" type="button" onClick={()=>update({sales:sales.filter((_,j)=>i!==j)})}>{t('إزالة','Remove')}</button>
+   </fieldset>;
+  })}
+  <button type="button" data-add-sale="" className="underline" disabled={sales.length>=100} onClick={()=>update({sales:[...sales,{}]})}>{t('إضافة مقارنة','Add comparable')}</button>
+  {metrics([['count',t('عدد المؤهلة','Eligible'),r.count],['q1',t('الربيع الأول ريال/م²','Q1 SAR/m²'),r.low],['q3',t('الربيع الثالث ريال/م²','Q3 SAR/m²'),r.high],
+   ['ratio','Q3 / Q1',r.spread],['indic',t('وسيط سعر المتر × المساحة','Median rate × area'),r.indication],['diff',t('القيمة ناقص المؤشر','Value less indication'),r.indicationGap]],fmt)}
+  {!!r.issues.length&&<p role="status">{t('يتطلب مراجعة','Review')} · {r.issues.map(label).join(' · ')}</p>}
+ </details>;
+}
+export function Decision({data:d,t,fmt}){
+ return <section data-decision="">
+  <h5>{t('مراجعة الفرضية قبل التمويل بالريال','Unlevered scenario review in SAR')}</h5>
+  {metrics([['outlay',t('الشراء والأعمال والمخصص','Purchase, works and reserve'),d.total],
+   ['budget',t('ميزانية الشراء عند العائد المطلوب','Purchase budget at hurdle'),d.budget],
+   ['safe',t('حد المتر بعد خصم الأمان','Buffered price per m²'),d.safeUnit],
+   ['room',t('المتبقي حتى حد المتر المستهدف','Unit headroom'),d.headroom],
+   ['gapMarket',t('الشراء المفترض ناقص القيمة','Assumed purchase less value'),d.marketGap],
+   ['margin',t('هامش الشراء من الميزانية %','Purchase margin / budget %'),d.marginPct],
+   ['yield',t('صافي دخل سنة كاملة من التكلفة الأولية %','Full-year NOI / outlay %'),d.yieldPct],
+   ['exit',t('أدنى تخارج صافٍ لتحقيق العائد','Minimum net exit for hurdle'),d.exitBreakEven],
+   ...(d.leasable!==null?[['lease',t('تكلفة المتر التأجيري','Outlay per rentable m²'),d.leasable]]:[]),
+   ...(d.pallet!==null?[['pallet',t('تكلفة موقع الطبلية','Outlay per pallet slot'),d.pallet]]:[])],fmt)}
+  <p>{t('القرار معلّق','Decision held')} · {d.holds.map(k=>t(...text[k])).join(' · ')}</p>
+ </section>;
+}

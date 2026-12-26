@@ -2,7 +2,15 @@
 // the original 8 call sites used it (shared:false in every original call).
 // Does not modify window.storage itself in any way.
 function isAvailable() {
-  return typeof window !== 'undefined' && typeof window.storage !== 'undefined' && window.storage !== null;
+  if (typeof window === 'undefined') return false;
+  // Select a provider before any operation. Never replay a failed host
+  // write against a different store, which could split the saved workspace.
+  try {
+    const host = window.storage;
+    return host != null && ['get', 'set', 'delete'].every(key => typeof host[key] === 'function');
+  } catch {
+    return false;
+  }
 }
 async function get(key) {
   const result = await window.storage.get(key, false);

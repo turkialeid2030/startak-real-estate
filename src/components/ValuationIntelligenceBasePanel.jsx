@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import DiagnosticText from './DiagnosticText.jsx';
+const { knownBlockerText, institutionalCountLabel } = require('../app/institutional-valuation-reason-presentation');
 import useConfigurationDraft from './useConfigurationDraft.js';
 import ConfigurationDraftNotice from './ConfigurationDraftNotice.jsx';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, ShieldCheck, XCircle } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp, ShieldCheck, XCircle } from 'lucide-react';
 
 const {
   VALUATION_METHOD,
@@ -84,6 +85,7 @@ const COPY = Object.freeze({
     configError: 'تعذر تطبيق إعدادات التقييم',
     runtimeError: 'تعذر تشغيل طبقة التقييم لهذه الحالة. بقيت الدراسة الأساسية دون تغيير.',
     currentStatus: 'حالة التقييم',
+    preliminaryStatus: 'الحساب أولي والاعتماد المؤسسي معلّق',
     finalValue: 'مؤشر القيمة الحسابي الأولي (غير معتمد)',
     institutionalHold: 'الاعتماد الاستثماري والتقييم المهني والتصدير الرسمي: معلّق',
     institutionalNote: 'لا تمنح الحسابات أو الأدلة التي أدخلها المستخدم صلاحية اعتماد. يلزم التحقق المستقل من هوية العقار ومصادر الأدلة ومراجعة مختص. التقرير الشخصي منفصل.',
@@ -166,6 +168,7 @@ const COPY = Object.freeze({
     configError: 'Valuation configuration could not be applied',
     runtimeError: 'The valuation layer could not run for this case. The base study remains unchanged.',
     currentStatus: 'Valuation status',
+    preliminaryStatus: 'Preliminary calculation pending institutional approval',
     finalValue: 'Preliminary arithmetic indication (not certified)',
     institutionalHold: 'Institutional investment approval, professional appraisal and official export: HOLD',
     institutionalNote: 'Calculations and user-declared evidence confer no approval authority. Independent property identity, source verification and specialist review remain required. Personal research export is separate.',
@@ -268,6 +271,7 @@ function SelectInput({ label, value, onChange, placeholder, options }) {
     <label className="block">
       <div className="text-[11px] mb-1" style={{ color: COLORS.slate }}>{label}</div>
       <select
+        aria-label={label}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="rf-input w-full px-3 py-2 text-xs"
@@ -446,6 +450,18 @@ export default function ValuationIntelligencePanel({
         </div>
       ) : null}
 
+      {/* Specialist holds have no numeric presentation. Keep the reasons visible. */}
+      {!isLegacyOnly && institutionalDecision ? (
+          <div data-testid="valuation-institutional-hold" data-c62-status={institutionalDecision.status} data-decision="HOLD" role="status" className="mt-4 rounded-xl border border-amber-700 p-3 text-xs text-amber-200">
+            <div className="font-semibold">{text.institutionalHold}</div>
+            <p data-testid="institutional-hold-description" className="mt-1">{text.institutionalNote}</p>
+            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary>
+              <p data-testid="institutional-hold-count">{institutionalCountLabel(institutionalDecision.blockers.length,locale)}</p>
+              <ul data-testid="institutional-hold-reasons" className="list-disc ps-4 mt-1">{institutionalDecision.blockers.map((code,index)=>
+                <li key={index}>{knownBlockerText(code,locale) ?? <DiagnosticText locale={locale} code={code}/>}</li>)}</ul></details> : null}
+          </div>
+      ) : null}
+
       {isLegacyOnly ? (
         <div className="mt-4 rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>
           <div className="text-xs font-semibold" style={{ color: COLORS.parchment }}>{text.legacyTitle}</div>
@@ -453,17 +469,14 @@ export default function ValuationIntelligencePanel({
         </div>
       ) : presentation ? (
         <div className="mt-4 space-y-4">
-          <div data-testid="valuation-institutional-hold" data-decision="HOLD" role="status" className="rounded-xl border border-amber-700 p-3 text-xs text-amber-200">
-            <div className="font-semibold">{text.institutionalHold}</div>
-            <p className="mt-1">{text.institutionalNote}</p>
-            {institutionalDecision?.blockers?.length ? <details className="mt-2"><summary>{text.institutionalReasons}</summary><ul className="list-disc ps-4 mt-1">{institutionalDecision.blockers.slice(0,20).map(code=><li key={code}><DiagnosticText locale={locale} code={code}/></li>)}</ul></details> : null}
-          </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>
               <div className="text-[10px] mb-1" style={{ color: COLORS.slateDim }}>{text.currentStatus}</div>
-              <div className="text-xs font-semibold flex items-center gap-2" style={{ color: presentation.readyForDecisionControl ? COLORS.positive : COLORS.caution }}>
-                {presentation.readyForDecisionControl ? <CheckCircle2 size={14} /> : <AlertTriangle size={14} />}
-                {getValuationEngineStatusLabel(locale, presentation.engineStatus)}
+              <div className="text-xs font-semibold flex items-center gap-2" style={{ color: COLORS.caution }}>
+                <AlertTriangle size={14} />
+                {presentation.readyForDecisionControl
+                  ? text.preliminaryStatus
+                  : getValuationEngineStatusLabel(locale, presentation.engineStatus)}
               </div>
             </div>
             <div className="rounded-xl px-3 py-3" style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.hairlineSoft}` }}>

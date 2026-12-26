@@ -295,6 +295,22 @@ async function main({ postgresPool } = {}) {
       for(const suffix of ['committee','reporting','decision-intelligence'])assert.strictEqual((await req({route:adminPath+'/'+suffix,token:admin})).code,404);
       const r=await req({route:adminPath,token:admin});assert.strictEqual(r.body.data.version,1);assert.strictEqual(r.body.data.history.length,1);
     });
+    // B16: verified role attribution cannot be replaced by caller metadata.
+    await check('HTTP-JWT-E2E-29-verified-role-attribution',async()=>{
+      const initial=await req({token:a});
+      assert.strictEqual(initial.code,200);
+      const version=initial.body.data.version;
+      for(const actorRole of ['ADMIN','IC_MEMBER','APPROVER','SELF_ASSERTED_ANALYST','',42,['ANALYST']]){
+        const denied=await req({token:a,method:'PUT',body:savePayload('owner-a','B16-ROLE-DENY',
+          {attribution:{actorId:'owner-a',actorRole,source:'IN_APP'}},version)});
+        assert.strictEqual(denied.code,400);
+        assert.strictEqual(denied.body.error.code,'WORKSPACE_ATTRIBUTION_MISMATCH');
+      }
+      const unchanged=await req({token:a});
+      assert.deepStrictEqual(unchanged.body.data,initial.body.data);
+      assert.strictEqual(unchanged.body.data.workspace.attribution.actorRole,'ANALYST');
+      assert.strictEqual(unchanged.body.data.workspace.authority.transactionAuthorized,false);
+    });
     if (postgresPool) {
       console.log('AUTHENTICATED_WORKSPACE_HTTP_POSTGRES_E2E: PASS checks=' + checks + ' real_database=true synthetic_identity=true production=false');
     } else {

@@ -85,6 +85,12 @@ async function main(){
   fs.writeFileSync(filename,original,'utf8');changed=false;
   await expect(universe.locator('h3')).toContainText(before,{timeout:30000});
   assert.equal(loads,loadsBefore,'restore also must HMR without document reload');
+  // A working selector alone can hide a rejected lazy import in another boundary.
+  for(const id of ['local-income-review','local-financing-review','local-depreciation-review',
+   'local-market-indicator-review','local-policy-shock-review','local-asset-efficiency',
+   'local-urban-growth-review','local-supplemental-research']){
+   await expect(page.getByTestId(id)).toHaveCount(1,{timeout:30000});
+  }
   assert.deepEqual(pageErrors,[],'browser JavaScript errors '+logs.slice(-800));
   assert(!consoleErrors.some(x=>/require is not defined|hotUpdate|environments/i.test(x)),
    'native plugin error '+consoleErrors.join('; ').slice(-800)+' '+logs.slice(-500));

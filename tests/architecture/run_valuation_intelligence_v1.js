@@ -240,3 +240,34 @@ assert.strictEqual(
 console.log('VALUATION_INTELLIGENCE_V1=PASS');
 console.log('NO_PROJECT_NAME_ROUTING=PASS');
 console.log('RECONCILIATION_FAIL_CLOSED=PASS');
+
+
+// Batched financial trust-boundary regression: date comparability,
+// forged status/values, exact weight policy and underflow in legacy residual.
+const batchWeights={
+  [VALUATION_METHOD.MARKET_COMPARABLE]:0.6,
+  [VALUATION_METHOD.COST_DEPRECIATED_REPLACEMENT]:0.4,
+};
+const runBatch=(indications,methodWeights=batchWeights)=>reconcileValuationIndications({indications,methodWeights,dispersionThreshold:0.2});
+const holdBatch=(result,status)=>{assert.equal(result.status,status);assert.equal(result.reconciledValue,null);};
+for(const d of [null,'2026-02-30','2026-08-31T00:00:00','2026-08-31T00:00:00.001Z','2026-09-01']){
+  holdBatch(runBatch([r1,{...r2,valuationDate:d}]),RECONCILIATION_STATUS.HOLD_DATE_MISMATCH);
+}
+const equivalentBatch=runBatch([r1,{...r2,valuationDate:'2026-08-31T03:00:00+03:00'}]);
+assert.equal(equivalentBatch.status,RECONCILIATION_STATUS.QUALIFIED);
+approx(equivalentBatch.reconciledValue,1040000);
+for(const patch of [{value:'1100000'},{value:NaN},{value:Infinity},{method:'UNSUPPORTED'},{basis:'UNSUPPORTED'},{currency:''},{evidence:null},{evidence:[{...r2.evidence[0],status:INPUT_STATUS.CONFLICT}]}]){
+  holdBatch(runBatch([r1,{...r2,...patch}]),RECONCILIATION_STATUS.HOLD_INPUT_METHOD);
+}
+holdBatch(runBatch([r1,r2],{...batchWeights,UNUSED:0.1}),RECONCILIATION_STATUS.HOLD_POLICY_REQUIRED);
+let batchReads=0;
+const unsafeWeights=Object.defineProperty({...batchWeights},VALUATION_METHOD.MARKET_COMPARABLE,{enumerable:true,get(){batchReads++;return 0.6;}});
+holdBatch(runBatch([r1,r2],unsafeWeights),RECONCILIATION_STATUS.HOLD_POLICY_REQUIRED);
+assert.equal(batchReads,0);
+assert.throws(()=>calculateResidualLandValue({
+ completedAssetValue:10000000,developmentCosts:5000000,developmentYears:1000000,discountRate:0.1,
+ completedValueEvidence:ev('completedValue'),developmentCostEvidence:ev('developmentCosts'),discountRateEvidence:ev('discountRate'),
+}),/RESIDUAL_DISCOUNT_FACTOR_OUT_OF_RANGE/);
+const {assessMarketComparableDecisionReadiness}=require('../../src/valuation-intelligence');
+assert.throws(()=>assessMarketComparableDecisionReadiness({comparables:[comp1,comp2],basis:'UNSUPPORTED',valuationDate:'2026-08-31'}),/MARKET_COMPARABLE_DECISION_BASIS_INVALID/);
+console.log('VALUATION_BATCH_BOUNDARY_HARDENING=PASS negative=17 positive=1 synthetic=true');

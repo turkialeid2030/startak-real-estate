@@ -29,7 +29,8 @@ async function main() {
   const roleFlags = (await runtime.query("SELECT current_user AS role,rolsuper,rolbypassrls FROM pg_roles WHERE rolname=current_user")).rows[0];
   assert.equal(roleFlags.role,role);assert.equal(roleFlags.rolsuper,false);assert.equal(roleFlags.rolbypassrls,false);
   const checks = await runHttpAcceptance({postgresPool:runtime});
-  assert.equal(checks,28);
+  // Includes B16 verified-role attribution and unchanged-record assertion.
+  assert.equal(checks,29);
   assert.equal((await runtime.query('SELECT count(*)::int AS n FROM public.canonical_workspaces')).rows[0].n,0);
   await runtime.end(); runtime=null;
   runtime=new Pool({...config,user:role,max:1});

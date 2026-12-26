@@ -20,9 +20,26 @@ const opts={storage,dealId:deal.id,propertyRef:scope.propertyRef,passphrase:'syn
  await assert.rejects(()=>load({...opts,isCurrent:()=>++currentChecks===1}),/SCOPE_OR_STORAGE_CHANGED/);
  assert.equal(map.get(key),first);
  console.log('CUSTODY_LOAD_CANCELLATION=PASS module=depreciation checks=3');
- for(const secret of [scope.propertyRef,opts.passphrase,'1250000','allocations','SYNTH-CAUSE'])assert.equal(first.includes(secret),false);
+ // A decimal substring such as 1250000 can also occur in random hex.
+ // Validate the entire serialized envelope instead of searching binary fields for digits.
+ const stored=JSON.parse(first);
+ const {kind,salt,iv,cipher}=stored;
+ assert.equal(kind,'C59_LOCAL_ENCRYPTED_DRAFT_V1');
+ assert.equal(first,JSON.stringify({kind,salt,iv,cipher}),'Unexpected plaintext or duplicate fields');
+ assert.equal(salt.length,32);
+ assert.equal(iv.length,24);
+ for(const field of [salt,iv,cipher]){
+  assert.equal(typeof field,'string');
+  assert.match(field,/^[0-9a-f]+$/);
+ }
+ for(const secret of [scope.propertyRef,opts.passphrase,'allocations','SYNTH-CAUSE'])assert.equal(first.includes(secret),false);
  assert.equal(map.get('deals-index'),index);assert.equal(map.get('deal:'+deal.id),JSON.stringify(deal));
  const result=await load(opts);assert.equal(result.found,true);assert.equal(result.result.costApproachValueIndicationSar,1250000);
+ // AES-GCM stores just the canonical payload plus the default 16-byte tag.
+ const {packet,allocations,omissionReviews,ageLifeChecks=[]}=JSON.parse(opts.text);
+ const expectedPayload=JSON.stringify({packet,allocations,omissionReviews,ageLifeChecks});
+ assert.equal(result.text,expectedPayload);
+ assert.equal(cipher.length,2*(Buffer.byteLength(expectedPayload,'utf8')+16));
  assert.equal(result.result.transactionAuthorized,false);assert.equal(JSON.parse(result.text).report,undefined);
  await assert.rejects(()=>save(opts),/CONFIRM_OVERWRITE/);
  await assert.rejects(()=>load({...opts,passphrase:'incorrect-passphrase'}),/UNLOCK_FAILED/);

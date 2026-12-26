@@ -1,3 +1,7 @@
+import BlankStudy from '../components/BlankStudy.jsx';
+const { workspaceOrigin, originForCopy } = require('./workspace-origin');
+import LandDevelopmentInstitutionalNotice from "../components/LandDevelopmentInstitutionalNotice.jsx";
+import AcquisitionIncidenceReviewPanel from "../components/AcquisitionIncidenceReviewPanel.jsx";
 import RentalCalendarPanel from "../components/RentalCalendarPanel.jsx";
 import CapitalizationBasisPanel from "../components/CapitalizationBasisPanel.jsx";
 import InputProvenancePanel from "../components/InputProvenancePanel.jsx";
@@ -124,6 +128,7 @@ const { useLocale } = require('../i18n/LocaleContext.js');
 const { getVerdictLabel, getBuildingPermitStatusLabel, BUILDING_PERMIT_STATUS_PRESENTATION_KEYS, getLeaseStatusLabel, LEASE_STATUS_PRESENTATION_KEYS, getBuildingTypeLabel, BUILDING_TYPE_PRESENTATION_KEYS, getFinancingStructureLabel, FINANCING_STRUCTURE_PRESENTATION_KEYS, getDealDisplayName, getProjectTitleDisplay } = require('../i18n/domain-presentation.js');
 const arDict = require('../i18n/locales/ar-SA.js');
 const enDict = require('../i18n/locales/en.js');
+const {prepareAcquisitionResearchCopy}=require('./acquisition-incidence-review-packet');
 const { validateSavedDealRecord } = require('../validation/saved-deal-schema.js');
 const { validateEngineInputs } = require('../validation/numeric-safety.js');
 const {buildCurrentExportPayload,restoreBackupPayload,saveNewSavedDeal,updateSavedDealRecord,removeSavedDealRecord,initializeSavedDealsStorage,readCurrentSavedDealsIndex,readSavedDealRecord,parseBackupText,serializeBackup,MAX_BACKUP_BYTES}=require('../storage/saved-deals-backup.js');
@@ -917,6 +922,31 @@ function DashboardTab({ mode, inputs, results, inputValid = true }) {
 // ============================================================
 // CASH FLOW TAB
 // ============================================================
+function FinancialMethodology({mode, results}) {
+  const { locale, t } = useLocale();
+  const { getAboutMethodology } = require('../decision-governance/model-card');
+  const { buildCashflowTimingConvention } = require('../engines/financial/timing-conventions');
+  const about = getAboutMethodology(locale);
+  let timing;
+  if (results?.timingBasis && ['building', 'land'].includes(mode)) {
+    try {
+      timing = buildCashflowTimingConvention({
+        studyType: mode === 'building' ? STUDY_TYPE.EXISTING_BUILDING : STUDY_TYPE.LAND_DEVELOPMENT,
+        result: results,
+      });
+    } catch (error) {
+      if (error.message !== 'TIMING_BASIS_MISMATCH') throw error;
+    }
+  }
+  return <details data-testid="cashflow-methodology" className="mb-4 rounded-lg border border-slate-600 p-3 text-sm leading-relaxed">
+    <summary className="cursor-pointer">{t('cashFlow.timingTitle')}</summary>
+    <p className="mt-2">{timing ? timing.disclosure[locale] ?? timing.disclosure.ar
+      : t('cashFlow.timingUnavailable')}</p>
+    <p className="mt-2">{about.notice}</p>
+    <p>{t('cashFlow.methodVersion')} <bdi translate="no">{about.modelVersion}</bdi></p>
+  </details>;
+}
+
 function CashFlowTab({ mode, inputs, results, zakatCase }) {
   const { t } = useLocale();
   // R7: fmtSAR() is the global formatter, hardcoded to "ريال" -- it has no
@@ -967,6 +997,7 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
         <FinancialChartLoader kind="cashflow" values={activeCashflows} colors={COLORS} format={v=>(v<0?"-":"")+Math.round(Math.abs(v)).toLocaleString("en-US")} chartProps={{cashflows:activeCashflows,COLORS,isFiniteNumber}}/>
       </MetricGroup>
       <MetricGroup eyebrow={t("cashFlow.tableEyebrow")} title={t("cashFlow.tableTitle")}>
+        <FinancialMethodology mode={mode} results={results} />
         <CashFlowTable cashflows={activeCashflows} />
       </MetricGroup>
       <ZakatCashFlowPanel
@@ -1396,13 +1427,20 @@ function storageFailureMessage(error, fallback) {
 // ============================================================
 // SAVED DEALS PANEL (multi-deal persistence)
 // ============================================================
+const LocalWorkflowReview = React.lazy(() => import('../components/LocalWorkflowReview.jsx'));
+const SavedDecisionReview = React.lazy(() => import('../components/SavedDecisionReview.jsx'));
 function DealsPanel({
+  storageProvider,
   open, onClose, savedDeals, dealsLoading, activeDealId, mode,
-  onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
+  origin, onLoadBuiltIn, onLoadDeal, onDeleteDeal, onSaveNew, onUpdateActive,
   saveNameInput, setSaveNameInput, savingInProgress: storageBusy, dealsError,
   onExportBackup, onImportBackup, backupMessage, restoreRecoveryRequired,
 }) {
   const { t, locale } = useLocale();
+  const [blankMode,setBlankMode] = useState(null);
+  const [convertDemo,setConvertDemo] = useState(false);
+  const [localReview,setLocalReview] = useState(false);
+  const [reviewDeal,setReviewDeal] = useState(null);
   if (!open) return null;
   const savingInProgress=storageBusy||dealsLoading;
   const handleKeyDown = (e) => { if (e.key === "Escape") onClose(); };
@@ -1429,6 +1467,31 @@ function DealsPanel({
           </button>
         </div>
 
+        {blankMode ? (
+          <BlankStudy mode={blankMode} template={blankMode==='land'?DEFAULT_LAND_INPUTS:DEFAULT_BUILDING_INPUTS}
+            onBack={()=>setBlankMode(null)} onOpen={onLoadBuiltIn} />
+        ) : localReview ? (
+          <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
+            <LocalWorkflowReview locale={locale} onBack={()=>setLocalReview(false)} />
+          </React.Suspense>
+        ) : reviewDeal ? (
+          <React.Suspense fallback={<div role="status">{t("savedDeals.loading")}</div>}>
+            <SavedDecisionReview key={reviewDeal.id} deal={reviewDeal} provider={storageProvider}
+              locale={locale} onBack={()=>setReviewDeal(null)} />
+          </React.Suspense>
+        ) : <>
+        <div className="flex gap-2 mb-3">
+          {['building','land'].map(kind=><button key={kind} type="button" disabled={savingInProgress}
+            data-testid={'new-blank-'+kind} className="flex-1 p-2 border rounded-lg text-xs"
+            style={{color:COLORS.parchment,borderColor:COLORS.brassDim}} onClick={()=>setBlankMode(kind)}>
+            {kind==='land' ? t('savedDeals.blankLand') : t('savedDeals.blankBuilding')}
+          </button>)}
+        </div>
+        <button type="button" data-testid="open-workflow-review" disabled={savingInProgress}
+          className="w-full mb-4 p-3 rounded-xl border text-sm font-semibold"
+          style={{ color: COLORS.brass, borderColor: COLORS.hairline }} onClick={()=>setLocalReview(true)}>
+          {locale==="en" ? "Review a local study or qualification file" : "مراجعة ملف دراسة أو تأهيل محليًا"}
+        </button>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.referenceStudies")}</div>
         <div className="flex gap-2 mb-5">
           <button
@@ -1474,6 +1537,11 @@ function DealsPanel({
                   {d.mode === "building" ? <Building2 size={13} style={{ color: COLORS.slate }} /> : <Landmark size={13} style={{ color: COLORS.slate }} />}
                   <span data-user-content translate="no" dir="auto">{getDealDisplayName(d, t)}</span>
                 </button>
+                {d.mode === "building" && <button type="button" disabled={savingInProgress||restoreRecoveryRequired}
+                  data-testid="review-saved-decision" onClick={()=>setReviewDeal(d)}
+                  className="shrink-0 rounded-lg border border-slate-600 px-2 py-2 text-xs text-slate-100">
+                  {locale==="en"?"Review":"مراجعة"}
+                </button>}
                 <button type="button" disabled={savingInProgress||restoreRecoveryRequired} onClick={() => onDeleteDeal(d.id)} aria-label={t("globalApp.deleteDeal")} style={{ color: COLORS.negative }}>
                   <Trash2 size={14} />
                 </button>
@@ -1498,6 +1566,15 @@ function DealsPanel({
         </div>
         <div className="text-[10px] leading-relaxed mb-3" style={{ color: COLORS.slateDim }}>{t("savedDeals.durabilityDisclosure")}</div>
         <div className="text-[10px] tracking-widest mb-2" style={{ color: COLORS.brass }}>{t("savedDeals.saveSectionTitle")}</div>
+        {origin==='DEMO' && <div data-testid="demo-origin" className="text-xs mb-3" style={{color:COLORS.parchment}}>
+          <p>{t('savedDeals.demoNotice')}</p>
+          <label className="flex gap-2 mt-2 items-center">
+            <input type="checkbox" data-testid="convert-demo" disabled={savingInProgress || restoreRecoveryRequired}
+              checked={convertDemo} onChange={e=>setConvertDemo(e.target.checked)}/>
+            {t('savedDeals.confirmCopy')}
+          </label>
+        </div>}
+        {origin==='CONVERTED_DEMO' && <p data-testid="converted-origin" className="text-xs mb-2" style={{color:COLORS.parchment}}>{t('savedDeals.convertedNotice')}</p>}
         <div className="flex gap-2">
           <input
             type="text"
@@ -1509,7 +1586,7 @@ function DealsPanel({
           />
           <button
             type="button"
-            onClick={onSaveNew}
+            onClick={()=>onSaveNew(convertDemo)}
             disabled={savingInProgress || restoreRecoveryRequired || !saveNameInput.trim()}
             className="px-3.5 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5"
             style={{ background: COLORS.brass, color: COLORS.ink, opacity: savingInProgress || !saveNameInput.trim() ? 0.5 : 1 }}
@@ -1521,7 +1598,7 @@ function DealsPanel({
           <button
             type="button"
             onClick={onUpdateActive}
-            disabled={savingInProgress||restoreRecoveryRequired}
+            disabled={convertDemo||savingInProgress||restoreRecoveryRequired}
             className="w-full mt-2 px-3 py-2 rounded-lg text-xs font-medium"
             style={{ background: COLORS.panelRaised, border: `1px solid ${COLORS.brassDim}`, color: COLORS.brass }}
           >
@@ -1531,6 +1608,7 @@ function DealsPanel({
         <div className="text-[10px] mt-3 leading-relaxed" style={{ color: COLORS.slateDim }}>
           {t("savedDeals.saveNote")}
         </div>
+        </>}
       </div>
     </div>
   );
@@ -1686,6 +1764,8 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
   const [dealsLoading, setDealsLoading] = useState(true);
   const [activeDealId, setActiveDealId] = useState(null);
   const [dealsPanelOpen, setDealsPanelOpen] = useState(false);
+  const [origins,setOrigins] = useState({building:'DEMO',land:'DEMO'});
+  const setOrigin = (kind, origin) => setOrigins(previous=>({...previous,[kind]:origin}));
   const [saveNameInput, setSaveNameInput] = useState("");
   const [savingInProgress, setSavingInProgress] = useState(false);
   const savedOperationRef=useRef(false),restoreRecoveryRef=useRef(false);
@@ -1771,19 +1851,21 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     })();
   }, []);
 
-  const loadBuiltIn = (builtInMode) => {
+  const loadBuiltIn = (builtInMode, blankWorkspace = null) => {
     if(savedOperationRef.current)return;
     if (builtInMode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
     setMode(builtInMode);
+    setSaveNameInput('');
+    setOrigin(builtInMode, blankWorkspace ? 'NEW' : 'DEMO');
     setProvenanceByMode(current=>({...current,[builtInMode]:null}));
     setRentalByMode(current=>({...current,[builtInMode]:null}));
     setAssumptionRegistryByMode(current=>({...current,[builtInMode]:null}));
     if (builtInMode === UI_MODE.BUILDING) {
-      const workspace = createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
+      const workspace = blankWorkspace ?? createUiWorkspace({ mode: UI_MODE.BUILDING, defaultInputs: DEFAULT_BUILDING_INPUTS });
       setBuildingInputs(workspace.inputs);
       setBuildingAssumptionModelVersion(workspace.assumptionModelVersion);
     } else {
-      const workspace = createUiWorkspace({ mode: UI_MODE.LAND, defaultInputs: DEFAULT_LAND_INPUTS });
+      const workspace = blankWorkspace ?? createUiWorkspace({ mode: UI_MODE.LAND, defaultInputs: DEFAULT_LAND_INPUTS });
       setLandInputs(workspace.inputs);
       setLandAssumptionModelVersion(workspace.assumptionModelVersion);
     }
@@ -1814,6 +1896,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
       });
       if (hydrated.mode !== mode) modeContexts.current[mode] = { activeDealId, zakatCase };
       setMode(hydrated.mode);
+      setOrigin(hydrated.mode,workspaceOrigin(record));
       setProvenanceByMode(current=>({...current,[hydrated.mode]:record.inputProvenance||null}));
       setRentalByMode(current=>({...current,[hydrated.mode]:record.rentalContext||null}));
       setAssumptionRegistryByMode(current=>({...current,[hydrated.mode]:hydrated.assumptionRegistry}));
@@ -1907,7 +1990,18 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     }
   };
 
-  const saveCurrentAsNewDeal = async () => {
+  const saveIncidenceResearchCopy=async request=>{
+    if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)throw Object.assign(Error('STORAGE_BUSY_OR_RECOVERY_REQUIRED'),{code:'STORAGE_BUSY_OR_RECOVERY_REQUIRED'});
+    // The request is produced by the current local review panel. No update
+    // path is called and the active study is not replaced.
+    const candidate=prepareAcquisitionResearchCopy({...request,id:'incidence_'+Date.now()});
+    savedOperationRef.current=true;setSavingInProgress(true);
+    try{const saved=await saveNewSavedDeal(candidate.record,storageProvider);setSavedDeals(saved.index);return saved;}
+    catch(e){if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}throw e;}
+    finally{savedOperationRef.current=false;setSavingInProgress(false);}
+  };
+
+  const saveCurrentAsNewDeal = async (confirmCopy = false) => {
     if(dealsLoading||savedOperationRef.current||restoreRecoveryRef.current)return;
     const name = saveNameInput.trim();
     if (!name) return;
@@ -1931,10 +2025,12 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     savedOperationRef.current=true;setSavingInProgress(true);
     setDealsError(null);setBackupMessage(null);
     try {
-      const record=recordWithExtensions(prepareNewUiDealForSave({id:"deal_"+Date.now(),name,mode,inputs,savedAt:new Date().toISOString()}));
+      const nextOrigin=originForCopy(origins[mode],confirmCopy);
+      const record=recordWithExtensions(prepareNewUiDealForSave({id:"deal_"+Date.now(),name,mode,inputs,savedAt:new Date().toISOString(),workspaceOrigin:nextOrigin}));
       const {id,index:newIndex}=await saveNewSavedDeal(record,storageProvider);
       setSavedDeals(newIndex);
       setActiveDealId(id);
+      setOrigin(mode,nextOrigin);
       setSaveNameInput("");
     } catch (e) {
       if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
@@ -1959,7 +2055,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
     savedOperationRef.current=true;setSavingInProgress(true);
     setDealsError(null);setBackupMessage(null);
     try {
-      const newIndex=await updateSavedDealRecord(activeDealId,existing=>recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion)),storageProvider);
+      const newIndex=await updateSavedDealRecord(activeDealId,existing=>recordWithExtensions(prepareUpdatedUiDealForSave({ id: activeDealId, workspaceOrigin:workspaceOrigin(existing), name: existing ? existing.name : "صفقة", mode, inputs, savedAt: new Date().toISOString() }, assumptionModelVersion)),storageProvider);
       setSavedDeals(newIndex);
     } catch (e) {
       if(e.reasonCode==='RESTORE_RECOVERY_REQUIRED'){restoreRecoveryRef.current=true;setRestoreRecoveryRequired(true);}
@@ -2054,6 +2150,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
   };
 
   const resetCurrent = () => {
+    if (!activeDealId) setOrigin(mode, "DEMO");
     setZakatCase(null);
     if(!activeDealId){setProvenanceByMode(current=>({...current,[mode]:null}));setRentalByMode(current=>({...current,[mode]:null}));}
     if (activeDealId) {
@@ -2139,7 +2236,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             <ModeSwitch mode={mode} setMode={switchStudyMode} />
             <button
               type="button"
-              onClick={() => setDealsPanelOpen(true)}
+              data-testid="open-saved-deals" onClick={() => setDealsPanelOpen(true)}
               title={t("actions.savedDeals")}
               aria-label={t("actions.savedDeals")}
               className="relative p-2.5 rounded-xl"
@@ -2169,13 +2266,14 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
         </header>
 
         <div className="owner-advanced-only">
-        <DealsPanel
+        <DealsPanel key={JSON.stringify([dealsPanelOpen,mode,activeDealId,origins[mode]])} storageProvider={storageProvider}
           open={dealsPanelOpen}
           onClose={() => setDealsPanelOpen(false)}
           savedDeals={savedDeals}
           dealsLoading={dealsLoading}
           activeDealId={activeDealId}
           mode={mode}
+          origin={origins[mode]}
           onLoadBuiltIn={loadBuiltIn}
           onLoadDeal={loadDeal}
           onDeleteDeal={deleteDeal}
@@ -2256,11 +2354,13 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             )}
             <CapitalizationBasisPanel mode={mode} inputs={inputs} onChange={basis=>(mode==='building'?setBuildingInputs:setLandInputs)(current=>({...current,marketCapNoiBasis:basis}))}/>
             <RentalCalendarPanel key={`${mode}:${activeDealId||"draft"}`} mode={mode} inputs={inputs} result={results} context={rentalContext} onChange={next=>setRentalByMode(current=>({...current,[mode]:next}))}/>
+            {activeValidationError?.rule==='ACQUISITION_INCIDENCE_MIGRATION_REQUIRED'?<AcquisitionIncidenceReviewPanel key={mode+':'+(activeDealId||'draft')} onSaveResearchCopy={saveIncidenceResearchCopy} record={{id:activeDealId||'unsaved-review',name:activeDealName||'',mode,inputs,workspaceOrigin:origins[mode],assumptionModelVersion,...(activeAssumptionRegistry!=null?{assumptionRegistry:activeAssumptionRegistry}:{}),...(inputProvenance?{inputProvenance}:{})}}/>:null}
             <InputProvenancePanel key={mode} mode={mode} inputs={inputs} provenance={inputProvenance} onChange={next=>setProvenanceByMode(current=>({...current,[mode]:next}))}/>
             <ZakatInputSection zakatCase={zakatCase} setZakatCase={setZakatCase} />
           </aside>
 
           <main className="lg:col-span-7">
+            <LandDevelopmentInstitutionalNotice mode={mode} locale={locale} />
             {activeValidationError ? (
               <div className="rounded-2xl mb-3 px-4 py-3" style={{ background: "rgba(220,80,80,0.12)", border: "1px solid rgba(220,80,80,0.4)" }}>
                 <div className="text-sm font-semibold" style={{ color: "#e08080" }}>{t("validationDisclosure.title")}</div>

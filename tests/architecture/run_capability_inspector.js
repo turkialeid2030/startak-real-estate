@@ -4,8 +4,26 @@ const registry = require('../../src/registries/capability-registry.json');
 const cases = [
   { id: 'CAP-FINANCIAL-ENGINE', expectedStatus: 'VERIFIED_IMPLEMENTED' },
   { id: 'CAP-INVESTMENT-CASE', expectedStatus: 'FOUNDATION_ONLY' },
-  { id: 'CAP-GEO', expectedStatus: 'NOT_IMPLEMENTED' },
+  { id: 'CAP-GEO', expectedStatus: 'FOUNDATION_ONLY' },
+  { id: 'CAP-SAUDI-LIVE-CONNECTORS', expectedStatus: 'NOT_IMPLEMENTED' },
+  { id: 'CAP-BIM', expectedStatus: 'NOT_IMPLEMENTED' },
 ];
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../..');
+const suite = require('../../tools/regression-test-discovery').discoverRegressionTests(root);
+const registered = new Set(suite.map(t => t.split(path.sep).join('/')));
+for (const suffix of ["NAVIGATION", "GEO", "DUE-DILIGENCE", "REGULATORY-INTEL", "AI-DECISION", "PORTFOLIO-INTEL", "IC-WORKFLOW", "MONTE-CARLO", "EXCEL-INTEL", "PROD-AUTH", "PROD-DB", "PROD-RLS"]) {
+  const id = 'CAP-' + suffix;
+  const view = getCapabilityView(id);
+  assert.equal(view.implementation_status, 'FOUNDATION_ONLY', id);
+  assert.equal(isCurrentlyUsable(id), false, id);
+  assert.ok(fs.statSync(path.join(root, view.module)).isFile(), id);
+  assert.ok(registered.has(view.test_status), id);
+  assert.ok(view.evidence.trim() && view.limitations.trim(), id);
+}
 
 let mismatches = 0, availabilityFabrications = 0;
 for (const c of cases) {

@@ -159,6 +159,9 @@ module.exports = {
     varExitCapRate: "Exit Capitalization Rate",
   },
   cashFlow: {
+    timingTitle: "How cash flows are timed",
+    methodVersion: "Decision methodology version",
+    timingUnavailable: "Timing could not be confirmed for this result.",
     sectionTitle: "Cash Flow Analysis",
     descBuilding: "Year 0 = outflow equal to total purchase cost. Subsequent years = net operating income, with net sale proceeds added in the final year.",
     descLand: "Year 0 = land purchase. Construction years = outflow (construction cost distributed across them). Operating years = net income, with net exit proceeds added in the final year.",
@@ -374,6 +377,11 @@ module.exports = {
     sectionCombined2And3: "Sections Two and Three",
   },
   savedDeals: {
+    blankBuilding: "Blank building study",
+    blankLand: "Blank land study",
+    demoNotice: "This example stays a demo unless you confirm a separate copy.",
+    confirmCopy: "I reviewed the inputs and want to save a separate copy of this example.",
+    convertedNotice: "Copied from a demo. Inputs have not been independently verified.",
     panelTitle: "Deals",
     referenceStudies: "Reference Studies",
     builtinBuilding: "Abu Bakr Al-Siddiq Building",

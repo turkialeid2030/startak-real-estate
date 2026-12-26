@@ -205,3 +205,30 @@ console.log(`WAVE_12A_PROFESSIONAL_INCOME_NOI=PASS checks=${checks}`);
  function reject53(source,methodDraft=capDraft53){const o=evaluateSourceInputReplay({...replay53,sourceRebuildsByIndicationId:{...replay53.sourceRebuildsByIndicationId,CAP:{methodInputDraft:methodDraft,incomeSource:source}}});equal(o.status,'HOLD_SOURCE_INPUT_REPLAY',JSON.stringify(o.blockers));equal(o.traces.length,0,'no partial source trace');}
  reject53({...source53,leaseRecords:[]});reject53({...source53,leaseRecords:[{...originalLeaseRecords[0],contractedAnnualRentSarAsOfDate:1}]});reject53({...source53,rentRollSnapshot:{...originalRentRoll,annualContractRentSar:1}});reject53({...source53,forecastDraft:{...source53.forecastDraft,forecastPeriods:[period2]}});reject53(source53,{...capDraft53,professionalNoiResult:result});reject53(source53,{...capDraft53,preparedAt:'2026-09-03'});reject53(source53,{...capDraft53,marketCapRateInput:{...capDraft53.marketCapRateInput,value:0.5}});reject53({...source53,forecastDraft:{...source53.forecastDraft,incomeEvidencePacket:evidence}});
  console.log('V653_INCOME_SOURCE_REPLAY=PASS synthetic=true sourceAuthority=false');
+
+
+// Strict time parsing and JSON trust boundary, independent of digest.
+for(const date of ['2026-09-01T00:00:00','2026-02-30','2026-09-01T00:00:00.0001Z']){
+ throws(()=>createIncomeForecastPeriod({...period1,startDate:date}),/valid date\/time/,'invalid period start rejected');
+}
+let forecastReads=0;
+const unsafeForecast=Object.defineProperty({...packet},'professionalIncomeForecastInputHashSha256',{enumerable:true,get(){forecastReads++;return packet.professionalIncomeForecastInputHashSha256;}});
+equal(verifyProfessionalIncomeForecastInputIntegrity(unsafeForecast),false,'unsafe packet rejected');
+equal(forecastReads,0,'no accessor evaluation');
+equal(verifyProfessionalIncomeForecastInputIntegrity(JSON.parse(JSON.stringify(packet))),true,'valid JSON roundtrip');
+console.log('W12A_STRICT_INCOME_BOUNDARY=PASS negative=4 positive=1');
+// RE-FIN integration: invoke actual native engine through the export adapter.
+{
+  const {exportUnifiedNoi}=require('../../integrations/zovo/startak-noi-adapter');
+  const a=exportUnifiedNoi(packet);
+  assert.strictEqual(a.status,'REFERENCE_ONLY');
+  assert.strictEqual(a.periods[0].noi,817575);
+  assert.strictEqual(a.periods[0].income_after_reserve,797575);
+  assert.strictEqual(a.vacancy_basis,'PGI');
+  assert.strictEqual(a.transaction_authorized,false);
+  assert.strictEqual(exportUnifiedNoi(null).status,'HOLD');
+  const b=exportUnifiedNoi(buildPacket(evidence,[period1,period2],NOI_CONVENTION.AFTER_REPLACEMENT_RESERVE,'RE-FIN-AFTER'));
+  assert.strictEqual(b.periods[0].noi,a.periods[0].noi);
+  assert.strictEqual(b.periods[0].income_after_reserve,a.periods[0].income_after_reserve);
+  console.log('RE-FIN native adapter: 8 assertions passed');
+}

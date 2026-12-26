@@ -186,6 +186,24 @@ function validateEngineInputs(inputs, options = {}) {
       'Engine inputs are required and must be a valid object');
   }
 
+  // Historical payer/allocation metadata is not part of the current
+  // rate-based acquisition input contract. Never silently calculate a case
+  // with a different economic bearer than the caller explicitly supplied.
+  // A governed migration must resolve these fields to evidenced buyer-borne
+  // rates; this guard does not determine legal liability or assume zero cost.
+  for (const field of [
+    'rettRate', 'rettAmount', 'rettStatutoryLiableParty', 'rettEconomicBearer',
+    'rettBuyerShare', 'rettIncludedInAcquisitionBasis',
+    'brokerageRate', 'brokerageAmount', 'brokeragePayer',
+    'brokerageBuyerShare', 'brokerageIncludedInAcquisitionBasis',
+  ]) {
+    if (Object.prototype.hasOwnProperty.call(inputs, field)) {
+      throw new ValidationError(field, undefined, 'ACQUISITION_INCIDENCE_MIGRATION_REQUIRED',
+        'توزيع أعباء الاستحواذ التاريخي يحتاج تسوية موثقة قبل الحساب؛ لا يجوز تجاهل الطرف المتحمل أو افتراض تكلفة صفرية.',
+        'Historical acquisition cost incidence requires evidenced migration to buyer-borne rates before calculation; allocation must not be silently ignored.');
+    }
+  }
+
   const studyType = options.studyType || inferStudyType(inputs);
   if (Object.prototype.hasOwnProperty.call(inputs, 'marketCapNoiBasis') && !['BEFORE_RESERVE', 'AFTER_RESERVE'].includes(inputs.marketCapNoiBasis)) {
     throw new ValidationError('marketCapNoiBasis', inputs.marketCapNoiBasis, 'INVALID_MARKET_CAP_NOI_BASIS',

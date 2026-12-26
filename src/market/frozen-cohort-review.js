@@ -1,0 +1,56 @@
+'use strict';
+// Offline only. A separate custodian must establish independence, freeze
+// predictions before unblinding and enforce one use. This is not a custody store.
+const {propertyKey,errorAt,summarize}=require('./paired-errors');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {createHash}=require('node:crypto');
+const check=ok=>{if(!ok)throw Error('COHORT_EVIDENCE_INCOMPLETE');};
+function ref(s){
+ check(typeof s==='string');
+ const k=propertyKey(s).replace(/\s+/gu,' ');
+ check(k.length>=2&&k.length<=128&&/[\p{N}\p{L}]/u.test(k)&&! /^(?:0+|null|none|unknown|غير محدد)$/.test(k));
+ return k;
+}
+const amount=n=>Number.isFinite(n)&&n>0&&n<=1e13&&Math.round(n*100)/100===n;
+const day=s=>typeof s==='string'&&s.length===10&&Number.isFinite(strictCalendarDateMs(s));
+function freezeCohort({revision,rows,trainingRefs,closedRefs}){
+ check(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision));
+ check(Array.isArray(rows)&&rows.length===100&&Array.isArray(trainingRefs)&&trainingRefs.length>0);
+ check(Array.isArray(closedRefs)&&closedRefs.length===100&&new Set(closedRefs.map(ref)).size===100);
+ const occupied=new Set([...trainingRefs,...closedRefs].map(ref)),transactions=new Set();
+ let category;
+ const normalized=Array.from(rows,r=>{
+  check(r&&Object.keys(r).every(k=>['propertyRef','transactionRef','assetType','rightType','city','district',
+   'predictedAsOf','lastEvidenceDate','predictedValueSar','abstention'].includes(k)));
+  const property=ref(r.propertyRef),transaction=ref(r.transactionRef);
+  check(!occupied.has(property)&&!transactions.has(transaction));
+  occupied.add(property);transactions.add(transaction);
+  const segment=[r.assetType,r.rightType,r.city,r.district].map(ref);
+  category??=JSON.stringify(segment);
+  check(category===JSON.stringify(segment)&&day(r.predictedAsOf)&&day(r.lastEvidenceDate)&&r.lastEvidenceDate<r.predictedAsOf);
+  const predicted=r.predictedValueSar;
+  check(predicted===null?['INSUFFICIENT','CONFLICT','DISPERSION'].includes(r.abstention):amount(predicted)&&r.abstention==null);
+  return [property,transaction,segment,r.predictedAsOf,r.lastEvidenceDate,predicted,r.abstention??null];
+ });
+ const manifest=[revision,normalized,trainingRefs.map(ref).sort(),closedRefs.map(ref).sort()];
+ return createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+}
+function reviewCohort(input,witnessDigest,labels){
+ check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100);
+ const keyed=new Map(labels.map(l=>[ref(l.transactionRef),l]));
+ check(keyed.size===100);
+ const errors=[],exclusions={};
+ let bias=0;
+ input.rows.forEach((r,i)=>{
+  const l=keyed.get(ref(r.transactionRef));
+  check(l&&ref(l.propertyRef)===ref(r.propertyRef)&&day(l.executionDate)&&l.executionDate>r.predictedAsOf&&
+   l.executedTransactionConfirmed===true&&l.independentlyVerified===true&&l.reuseRightsVerified===true&&amount(l.executedPriceSar));
+  if(r.predictedValueSar===null){exclusions[r.abstention]=(exclusions[r.abstention]||0)+1;return;}
+  const e=errorAt(r.predictedValueSar,l.executedPriceSar,i);
+  errors.push(e);bias+=100*e.signedErrorSar/l.executedPriceSar;
+ });
+ return {coveragePct:errors.length,exclusions,metrics:summarize(errors),
+  biasPct:errors.length?bias/errors.length:null,within20Count:errors.filter(e=>e.within20).length,
+  certified:false,publishableAccuracyClaim:false,independentCustodyVerified:false};
+}
+module.exports={freezeCohort,reviewCohort};

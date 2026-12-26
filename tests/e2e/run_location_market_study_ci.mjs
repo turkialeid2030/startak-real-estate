@@ -66,6 +66,8 @@ try{
  for(const probe of [
    {source:'SUHAIL',entry:'SUHAIL_TRANSACTIONS',
     href:'https://www.suhail.ai/Riyadh/transactions'},
+   {source:'PASEETAH',entry:'PASEETAH_RECORD',href:'https://paseetah.com/p-record'},
+   {source:'PASEETAH',entry:'PASEETAH_TERMS',href:'https://paseetah.com/terms-and-conditions'},
    {source:'SUHAIL',entry:'SUHAIL_METRICS',
     href:'https://www.suhail.ai/Riyadh/metrics'},
    {source:'EARTH',entry:'EARTH_VALUE',
@@ -227,9 +229,9 @@ try{
  assert((await earth.getByTestId('earth-links').locator('a').count())===10,
   'All ten exact Earth portal sections must be linked');
  await earth.getByTestId('earth-observed-on').fill('2026-10-28');
- const earthCsv=['المدينة,الحي,رقم الصفقة,تاريخ الصفقة,قيمة الصفقة,المساحة',
-  'الرياض,الملقا,SYN-EARTH-100,2026-10-23,5000000,1000',
-  'جدة,السلامة,SYN-EARTH-101,2026-10-22,1200000,330'].join('\n');
+ const earthCsv=['المدينة,الحي,رقم الصفقة,تاريخ الصفقة,قيمة الصفقة,المساحة,رقم المخطط,رقم القطعة',
+  'الرياض,الملقا,SYN-EARTH-100,2026-10-23,5000000,1000,15,012',
+  'جدة,السلامة,SYN-EARTH-101,2026-10-22,1200000,330,15,01-2'].join('\n');
  await earth.getByTestId('earth-import-csv').setInputFiles({
   name:'synthetic-earth-transactions.csv',mimeType:'text/csv',buffer:Buffer.from(earthCsv)});
  await earth.getByTestId('earth-import-status').filter({hasText:'أضيف 2'}).waitFor();
@@ -238,6 +240,14 @@ try{
   'Earth research national city segregation failed');
  assert((await earth.getByTestId('earth-summary').innerText()).includes('صفقات منفذة مؤكدة: 0'),
   'Third-party reported Earth transaction must never be treated as a certified executed deed');
+ await earth.getByTestId('earth-filter-district').fill('السلامة');
+ await earth.getByTestId('earth-filter-planNumber').fill('١٥');
+ await earth.getByTestId('earth-filter-parcelNumber').fill('٠١٢');
+ assert(await earth.locator('tbody tr').count()===0,'Parcel separator lost');
+ await earth.getByTestId('earth-filter-parcelNumber').fill('٠١-٢');
+ assert((await earth.locator('tbody').innerText()).includes('SYN-EARTH-101'),'Local plot lookup failed');
+ await earth.getByTestId('earth-reset').click();
+ assert(await earth.locator('tbody tr').count()===2,'Earth reset must restore the full local view');
  mark('EARTH_TEN_SECTION_CATALOG_AND_UNVERIFIED_NATIONAL_IMPORT',true);
 
  const catalogs=panel.getByTestId('saudi-listing-research');

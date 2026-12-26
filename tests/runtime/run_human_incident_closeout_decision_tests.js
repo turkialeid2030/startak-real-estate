@@ -345,3 +345,36 @@ function signDecision({ p44, auth, decision }) {
 
   console.log('P45 human incident closeout decision and governance reset: PASS');
 })();
+
+// P45 exact-head negative guard regressions.
+(() => {
+
+const p44 = p44Fixture();
+const auth = authorityFixture();
+const decision = decisionFixture();
+function prepare(packet, a=auth) {
+  return prepareHumanIncidentCloseoutDecision({ p44:packet, incidentAuthorityRegistry:a.registry, expectedIncidentAuthorityRegistryHashSha256:a.expectedHash, decision });
+}
+const cases = {};
+for (const field of ['rollbackExecutionVerified','rollbackTriggerVerified','postRollbackReleaseVerifyEvidenceConsistent']) {
+  cases[field] = prepare({...p44,[field]:false}).verified === false;
+}
+const timePacket = JSON.parse(JSON.stringify(p44));
+const packet = timePacket.incidentCloseoutPacket;
+packet.postRollbackReleaseVerifyCompletedAt = '2026-09-10T10:10:00.000Z';
+const keys = ['schemaVersion','incidentId','incidentRef','closeoutPreparedByRef','closeoutPreparedAt','activationChangeContractHashSha256','activationExecutionReceiptHashSha256','rollbackTriggerHashSha256','rollbackExecutionReceiptHashSha256','restoredLegacyRegistryHashSha256','postRollbackReleaseVerifyEvidenceHashSha256','postRollbackReleaseVerifyRunId','postRollbackReleaseVerifySourceCommitSha','postRollbackReleaseVerifyCompletedAt'];
+const packetCore = Object.fromEntries(keys.map(k=>[k,packet[k]]));
+packet.incidentCloseoutPacketHashSha256 = hashObject(packetCore);
+timePacket.incidentCloseoutPacketHashSha256 = packet.incidentCloseoutPacketHashSha256;
+timePacket.postRollbackVerificationHashSha256 = packet.incidentCloseoutPacketHashSha256;
+cases.chronology = prepare(timePacket).verified === false;
+const ec = crypto.generateKeyPairSync('ec',{namedCurve:'prime256v1'});
+const bad = JSON.parse(JSON.stringify(auth.registry));
+bad.authorities[0].publicKeyPem=String(ec.publicKey.export({type:'spki',format:'pem'})).trim();
+bad.authorities[0].publicKeySha256=hashText(bad.authorities[0].publicKeyPem);
+try { normalizeIncidentAuthorityRegistry(bad); cases.nonRsaKey=false; }
+catch(e) { cases.nonRsaKey=true; }
+console.log(JSON.stringify(cases));
+assert(Object.values(cases).every(Boolean),'P45 gap regression');
+
+})();

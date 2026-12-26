@@ -9,6 +9,13 @@ function rowsFromCsv(raw) {
   const firstLine = input.split(/\r?\n/,1)[0] || '';
   const delimiter = firstLine.includes('\t') ? '\t' : firstLine.split(';').length > firstLine.split(',').length ? ';' : ',';
   const rows = []; let cell = '', row = [], quoted = false;
+  function finishRow(){
+    if(row.some(v=>v!=='')){
+      if(rows.length>=MAX_CSV_ROWS+1)throw new Error('CSV_ROW_LIMIT');
+      rows.push(row);
+    }
+    row=[];
+  }
   for (let i=0;i<input.length;i++){
     const ch=input[i];
     if (ch==='"'){
@@ -16,12 +23,11 @@ function rowsFromCsv(raw) {
       else quoted=!quoted;
     } else if(!quoted&&(ch===delimiter||ch==='\n'||ch==='\r')){
       row.push(cell.trim());cell='';
-      if(ch!==delimiter){ if(row.some(v=>v!==''))rows.push(row);row=[];if(ch==='\r'&&input[i+1]==='\n')i++; }
-      if(rows.length>MAX_CSV_ROWS+1)throw new Error('CSV_ROW_LIMIT');
+      if(ch!==delimiter){ finishRow();if(ch==='\r'&&input[i+1]==='\n')i++; }
     } else cell+=ch;
   }
   if(quoted)throw new Error('CSV_UNCLOSED_QUOTE');
-  row.push(cell.trim());if(row.some(v=>v!==''))rows.push(row);
+  row.push(cell.trim());finishRow();
   if(rows.length<2)throw new Error('CSV_EMPTY');
   const cols=rows.shift();
   if(cols.length>55)throw new Error('CSV_TOO_MANY_COLUMNS');

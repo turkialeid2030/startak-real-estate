@@ -23,6 +23,13 @@ function valueOrZero(values, key) {
   return value === undefined ? 0 : finiteNonNegative(value, key);
 }
 
+function checkedForecast(metrics) {
+  if (Object.values(metrics).some(x => typeof x === 'number' && !Number.isFinite(x))) {
+    throw new RangeError('FORECAST_OVERFLOW');
+  }
+  return Object.freeze(metrics);
+}
+
 function calculateHospitalityOperatingForecast(values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) throw new TypeError('values must be an object');
   const availableRoomNights = finiteNonNegative(values.AVAILABLE_ROOM_NIGHTS, 'AVAILABLE_ROOM_NIGHTS');
@@ -46,7 +53,7 @@ function calculateHospitalityOperatingForecast(values) {
   const revparSar = availableRoomNights > 0 ? roomsRevenueSar / availableRoomNights : null;
   const totalRevenuePerAvailableRoomNightSar = availableRoomNights > 0 ? totalOperatingRevenueSar / availableRoomNights : null;
 
-  return Object.freeze({
+  return checkedForecast({
     family: FORECAST_ENGINE_FAMILY.HOSPITALITY,
     availableRoomNights,
     occupiedRoomNights,
@@ -92,7 +99,7 @@ function calculateLeisureOperatingForecast(values) {
   const totalRevenuePerVisitorSar = attendance > 0 ? totalOperatingRevenueSar / attendance : null;
   const postReserveOperatingSurplusPerVisitorSar = attendance > 0 ? operatingSurplusAfterReserveSar / attendance : null;
 
-  return Object.freeze({
+  return checkedForecast({
     family: FORECAST_ENGINE_FAMILY.LEISURE,
     operatingDays,
     attendance,

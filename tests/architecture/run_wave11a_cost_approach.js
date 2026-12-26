@@ -165,3 +165,34 @@ try {
 check(crossCaseRejected, 'cross-case cost evidence is rejected at packet boundary');
 
 console.log(`WAVE_11A_COST_APPROACH=PASS checks=${checks}`);
+
+
+// Rehashed contradictions must fail structurally, not just on an old digest.
+const stableBatch=x=>Array.isArray(x)?x.map(stableBatch):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stableBatch(x[k])])):x;
+const hashBatch=x=>require('node:crypto').createHash('sha256').update(JSON.stringify(stableBatch(x))).digest('hex');
+function rehashBatch(record,key,patch){
+ const x={...record,...patch};delete x[key];x[key]=hashBatch(x);return x;
+}
+check(!verifyCostComponentIntegrity(rehashBatch(components[0],'costComponentHashSha256',{transactionAuthorized:true})),'rehash cannot establish authority');
+check(!verifyCostComponentIntegrity(rehashBatch(components[0],'costComponentHashSha256',{componentClass:'INVALID'})),'rehash cannot legitimize class');
+check(!verifyLandValueInputIntegrity(rehashBatch(landValue,'landValueInputHashSha256',{professionalJudgmentExplicit:false})),'rehash cannot remove review');
+check(!verifyDepreciationIntegrity(rehashBatch(depreciationRecords[0],'depreciationHashSha256',{method:'INVALID'})),'rehash cannot legitimize depreciation method');
+const packetCoreKeys=['schemaVersion','packetId','caseId','propertyRef','valuationDate','propertyEvidencePacketHashSha256','costComponents','landValueInput','depreciationRecords','allowedCostSourceClasses','maxCostSourceAgeDays','preparedByRef','preparedAt','packetEvidenceRef'];
+function rehashPacketBatch(patch){
+ const x={...ready,...patch};
+ x.costApproachInputPacketHashSha256=hashBatch(Object.fromEntries(packetCoreKeys.map(k=>[k,x[k]])));
+ return x;
+}
+for(const patch of [
+ {transactionAuthorized:true},{costComponents:[ready.costComponents[0],ready.costComponents[0]]},
+ {depreciationRecords:[{...ready.depreciationRecords[0],method:'INVALID'}]},
+ {depreciationRecords:[ready.depreciationRecords[0],ready.depreciationRecords[0]]},
+ {valuationDate:'2026-02-30'},
+ {costComponents:[{...ready.costComponents[0],sourceClass:'ASSUMED'}]},
+]){
+ const x=rehashPacketBatch(patch);
+ check(!verifyCostApproachInputPacketIntegrity(x),'invalid rehashed cost packet');
+ check(calculateCostApproachIndication(x).status===COST_APPROACH_RESULT_STATUS.INVALID_INPUT_PACKET,'invalid cost packet fails closed');
+}
+check(calculateCostApproachIndication(JSON.parse(JSON.stringify(ready))).costApproachValueIndicationSar===16075000,'valid JSON roundtrip unchanged');
+console.log('COST_CANONICAL_RECORD_AND_PACKET_BATCH=PASS negative=10 positive=1');

@@ -6,16 +6,18 @@ const path = require('node:path');
 const SUITES = Object.freeze([
   ['characterization', true], ['architecture', true], ['i18n', true],
   ['saved-deals', true], ['ai', true], ['defects', false], ['runtime', false], ['valuation', false],
+  // Fixtures and browser journeys use separate runners.
+  ['historical', false, '.test.js'],
 ].map(Object.freeze));
 
 function discoverRegressionTests(root) {
   const files = [];
-  for (const [name, prefixed] of SUITES) {
+  for (const [name, prefixed, suffix = '.js'] of SUITES) {
     const directory = path.join(root, 'tests', name);
     let entries;
     try { entries = fs.readdirSync(directory, { withFileTypes: true }); }
     catch (_) { throw new Error('REGRESSION_SUITE_UNAVAILABLE: ' + name); }
-    const candidates = entries.filter(entry => entry.name.endsWith('.js')
+    const candidates = entries.filter(entry => entry.name.endsWith(suffix)
       && (!prefixed || entry.name.startsWith('run_')));
     if (!candidates.length) throw new Error('REGRESSION_SUITE_EMPTY: ' + name);
     if (candidates.some(entry => !entry.isFile())) {

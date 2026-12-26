@@ -1,20 +1,16 @@
 'use strict';
 
+const { strictEvidenceAsOfMs } = require('../validation/strict-calendar-instant');
+
 const FRESHNESS_STATUS = Object.freeze({ CURRENT: 'CURRENT', AGING: 'AGING', STALE: 'STALE', UNKNOWN: 'UNKNOWN' });
 
-function parseDate(value) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date : null;
-}
-
 function ageInDays(sourceDate, asOf) {
-  const source = parseDate(sourceDate);
-  const now = parseDate(asOf);
-  if (!source || !now) return null;
+  const source = strictEvidenceAsOfMs(sourceDate);
+  const now = strictEvidenceAsOfMs(asOf);
+  if (!Number.isFinite(source) || !Number.isFinite(now)) return null;
   // A future-dated source cannot be treated as zero-days-old/current evidence.
   // Refuse temporal inconsistencies rather than silently clamping negatives.
-  if (source.getTime() > now.getTime()) return null;
+  if (source > now) return null;
   return Math.floor((now - source) / 86400000);
 }
 

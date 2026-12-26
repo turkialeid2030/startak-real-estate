@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {
   RATE_INPUT_TYPE,
   verifyProfessionalRateInputIntegrity,
@@ -60,7 +62,7 @@ function assertNonEmpty(value, field) { if (!nonEmpty(value)) throw new TypeErro
 function assertEnum(value, enumeration, field) { if (!Object.values(enumeration).includes(value)) throw new TypeError(`${field} is invalid`); }
 function iso(value, field) {
   assertNonEmpty(value, field);
-  const date = new Date(value);
+  const date = new Date(strictCalendarDateMs(value));
   if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
   return date.toISOString();
 }
@@ -455,6 +457,7 @@ function buildProfessionalDcfInputPacket({
 }
 
 function verifyProfessionalDcfInputIntegrity(packet) {
+  try { assertPlainJson(packet,{maxNodes:500000}); } catch (_) { return false; }
   if (!packet || !validSha(packet.professionalDcfInputHashSha256)) return false;
   try{
   if(packet.schemaVersion!==1||packet.status!==PROFESSIONAL_DCF_INPUT_STATUS.READY_FOR_CANONICAL_DCF||packet.readyForCanonicalDcf!==true||!Array.isArray(packet.blockers)||packet.blockers.length||['automaticRateDerivation','automaticTerminalNoiDerivation','financingIncluded','debtServiceIncluded','incomeTaxCalculated','zakatCalculated','equityReturnAnalysisPerformed','reconciliationPerformed','finalValuationConclusionEstablished','certifiedValuationEstablished','transactionAuthorized'].some(k=>packet[k]!==false))return false;
@@ -468,7 +471,7 @@ function verifyProfessionalDcfInputIntegrity(packet) {
   }
   if(stabilized!==1)return false;
   const scoped=x=>x?.caseId===packet.caseId&&x?.propertyRef===packet.propertyRef;
-  const reviewed=x=>Date.parse(x.reviewedAt)<=Date.parse(pa);
+  const reviewed=x=>{const reviewedAt=strictCalendarDateMs(x.reviewedAt);return Number.isFinite(reviewedAt)&&reviewedAt<=Date.parse(pa);};
   for(const a of packet.periodAdjustments){if(!scoped(a)||!verifyDcfPeriodAdjustmentIntegrity(a)||aids.has(a.adjustmentId)||a.periodIndex>packet.operatingNoiPeriods.length||!reviewed(a)||Date.parse(a.asOfDate)>Date.parse(vd))return false;aids.add(a.adjustmentId);}
   for(const [trace,type,value] of [[packet.discountRateProvenance,RATE_INPUT_TYPE.DISCOUNT_RATE,packet.discountRate],[packet.exitCapRateProvenance,RATE_INPUT_TYPE.EXIT_CAP_RATE,packet.exitCapRate]]){
    if(!trace||trace.type!==type||trace.value!==value||!Number.isFinite(value)||value<=0||value>1||!validSha(trace.rateInputHashSha256)||!nonEmpty(trace.rateId)||!nonEmpty(trace.reviewedByRef)||!nonEmpty(trace.reviewEvidenceRef)||!Array.isArray(trace.evidenceRefs)||!trace.evidenceRefs.length||!trace.evidenceRefs.every(nonEmpty)||!Number.isSafeInteger(trace.maximumAgeDays)||trace.maximumAgeDays<0||!Number.isSafeInteger(trace.ageDays)||trace.ageDays<0||trace.ageDays>trace.maximumAgeDays||trace.ageDays!==daysBetween(iso(trace.asOfDate,'rate.asOfDate'),vd)||Date.parse(trace.asOfDate)>Date.parse(vd)||!reviewed(trace))return false;

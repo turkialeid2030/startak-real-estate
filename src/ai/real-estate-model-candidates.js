@@ -1,6 +1,6 @@
 'use strict';
 // STARTAK REAL ESTATE ONLY. Research candidates, not a live-provider router.
-const POLICY_VERSION = 'STARTAK_RE_AI_CANDIDATES_20261112_V2';
+const POLICY_VERSION = 'STARTAK_RE_AI_CANDIDATES_20261223_V3';
 const PROVIDER = Object.freeze({OPENAI:'OPENAI',ANTHROPIC:'ANTHROPIC',GOOGLE:'GOOGLE'});
 const TASK = Object.freeze({
   FINANCIAL_CHALLENGE:'FINANCIAL_CHALLENGE',
@@ -18,8 +18,19 @@ const source = Object.freeze({
   ANTHROPIC:'https://platform.claude.com/docs/en/models/overview',
   GOOGLE:'https://ai.google.dev/gemini-api/docs/models'
 });
+// Published standard token prices, USD micros per token; reviewed 2026-11-24.
+// These are minimum floors, not a billing guarantee or activation authorization.
+const MODEL_CATALOG_REVIEW_DATE='2026-11-24';
+const MODEL_CATALOG_SOURCE='https://developers.openai.com/api/docs/models';
+const MODEL_PROFILES=Object.freeze({
+ 'gpt-6.2-sol':Object.freeze({role:'PRIMARY_QUALITATIVE_REVIEW',minimumMicrosPerToken:10,effort:'low'}),
+ 'gpt-6.2-astra':Object.freeze({role:'COMPLEX_QUALITATIVE_REVIEW',minimumMicrosPerToken:40,effort:'low'}),
+ 'gpt-6.1-terra':Object.freeze({role:'EFFICIENT_QUALITATIVE_REVIEW',minimumMicrosPerToken:5,effort:'low'}),
+ 'gpt-6-luna':Object.freeze({role:'BOUNDED_CLASSIFICATION_REVIEW',minimumMicrosPerToken:1,effort:'low'}),
+});
 const entry=(id,provider,tasks,sourceUrl,preview=false,restrictions={})=>Object.freeze({
  id,provider,tasks:Object.freeze(tasks),sourceUrl,preview,
+ runtimeProfile:MODEL_PROFILES[id]??null,
  zeroDataRetentionNotAvailableByDefault:restrictions.zeroDataRetentionNotAvailableByDefault===true,
  minimumDocumentedRetentionDays:restrictions.minimumDocumentedRetentionDays??null,
  documentedModelReleaseDate:restrictions.documentedModelReleaseDate??null,
@@ -41,8 +52,14 @@ const CANDIDATES=Object.freeze([
  entry('claude-sonnet-5-5',PROVIDER.ANTHROPIC,[TASK.EVIDENCE_AND_DOCUMENT_REVIEW,TASK.SOURCE_SUMMARIZATION],source.ANTHROPIC),
  entry('claude-haiku-5-5',PROVIDER.ANTHROPIC,[TASK.BOUNDED_HIGH_VOLUME_CLASSIFICATION],source.ANTHROPIC),
  entry('gemini-3.8-flash',PROVIDER.GOOGLE,[TASK.EVIDENCE_AND_DOCUMENT_REVIEW,TASK.BOUNDED_HIGH_VOLUME_CLASSIFICATION],source.GOOGLE),
- entry('gemini-3.1-pro-preview',PROVIDER.GOOGLE,[TASK.FINANCIAL_CHALLENGE],source.GOOGLE,true)
+ entry('gemini-3.1-pro-preview',PROVIDER.GOOGLE,[TASK.FINANCIAL_CHALLENGE],source.GOOGLE,true),
+ entry('gpt-6.2-sol',PROVIDER.OPENAI,[TASK.SOURCE_SUMMARIZATION,TASK.EVIDENCE_AND_DOCUMENT_REVIEW],source.OPENAI),
+ entry('gpt-6.2-astra',PROVIDER.OPENAI,[TASK.FINANCIAL_CHALLENGE,TASK.EVIDENCE_AND_DOCUMENT_REVIEW],source.OPENAI)
 ]);
+const byId=new Map(CANDIDATES.map(m=>[m.id,m]));
+if(byId.size!==CANDIDATES.length||Object.keys(MODEL_PROFILES).some(id=>byId.get(id)?.provider!==PROVIDER.OPENAI))
+ throw Error('INCONSISTENT_MODEL_CATALOG');
+function candidateFor(id){return byId.get(id)??null;}
 function listResearchCandidates(task){
   if(!Object.values(TASK).includes(task))return Object.freeze([]);
   return Object.freeze(CANDIDATES.filter(m=>m.tasks.includes(task)));
@@ -51,7 +68,7 @@ function assessActivation({modelId,task,dataClass,verifiedRights=false,
  independentEvaluatorApproved=false,contractualNoTraining=false,
  regionEvidenceVerified=false,piiDlpApproved=false,ownerApproved=false,
  vendorRetentionExceptionVerified=false}={}){
- const candidate=CANDIDATES.find(m=>m.id===modelId);
+ const candidate=candidateFor(modelId);
  const blockers=[];
  if(!candidate)blockers.push('MODEL_ID_NOT_IN_VERIFIED_CANDIDATE_CATALOG');
  if(!Object.values(TASK).includes(task))blockers.push('TASK_CLASS_UNSUPPORTED');
@@ -78,4 +95,4 @@ function assessActivation({modelId,task,dataClass,verifiedRights=false,
   blockerCodes:Object.freeze([...new Set(blockers)])
  });
 }
-module.exports=Object.freeze({POLICY_VERSION,PROVIDER,TASK,DATA_CLASS,CANDIDATES,listResearchCandidates,assessActivation});
+module.exports=Object.freeze({MODEL_PROFILES,MODEL_CATALOG_SOURCE,MODEL_CATALOG_REVIEW_DATE,candidateFor,POLICY_VERSION,PROVIDER,TASK,DATA_CLASS,CANDIDATES,listResearchCandidates,assessActivation});

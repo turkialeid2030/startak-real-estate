@@ -11,7 +11,7 @@ const {proposeFinancialToMarketIdentity,applyFinancialToMarketIdentity}=
 const { ASSET_TYPES, extractCoordinates, evaluateMarketStudy } = require('../market/instant-market-study');
 const {OFFICIAL_SOURCE_REGISTRY}=require('../geospatial/official-source-registry');
 const { prepareImportCsv,MAX_CSV_BYTES } = require('../market/public-dataset-import');
-const {readOpenQuarters,deriveDistrictSnapshot,OPEN_QUARTERS}=require('../market/saudi-open-data-research');
+const {readOpenQuarters,deriveDistrictSnapshot,districtClass,OPEN_QUARTERS}=require('../market/saudi-open-data-research');
 import ProfessionalComparableReviewPanel from './ProfessionalComparableReviewPanel.jsx';
 import CrossMethodEvidencePanel from './CrossMethodEvidencePanel.jsx';
 import MarketOfferResearchPanel from './MarketOfferResearchPanel.jsx';
@@ -26,6 +26,9 @@ const {evaluateAppraisalReportQuality}=require('../market/property-report-qualit
 import ValuationQualityPanel from './ValuationQualityPanel.jsx';
 import SuhailNationalResearchPanel from './SuhailNationalResearchPanel.jsx';
 import SaudiListingSourcesResearchPanel from './SaudiListingSourcesResearchPanel.jsx';
+import AvmResearch from './AvmResearch.jsx';
+import BuildingComparison from './BuildingComparison.jsx';
+import SpatialLandReview from './SpatialLandReview.jsx';
 import EarthNationalResearchPanel from './EarthNationalResearchPanel.jsx';
 import SaudiNationalIntelligenceSourcesPanel from './SaudiNationalIntelligenceSourcesPanel.jsx';
 import ResearchEvidenceFusionPanel from './ResearchEvidenceFusionPanel.jsx';
@@ -295,9 +298,7 @@ export default function PropertyMarketLocationPanel({
   const coords=extractCoordinates(subject.location);
   const publicNeighborhood=useMemo(()=>deriveDistrictSnapshot(publicRecords,{
     city:subject.city,district:subject.district,
-    classification:subject.assetType==='OFFICE_TOWER'||subject.assetType==='COMMERCIAL_COMPLEX'?'تجاري':
-      subject.assetType==='WAREHOUSE'?'صناعي':
-      subject.assetType==='LAND'?'':'سكني',
+    classification:districtClass(subject.assetType),
     asOf:new Date(asOfMs),
   }),[publicRecords,subject.city,subject.district,subject.assetType,asOfMs]);
   const quarterLabel=value=>{const m=String(value).match(/^([0-9]{4})-Q([1-4])$/);return english?(m?'Q'+m[2]+' '+m[1]:'Historical quarter'):(m?'الربع '+['الأول','الثاني','الثالث','الرابع'][Number(m[2])-1]+L(' من ')+m[1]:'فصل تاريخي');};
@@ -610,6 +611,17 @@ export default function PropertyMarketLocationPanel({
           {publicNeighborhood.count<3?L(' — لا توجد مقارنات كافية'):''}.
         </p>
         <p className="mt-2 text-amber-200">{L("لا تُحوَّل مؤشرات الحي تلقائيًا إلى قيمة مجمع سكني أو برج أو فندق؛ قد تتضمن السجلات صفقات أراضٍ مختلفة تمامًا. ولا تعد البيانات أحدث من الفصول المنشورة.")}</p>
+        {publicNeighborhood.status==='AMBIGUOUS_REGION'&&<p role="status">{english?'Multiple regions share this city and district. Median withheld.':'المدينة والحي مطابقان لأكثر من منطقة. حُجب الوسيط لحين تحديد المنطقة.'}</p>}
+        {publicNeighborhood.count>0&&<p data-testid="district-type-coverage">
+          {english?'Missing detailed property type':'صفقات بلا نوع عقاري تفصيلي'} · {publicNeighborhood.typeMissing} / {publicNeighborhood.count}
+          {!districtClass(subject.assetType)&&(english?' · All classes, neighborhood context only':' · جميع التصنيفات لسياق الحي فقط')}
+        </p>}
+        {publicNeighborhood.exclusions&&<p data-testid="district-exclusions" className="mt-2">
+          {english?'Excluded rows · Missing reference':'صفوف مستبعدة · مرجع مفقود'} {publicNeighborhood.exclusions.missingReference}
+          {english?' · Conflicting reference':' · مرجع متعارض'} {publicNeighborhood.exclusions.conflictingRows}
+          {english?' · Single property unconfirmed':' · عدد العقارات غير مثبت بواحد'} {publicNeighborhood.exclusions.notSingle}
+          {english?' · Identical duplicate':' · تكرار مطابق'} {publicNeighborhood.exclusions.duplicateRows}
+        </p>}
         {!!publicNeighborhood.referenceExamples?.length&&<details className="mt-2">
           <summary className="min-h-[28px] cursor-pointer text-sky-200">{L("عرض أمثلة الصفقات المنشورة مع المصادر")}</summary>
           <div className="mt-2 max-h-64 overflow-auto">
@@ -623,6 +635,7 @@ export default function PropertyMarketLocationPanel({
             </table>
           </div>
         </details>}
+        {!studyAsOf.issues.length&&<AvmResearch data={publicLoadMeta} date={studyAsOf.date} en={english}/>}
         {publicLoadMeta.errors.length>0&&<p className="mt-2 text-rose-200">{L("تعذر جلب:")} {publicLoadMeta.errors.map(e=>e.quarter).join(english?', ':'، ')}{L(". المخرجات لا تمثل تغطية كاملة.")}</p>}
       </div>}
     </section>
@@ -723,6 +736,8 @@ export default function PropertyMarketLocationPanel({
       L('HOLD — تعارض تدقيق أو تغيير بيانات الهوية؛ تمنع القيمة الموحدة والتصدير البحثي حتى التسوية')}.
     </div>
     {!presentationScopeHold&&<ValuationQualityPanel readiness={valuationReadiness} quality={appraisalQuality} studyAsOf={studyAsOf}/>}
+    {!presentationScopeHold&&!studyAsOf.issues.length&&<BuildingComparison en={english} subject={subject} sales={allSales} date={studyAsOf.userSelected?studyAsOf.date:null}/>}
+    {subject.assetType==="LAND"&&!presentationScopeHold&&!studyAsOf.issues.length&&<SpatialLandReview key={evidenceSubjectKey+studyAsOf.date} en={english} subject={subject} sales={allSales} date={studyAsOf.date}/> }
     <MarketOfferResearchPanel subject={subject} offers={marketOffers} setOffers={setMarketOffers} asOf={studyAsOf.asOf} subjectScopeHold={presentationScopeHold}/>
     <div className={presentationScopeHold?'hidden':''} aria-hidden={presentationScopeHold}>
     <TransactionCohortAndUnitMixPanel subject={subject} sales={allSales} askingOffers={marketOffers} asOf={studyAsOf.asOf}
@@ -800,7 +815,7 @@ export default function PropertyMarketLocationPanel({
     <ChallengerBenchmarkResearchPanel/>
     <SuhailNationalResearchPanel key={'suhail-'+researchSessionEpoch} initialRecords={researchFeeds.suhail} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('suhail',rows)}/>
     <SaudiListingSourcesResearchPanel key={'listings-'+researchSessionEpoch} initialRecords={researchFeeds.listings} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('listings',rows)}/>
-    <EarthNationalResearchPanel key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
+    <EarthNationalResearchPanel subject={presentationScopeHold?null:subject} publicRecords={publicRecords} key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
     <SaudiNationalIntelligenceSourcesPanel key={'national-'+researchSessionEpoch} subject={subject} initialRegister={nationalRegister} onRegisterChange={changeNationalRegister}/>
     {message&&<p data-testid="market-study-action-notice" data-diagnostic-content translate="no" role="status" className="text-xs text-slate-200 mt-2">{researchActionText(message,locale)}</p>}
   </section>;

@@ -143,5 +143,17 @@ check('EXTRA_DEED_SURVEY_COLLISION_REJECTED',()=>{
   assert.equal(a.status,STATUS.HOLD_SOURCE_REQUIREMENTS);
   assert.ok(a.blockers.includes('DEED_SURVEY_GLOBAL_REFERENCE_COLLISION'));
 });
+// #487: a competing owner claim must remain visible regardless of input order.
+check('COMPETING_OWNER_REQUIRES_REVIEW',()=>{
+  const rival=f('ownerName','Other Test Owner',{ref:'DEED-B'});
+  for (const facts of [[...deed,...survey,rival],[rival,...survey,...deed]]) {
+    const decision=run(facts);
+    assert.equal(decision.status,STATUS.HOLD_CROSS_DOCUMENT_CONFLICT);
+    assert.ok(decision.blockers.some(x=>x.includes('UNRESOLVED_TITLE_FACT_CONFLICT')));
+    assert.equal(decision.legalTitleValidityEstablished,false);
+    assert.equal(decision.transactionAuthorized,false);
+  }
+});
+
 console.log('TITLE_CROSS_DOCUMENT_CONSISTENCY_V1=PASS checks='+total+
   ' synthetic_only=true production_source_rights=false legal_opinion=false');

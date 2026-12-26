@@ -1,0 +1,149 @@
+import React,{useState} from 'react';
+import {PriceValueCost,Decision} from './PriceValueCost';
+const {linkedReview,scope,sensitivity,routes}=require('../lifecycle/academy');
+const {screenUses}=require('../lifecycle/use-screen');
+const fields={
+ legalRef:['مرجع جواز الاستخدام','Permitted use reference'],
+ physicalRef:['مرجع الإمكان المادي','Physical feasibility reference'],
+ termsSource:['مرجع شروط الملف للربط الاختياري','Optional file terms reference'],
+ propertyRef:['مرجع الأصل','Property reference'],sourceDate:['تاريخ المصدر حتى يوم القياس','Source date through measurement date'],
+ kind:['نوع الأصل','Asset class'],use:['الاستخدام','Use'],source:['مرجع بيانات الأصل','Property evidence reference'],
+ area:['مساحة الشراء بالمتر المربع','Acquired area in square metres'],discount:['العائد السنوي المستهدف ٪','Annual hurdle %'],
+ first:['فرض سعر المتر الأول','First assumed price per square metre'],second:['فرض سعر المتر الثاني','Second assumed price per square metre'],
+ limit:['سقف التفاوض للمتر من المالك إن وجد','Optional owner ceiling per square metre'],
+ scenarioSource:['مرجع فروض الشراء والعائد','Acquisition and hurdle source'],
+ name:['اسم البديل','Alternative name'],basis:['مرجع الفروض وبنود المصدر','Assumption and line references'],
+ method:['أساس التشغيل','Operating basis'],months:['أشهر الحيازة حتى ١٢٠','Holding months up to 120'],
+ delay:['أشهر قبل الإيراد','Months before revenue'],works:['التطوير والرسوم الأولية','Initial works and fees'],
+ reserve:['مخصص احترازي عند الشراء','Upfront contingency'],expenses:['مصروفات سنوية ثابتة من البداية','Annual fixed costs from inception'],
+ exit:['حصيلة البيع الصافية قبل الدين','Net sale proceeds before debt'],occupancy:['الإشغال أو الاستغلال ٪','Utilization %'],
+ duplicate:['اسم أو مرجع مكرر','Duplicate name or reference'],conflict:['تعارض في المصدر','Source conflict'],
+ price:['سعر المتر المفترض','Assumed unit price'],range:['راجع نطاق الأرقام','Review numeric bounds'],
+ land:['أرض','Land'],warehouse:['مستودع','Warehouse'],hotel:['فندق','Hotel'],station:['محطة','Station'],
+ complex:['مجمع','Complex'],commercial:['تجاري','Commercial'],
+ lease:['تأجير بالمتر','Area lease'],pallet:['تشغيل بالطبلية','Pallet operations'],room:['غرف فندقية','Rooms'],
+ litre:['هامش الوقود','Fuel contribution'],unit:['تأجير وحدات','Unit leases'],sale:['تطوير وبيع','Development for sale']
+};
+const units={
+ lease:[['المساحة التأجيرية','Rentable area'],['ريال للمتر سنويًا','SAR per square metre per year']],
+ pallet:[['عدد مواقع الطبالي','Pallet positions'],['ريال للطبلية شهريًا','SAR per pallet per month']],
+ room:[['عدد الغرف','Rooms'],['ريال للغرفة في الليلة','SAR per room night']],
+ litre:[['لترات شهريًا','Monthly litres'],['هامش اللتر بالريال','SAR margin per litre']],
+ unit:[['عدد الوحدات','Units'],['ريال للوحدة شهريًا','SAR per unit per month']]
+};
+const grid='grid gap-3 my-3 sm:grid-cols-2 lg:grid-cols-3';
+const style='w-full min-w-0 rounded bg-slate-800 p-2';
+export default function AcademyStudy({record,study,asset,deal,packet,en,fmt}){
+ const t=(ar,english)=>en?english:ar;
+ const [meta,setMeta]=useState({discount:12}),[plans,setPlans]=useState(()=>Array.from({length:5},()=>({})));
+ const [report,setReport]=useState(null);
+ const x={...meta,propertyRef:record.propertyRef,asOf:record.asOf};
+ const issues=scope(x);
+ function edit(k,v,i){
+  setReport(null);
+  if(i===undefined){
+   if(k==='kind'||k==='source'||k==='use'||k==='sourceDate'){
+    setPlans(plans.map(()=>({})));
+    const {source,use,kind,sourceDate}=meta;
+    setMeta({source,use,kind,sourceDate,discount:12,[k]:v});
+   }else setMeta({...meta,[k]:v});
+  }else setPlans(plans.map((p,j)=>i!==j?p:k==='method'?{name:p.name,method:v,conflict:p.conflict}:{...p,[k]:v}));
+ }
+ function input(k,i,opts){
+  const p=i===undefined?meta:plans[i];
+  const unit=units[p.method];
+  const label=k==='capacity'?unit[0]:k==='rate'?unit[1]:fields[k];
+  const type=['legalRef','physicalRef','source','name','basis','scenarioSource','use'].includes(k)?'text':k==='sourceDate'?'date':'number';
+  const props={'data-academy':k,value:p[k]??'',className:style};
+  return <label key={k} className="min-w-0">{t(...label)}
+   {opts?<select {...props} onChange={e=>edit(k,e.target.value,i)}><option value="">—</option>
+    {opts.map(v=><option value={v} key={v}>{t(...fields[v])}</option>)}</select>:
+    <input {...props} autoComplete="off" type={type} maxLength={160} step="any" onChange={e=>edit(k,type==='number'?(e.target.value===''?null:Number(e.target.value)):e.target.value,i)}/>}
+  </label>;
+ }
+ function reasons(keys,p){
+  return keys.map(k=>t(...(k==='capacity'||k==='rate'?units[p.method][k==='rate'?1:0]:fields[k]))).join(' · ');
+ }
+ const irr=r=>r.annualIrr===null?t('غير محسوم','Unresolved'):fmt(100*r.annualIrr)+'%';
+ return <details data-academy-study="" className="rounded-xl border border-teal-700 p-3">
+  <summary className="font-bold">{t('دراسة الاستثمار ومقارنة البدائل','Investment study and alternatives')}</summary>
+  <p>{t('ثبت مرجع الأصل وتاريخ القياس أعلاه. حقول المقارنة مؤقتة ولا تُحفظ. تغيير الهوية أو المصدر أو الاستخدام يمسح الفروض.','Set the reference and date above. Temporary assumptions reset on identity, source or use changes and are not saved.')}</p>
+  <div className={grid}>{input('kind',undefined,Object.keys(routes))}{['use','source','sourceDate'].map(k=>input(k))}</div>
+  {issues.length?<p role="status">{reasons(issues)}</p>:<>
+   <h4>{t('بيانات ملف الأصل المدخلة دون مصادقة','Unverified property file entries')}</h4>
+   <p>{t('غياب العقد لا يثبت الشغور. القسط ليس إيجارًا سنويًا وسعر العرض لا يثبت صفقة.','Missing leases do not establish vacancy. Instalments are not annual rent. Asking prices do not prove sales.')}</p>
+   <p>{t('عقود مدخلة','Entered leases')} {record.leases.length} · {t('أشهر مرصودة','Observed months')} {asset?.observed?.count??'—'}</p>
+   <p>{t('من دراسة الحيازة المنفصلة أدناه، القرض وفرق تكلفة التطوير والمتاح للشراكة','Separate holding study below, loan, cost variance and partnership cash')} · {fmt(study?.loan)} · {fmt(study?.bridge.variance)} · {fmt(deal?.available)}</p>
+   <p>{packet?t('راجع أسباب التعليق في نتيجة الملف أدناه','Review file holds below'):t('ملف الحيازة أو الشراكة غير مكتمل','Holding or partnership incomplete')}</p>
+   <h4>{t('فروض مستقلة بالريال قبل التمويل والضريبة','Independent assumptions in SAR before debt and tax')}</h4>
+   <p>{t('سعر الشراء للمتر من مساحة الأرض. النشاط من الطاقة التشغيلية. التدفقات شهرية ثابتة والبيع في الشهر الأخير. لا قيمة نهائية ولا قرار شراء.','Acquisition uses land area. Operations use capacity. Flat monthly flows and final month sale. No final valuation or purchase decision.')}</p>
+   <div className={grid}>{['scenarioSource','area','discount','first','second','limit','termsSource'].map(k=>input(k))}</div>
+   <PriceValueCost x={x} change={v=>edit("market",v)} en={en} fmt={fmt}/>
+   {plans.map((p,i)=><details key={i} data-plan={i} className="border-t border-slate-600 py-2">
+    <summary>{t('بديل','Alternative')} {i+1} · {p.name}</summary>
+    <div className={grid}>{input('name',i)}{input('method',i,routes[x.kind])}{input('basis',i)}{input('legalRef',i)}{input('physicalRef',i)}
+     {units[p.method]&&['capacity','rate','occupancy'].map(k=>input(k,i))}
+     {['months','delay','works','reserve','expenses','exit'].map(k=>input(k,i))}</div>
+    <label><input type="checkbox" checked={!!p.conflict} onChange={e=>edit('conflict',e.target.checked,i)}/> {t('تعارض غير محسوم يوقف هذا البديل','Unresolved conflict holds this alternative')}</label>
+   </details>)}
+   <button type="button" data-compare="" className="rounded bg-teal-800 p-2" onClick={()=>setReport(screenUses(x,plans))}>{t('مقارنة الفروض','Compare assumptions')}</button>
+   {report&&<div data-results=""><UseScreen {...{report,plans,t,fmt}}/>{report.rows.map((row,i)=><section key={i} className="my-3 rounded bg-slate-950 p-3 break-words">
+    <strong>{i+1} · {plans[i].name}</strong>
+    {row.issues.length>0?<p>{t('معلق','Held')} · {reasons(row.issues,plans[i])}</p>:row.results.map((r,j)=>
+     r.issues.length?<p key={j}>{j+1} · {reasons(r.issues)}</p>:<Results key={j} {...{r,x,p:plans[i],t,fmt,irr,record}}/>)}
+   </section>)}</div>}
+  </>}
+ </details>;
+}
+function Results({r,x,p,t,fmt,irr,record}){
+ const linked=linkedReview(x,p,r.price,record);
+ const [stress,show]=useState(null);
+ return <div className="my-3 border-t border-slate-600 py-2" data-price-result="">
+  <p>{x.source} · {x.sourceDate} · {x.scenarioSource} · {p.basis}</p>
+  <p>{t('سعر المتر × المساحة','Unit price × area')} · {fmt(r.price)} × {fmt(x.area)} = {fmt(r.initial)}</p>
+  <p>{t('تكاليف أولية مع المخصص','Initial costs including contingency')} {fmt(r.cost)} · {t('دخل سنة تشغيل كاملة قبل المصروفات','Full operating year before expenses')} {fmt(r.revenue)}</p>
+  <p>{t('العائد الداخلي السنوي','Annual IRR')} {irr(r)} · {t('صافي القيمة الحالية عند','NPV at')} {fmt(x.discount)}% · {fmt(r.npv)}</p>
+  <p>{t('حد المتر عند صافي قيمة صفرية','Maximum unit price at zero NPV')} {r.target===null?t('لا يوجد سعر موجب مجدٍ','No feasible positive price'):fmt(r.target)}
+   {' · '}{t('سقف التفاوض المدخل','Entered negotiation ceiling')} {fmt(r.negotiation)}</p>
+  <Decision data={r.decision} t={t} fmt={fmt}/>
+  {x.termsSource&&<details><summary>{t('ربط فروض الرسملة والتمويل والشراكة','Linked capitalization, financing and partnership assumptions')}</summary>
+   <p>{x.termsSource} · {t('الشرطة تعني بيانات غير مكتملة أو طريقة غير منطبقة.','Dash indicates missing terms or inapplicable method.')}</p>
+   <p>{t('مؤشر دخل التأجير بمعدل رسملة الملف','Lease indication at file cap rate')} · {fmt(linked.capitalized)}</p>
+   <p>{t('القرض ورصيده عند البيع','Loan and sale balance')} · {fmt(linked.debt?.loan)} · {fmt(linked.debt?.balance)}</p>
+   <p>{t('صافي تدفقات الملكية المخصومة بالعائد نفسه','Equity NPV at same hurdle')} · {fmt(linked.debt?.npv)}</p>
+   <p>{t('محاكاة من حصيلة البيع بعد سداد الرصيد للمالك والمطور عند تطابق رأس المال والشروط','Owner and developer sale proceeds after payoff if capital and terms reconcile')} · {fmt(linked.distribution?.owner)} · {fmt(linked.distribution?.developer)}</p>
+  </details>}
+  {r.npv<0&&<p className="text-amber-200">{t('صافي القيمة سالب عند العائد المطلوب','Negative NPV at the hurdle rate')}</p>}
+  <details><summary>{t('التدفقات من شهر الشراء إلى البيع','Cash flow from purchase to sale')}</summary>
+   {r.cash.map((v,i)=><p key={i}>{t('الشهر','Month')} {i} · {fmt(v)}</p>)}
+  </details>
+  <button type="button" className="underline" data-stress="" onClick={()=>show(stress?null:sensitivity(x,p,r.price))}>{t('حساسية كل متغير منفردًا','One variable at a time')}</button>
+  {stress&&<><p>{t('إلغاء المخصص أو زيادة التكاليف ١٠٪ أو خفض البيع ١٠٪ أو خفض الإشغال عشر نقاط إلى حد الصفر','Remove reserve, raise costs 10%, reduce sale 10% or cut utilization ten points floored at zero')}</p>
+   {stress.map(({field,value,result})=><p key={field}>{t(...fields[field])} · {fmt(value)} · {result.issues.length?t('معلق','Held'):
+    <>{t('العائد','IRR')} {irr(result)} · {t('القيمة الحالية الصافية','NPV')} {fmt(result.npv)}</>}</p>)}</>}
+ </div>;
+}
+
+function UseScreen({report,plans,t,fmt}){
+ const labels={
+  documents:t('يلزم مرجعان مستقلان للجواز والإمكان','Distinct permission and feasibility references needed'),
+  inputs:t('راجع الفروض والتعارضات','Review inputs and conflicts'),
+  ledger:t('لم تتطابق التدفقات مع الفروض','Cash flow reconciliation failed'),
+  negative:t('صافي القيمة الحالية سالب','Negative NPV'),
+  irr:t('العائد الداخلي غير محسوم','IRR unresolved')
+ };
+ return <section data-use-screen="" className="my-3 p-3 rounded border border-teal-700 break-words">
+  <h4>{t('فحص الاستخدامات قبل التمويل','Unlevered use screening')}</h4>
+  <p>{t('ترتيب افتراضي بين البدائل المستوفية بنفس المدة وفق صافي القيمة الحالية. المراجع مدخلة دون مصادقة. لا يعتمد استخدامًا أو سعرًا أو شراءً.','Illustrative NPV ranking among eligible equal-term plans only. Unauthenticated references. No use, price or purchase approval.')}</p>
+  <p>{t('صفقات بإتاحة سابقة وإقرار حق الاستخدام','Prior availability and reuse declared')} · {report.supported}
+   {' · '}{t('المؤشر عند اكتمالها لكل المؤهلة','Indication when complete for all eligible sales')} · {fmt(report.datedIndication)}</p>
+  {report.cases.map((c,j)=><div className="my-2 border-t py-2" key={j}>
+   <strong>{t('فرض المتر','Unit assumption')} {fmt(c.price)} · </strong>
+   <span data-use-leader="">{c.comparable?
+    <>{t('الأعلى ضمن المقارنة','Highest in comparison')} · {c.leaders.map(i=>plans[i].name).join(' / ')} · {fmt(c.best)}</>:
+    t('يلزم بديلان مستوفيان على الأقل ومدة موحدة للجميع','At least two eligible plans and a common horizon required')}</span>
+   {c.alternatives.map(a=><p key={a.index}>{a.index+1} · {plans[a.index].name} · {a.holds.length?
+    a.holds.map(k=>labels[k]).join(' · '):fmt(a.npv)}</p>)}
+  </div>)}
+ </section>;
+}

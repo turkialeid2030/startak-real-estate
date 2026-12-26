@@ -73,7 +73,7 @@ function computeMIRR(cashflows, { financeRate, reinvestRate } = {}) {
   return logarithmicMIRR(cashflows,fRate,rRate,n);
 }
 
-function analyzeIRR(cashflows, { financeRate, reinvestRate } = {}) {
+function analyzeIRR(cashflows, { financeRate, reinvestRate, strictSolver = false } = {}) {
   const signChanges = countSignChanges(cashflows);
   const mirr = computeMIRR(cashflows, { financeRate, reinvestRate });
 
@@ -91,7 +91,15 @@ function analyzeIRR(cashflows, { financeRate, reinvestRate } = {}) {
   }
 
   let irr;
-  try { irr = precision.preciseIRR(cashflows); } catch (_) { irr = NaN; }
+  try {
+    irr = precision.preciseIRR(cashflows);
+    if (strictSolver && !Number.isFinite(irr) && !Number.isNaN(irr)) {
+      throw new RangeError('Unexpected IRR solver result');
+    }
+  } catch (error) {
+    if (strictSolver) throw error;
+    irr = NaN;
+  }
   const multipleRootRisk = signChanges > 1;
 
   if (multipleRootRisk) {

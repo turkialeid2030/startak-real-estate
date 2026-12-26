@@ -1,0 +1,12 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {calculateHospitalityOperatingForecast:hotel,calculateLeisureOperatingForecast:venue}=require('../../src/engines/valuation/specialized-operating-forecast');
+const h={AVAILABLE_ROOM_NIGHTS:100,OCCUPANCY_RATE:0.75,ADR_SAR:200,DEPARTMENTAL_EXPENSES_SAR:6000,UNDISTRIBUTED_EXPENSES_SAR:2000,FF_E_RESERVE_SAR:800,MANAGEMENT_FEES_SAR:500};
+assert.equal(hotel(h).revparSar,150);
+assert.equal(hotel(h).operatingSurplusAfterReserveSar,5700);
+assert.equal(hotel({...h,AVAILABLE_ROOM_NIGHTS:0}).revparSar,null);
+assert.throws(()=>hotel({...h,ADR_SAR:Number.MAX_VALUE}),/FORECAST_OVERFLOW/);
+const v={OPERATING_DAYS:20,ATTENDANCE:500,ADMISSIONS_REVENUE_PER_VISITOR_SAR:30,ANCILLARY_SPEND_PER_VISITOR_SAR:5,DIRECT_OPERATING_EXPENSES_SAR:5000,UNDISTRIBUTED_EXPENSES_SAR:1000,CAPITAL_RESERVE_SAR:2500};
+assert.equal(venue(v).operatingSurplusAfterReserveSar,9000);
+assert.throws(()=>venue({...v,ATTENDANCE:Number.MAX_VALUE}),/FORECAST_OVERFLOW/);
+console.log('SYNTHETIC_OPERATING_BOUNDS_OK');
