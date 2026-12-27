@@ -31,7 +31,16 @@ export default function DeepResearch({en,subject,feeds,asOf}){
   <label><input type="checkbox" checked={form.listedOnly} onChange={e=>change('listedOnly',e.target.checked)}/> {t('نطاقات الجهات الرسمية المدرجة فقط','Listed official domains only')}</label>
   <p>{t('مقتطفات اختيارية بصيغة JSON. استخدم عبارة موحدة لكل ادعاء وموقف المصدر منه. اترك الحي فارغًا لخبر المدينة. أدخل رابطًا عامًا بلا معلمات ولا بيانات شخصية.',
    'Optional JSON excerpts. Use the same claim for opposing positions. Leave district empty for city news. Public URLs without parameters or personal data only.')}</p>
-  <p dir="ltr" className="break-words">[url, title, snippet, date, observedOn, city, district, claim, topic, position, publicUse] · YYYY-MM-DD · market / project / planning / rent / finance · supports / disputes / context · publicUse = true</p>
+  <details className="my-2">
+   <summary>{t('أسماء الحقول وقيمها البرمجية','Field names and accepted values')}</summary>
+   <p>{t('الرابط والعنوان والمقتطف وتاريخ النشر وتاريخ الرصد والمدينة والحي والادعاء والمحور والموقف والإذن بالاستخدام العام',
+    'URL, title, excerpt, publication date, observation date, city, district, claim, topic, position and public use permission')}</p>
+   <code dir="ltr" className="block break-words">url, title, snippet, date, observedOn, city, district, claim, topic, position, publicUse</code>
+   <p>{t('صيغة التاريخ','Date format')} · <code>YYYY-MM-DD</code></p>
+   {topics.slice(1).map(([v,a,b])=><span key={v}>{t(a,b)} <code>{v}</code> · </span>)}
+   <p>{t('مؤيد','Supports')} <code>supports</code> · {t('معارض','Disputes')} <code>disputes</code> · {t('سياق','Context')} <code>context</code></p>
+   <p>{t('عند ثبوت حق الاستخدام العام فقط','Only with public use rights')} · <code>publicUse = true</code></p>
+  </details>
   <label>{t('مصفوفة سجلات البحث','Search result array')}<textarea className={field} dir="auto" autoComplete="off" spellCheck={false} maxLength={500000}
    value={form.raw} onChange={e=>change('raw',e.target.value)}/></label>
   <button type="button" className="rounded bg-teal-800 p-2" onClick={run}>{t('ابحث محليًا','Search locally')}</button>
