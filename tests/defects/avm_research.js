@@ -117,3 +117,21 @@ assert.deepEqual(switched.frozenInterval,lab(switchRows.slice().reverse()).froze
  assert.throws(()=>monitorMarkets(input,40),/SEGMENT_TOTAL/);
  assert.throws(()=>monitorMarkets({...input,markets:[{...segment,selected:{...stats,count:32}}]},50),/PAIR/);
 }
+
+{
+ const {exactDays}=require('../../src/market/avm-exact-days');
+ const points=Array.from({length:31},(_,i)=>({area:400,age:i+1,unit:100+i}));
+ const batch=Array.from({length:70},()=>({area:400,age:31,unit:9000}));
+ const model=exactDays([...points,...batch].reverse());
+ assert.deepEqual(model(400),{estimate:45800,days:30,nearestAge:1,oldestAge:30,sales:30});
+ assert.equal(model(399),null);
+ assert.equal(exactDays([...points.slice(0,8),...batch])(400),null);
+ assert.equal(exactDays([...points.slice(0,10),...batch])(400).estimate,42000);
+ assert.throws(()=>exactDays([{age:0,area:10,unit:5}]),/EARLIER/);
+ const prior=Array.from({length:12},(_,i)=>({...rows[i%5],reference:'earlier-'+i,
+  date:i<3?'2025-08-0'+(1+i):'2025-12-'+String(i+1).padStart(2,'0'),quarter:i<3?'2025-Q3':'2025-Q4'}));
+ const review=lab([...prior,rows[5],{...rows[5],reference:'other',area:499}]).exactDayReview;
+ assert.deepEqual([review.count,review.fallback,review.hybrid.count,review.priorMatched.count],[1,1,2,1]);
+ assert.equal(review.matched.within10Count,1);
+ assert.equal(review.finalValue,null);
+}

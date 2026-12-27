@@ -8,6 +8,7 @@ function AccuracyLab({lab,baseline,en,targets}){
  const monitor=monitorMarkets(lab,targets);
  const t=(ar,english)=>en?english:ar;
  const pct=x=>fmt(x,en)+'%';
+ const daily=lab.exactDayReview;
  const interval=lab.frozenInterval,selected=lab.selection.metrics;
  const methods={weighted:['الوسيط المرجح','Weighted median'],regression:names.regression,
   neighbors:names.neighbors,blend:['المتوسط الهندسي','Geometric mean']};
@@ -31,6 +32,17 @@ function AccuracyLab({lab,baseline,en,targets}){
       <div key={label}><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}
    </dl>
    <p>{t('متوسط الخطأ النسبي المطلق','Mean absolute percentage error')} · {pct(selected.mapePct)} · {t('ضمن عشرة بالمئة','Within ten percent')} {selected.within10Count} / {selected.count}</p>
+   <details data-testid="avm-exact-days" className="my-2">
+    <summary>{t('مقارنة الصفقات المطابقة للمساحة حسب اليوم','Compare same-area sales by day')}</summary>
+    <p>{t('تجربة بحثية تعطي كل يوم وزنًا واحدًا بأخذ وسيط أسعار المتر لذلك اليوم ثم وسيط آخر ثلاثين يوم بيع متاحًا. يشترط عشرة أيام مختلفة على الأقل في الشريحة نفسها.','Research estimate using the median of daily median rates over up to 30 latest sale days. Requires at least ten distinct days in the same segment.')}</p>
+    <p>{t('تقديرات مطابقة','Matched estimates')} {daily.count} · {t('استُخدم الاختيار السابق لعدم كفاية المطابقات','Retained previous selection for insufficient matches')} {daily.fallback}</p>
+    {daily.matched&&[[t('السابق على المطابقات','Previous on matched cases'),daily.priorMatched],
+      [t('الوسيط اليومي على المطابقات','Daily median on matched cases'),daily.matched],
+      [t('النتيجة المجمعة لكل التقديرات','Combined across all estimates'),daily.hybrid]].map(([label,m])=>
+      <p className="my-2" key={label}>{label} · {t('متوسط الخطأ المطلق النسبي','Mean absolute percentage error')} {pct(m.mapePct)}
+       {' · '}{t('الوسيط','Median')} {pct(m.medianApePct)} · {t('ضمن عشرة بالمئة','Within ten percent')} {m.within10Count} / {m.count}</p>)}
+    <p>{t('تطابق المساحة لا يثبت تطابق القطعة أو نوع المبنى. لا يغيّر الاختبار قيمة العقار.','Area matching does not establish parcel or building identity. No valuation is changed.')}</p>
+   </details>
    <details data-testid="avm-monitor">
     <summary>{t('مراجعة تراجع الأداء حسب السوق','Review performance regressions by market')} · {monitor.flagged.length} / {monitor.marketCount}</summary>
     <p>{t('تغطية التقدير من المؤهل','Eligible sample coverage')} {pct(monitor.coveragePct)} · {t('تقديرات خارج الشرائح ذات ثلاثين تقديرًا فأكثر','Scored outside segments with at least thirty estimates')} {monitor.unrepresented}</p>

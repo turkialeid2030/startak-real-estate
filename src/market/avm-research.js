@@ -124,4 +124,4 @@ function backtest(records,window='2026-Q1',{reviewParcels=false}={}){
   metrics:Object.fromEntries(Object.entries(errors).map(([k,v])=>[k,score(v)])),
   segments:[...byClass].map(([classification,s])=>({classification,targets:s.count,metrics:s.errors.length>=30?score(s.errors):null}))};
 }
-module.exports={researchWindow,fit,predict,backtest,priorQuarters,typedQuarters};
+module.exports={researchWindow,fit,predict,backtest,priorQuarters,typedQuarters,score};
