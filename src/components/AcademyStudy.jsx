@@ -193,6 +193,16 @@ function DecisionSummary({file,t,fmt,download}){
   <p>{t('فرق تمويل الشركاء والنقد المتاح للتوزيع','Partner funding difference and distributable cash')} · {fmt(h.fundingDifference)} / {fmt(h.availableForPartners)}</p>
   <p>{c?t('مساهمة أصل واحد في المحفظة قبل التمويل، الإيجار السنوي وحصة أكبر مستأجر','Single unlevered portfolio contribution, annual rent and largest tenant share'):t('تعذر تجميع المحفظة. راجع مطابقة العقود والتكلفة ونطاق الملف.','Portfolio unavailable. Check leases, costs and file scope.')}
    {c&&<> · {fmt(c.annualContractRent)} / {c.largestTenant===null?'—':fmt(100*c.largestTenant)+'%'}</>}</p>
+  {file.liquidityReview && !file.integration.issues.length && <details data-testid="decision-liquidity" className="my-2 rounded bg-slate-900 p-2">
+   <summary>{t('اختبار سيولة الشركاء بالريال','Partner liquidity stress in SAR')}</summary>
+   <p>{t('نفترض توفر رأس المال كاملًا عند الشراء. نخفض التدفقات الموجبة الصافية للملكية بما فيها التخارج، ونُبقي المدفوعات دون تغيير. الشهر صفر هو الشراء.','Assumes all committed capital at purchase. Positive net equity flows including exit are reduced, with outflows unchanged. Month zero is acquisition.')}</p>
+   {file.liquidityReview.rows.map(row=><div key={row.lossPct} className="my-2 border-t border-slate-700 pt-2">
+    <strong>{row.lossPct===0?t('الأساس','Base'):t('انخفاض افتراضي','Hypothetical reduction')+' '+row.lossPct+'%'}</strong>
+    <p>{t('أول شهر عجز','First deficit month')} · {row.firstGapMonth===null?t('لا عجز','None'):row.firstGapMonth}</p>
+    <p>{t('أقصى عجز تراكمي','Peak cumulative deficit')} · {fmt(row.peakGap)}</p>
+    <p>{t('الرصيد الختامي قبل التوزيع','Closing balance before distributions')} · {fmt(row.closingBalance)}</p>
+   </div>)}
+  </details>}
   <details data-testid="decision-sources" className="my-2 rounded bg-slate-900 p-2">
    <summary>{t('مصادر الأرقام وطريقة الحساب','Sources and calculations')}</summary>
    <p>{t('مراجع مدخلة دون مصادقة مستقلة','Entered references pending verification')}</p>

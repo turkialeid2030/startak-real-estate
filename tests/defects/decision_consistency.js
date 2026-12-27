@@ -22,6 +22,9 @@ for(const [code,edit] of [
  ['IRR',f=>f.holding.annualIrr=.999],['IRR',f=>f.cases[0].alternatives[0].analysis.equityAnnualIrr=.999],
  ['ROUTING',f=>f.specialists[0].engine='changed'],
  ['ROUTING',f=>f.specialists.pop()],['NPV',f=>f.holding.equityNpv+=.01],['COVERAGE',f=>f.holding.minimumCoverageAfterReserve++],
+ ['LIQUIDITY',f=>f.liquidityReview.rows[0].peakGap++],
+ ['OPERATIONS',f=>f.holding.firstYearNoi++],
+ ['PORTFOLIO',f=>f.contribution.transactionAuthorized=true],
  ['SERVICE',f=>f.holding.annualCoverage[0].service++],['DEBT',f=>f.holding.loan++],
  ['EXIT',f=>f.holding.netExit++],['FUNDING',f=>f.holding.partnerCapital++],
  ['PORTFOLIO',f=>f.contribution.projectNpv++],['RANKING',f=>f.cases[0].leaders.push(0)],
@@ -81,6 +84,8 @@ for(const [mode,id,studyType] of [
   const result=canonicalEngine.calculateInvestmentCase({inputs,studyType,leverageEnabled:true});
   const review=patch=>reviewResult(mode,{...result,...patch},true,true,inputs);
   assert.equal(review({}),'consistent',mode+' '+JSON.stringify(terms));
+  assert.equal(review({npv:result.npv>=0?-1:1}),'criteria');
+  assert.equal(review({irr:result.c3?-1:2}),'criteria');
   assert.equal(review({debtService:result.debtService+1}),'financing');
   if(terms.ltv){
    assert.equal(review({annualDebtService:[]}),'financing');
@@ -89,3 +94,23 @@ for(const [mode,id,studyType] of [
   }
  }
 }
+
+const {liquidityReview}=require('../../src/lifecycle/liquidity-review');
+const liquidity=(capital,values)=>liquidityReview({partnerCapital:capital,ledger:{equity:{cash:values}}});
+const cash=[-100,50,-49,...Array(9).fill(0),100];
+const stress=liquidity(100,cash);
+assert.deepEqual(stress.rows.map(r=>[r.firstGapMonth,r.peakGap,r.closingBalance]),
+ [[null,0,101],[2,4,86],[2,9,71]]);
+assert.equal(liquidity(80,cash).rows[0].firstGapMonth,0);
+assert.throws(()=>liquidity(100,[...cash.slice(0,-1),null]));
+assert.equal(a.liquidityReview.rows.length,3);
+assert.equal(a.liquidityReview.transactionAuthorized,false);
+const altered=structuredClone(a);
+altered.integration.held++;
+altered.decisionFingerprint=digest(altered);
+assert.equal(compareDecision(altered,a),'invalid');
+const prior=structuredClone(a);
+delete prior.liquidityReview;
+prior.decisionFingerprint=digest(prior);
+assert.equal(compareDecision(prior,a),'different');
+console.log('Property decision liquidity, evidence boundaries and native metric checks verified.');

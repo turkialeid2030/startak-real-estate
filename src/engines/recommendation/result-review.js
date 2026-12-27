@@ -1,11 +1,13 @@
 'use strict';
-const { selectValuationResult } = require('../valuation/index');
-const { selectRecommendationResult } = require('./selectors');
+const { ExistingBuildingStudyDefinition: buildingStudy } = require('../../modules/studies/existing-building/index');
+const { LandDevelopmentStudyDefinition: landStudy } = require('../../modules/studies/land-development/index');
+const { CRITERION_RESULT_FIELDS } = require('../../contracts/criterion-result');
+const { FINANCING_RESULT_FIELDS } = require('../../contracts/financing-result');
 const { tierVerdict } = require('./index');
 const { VALUATION_RESULT_FIELDS } = require('../../contracts/valuation-result');
 const { RECOMMENDATION_RESULT_FIELDS } = require('../../contracts/recommendation-result');
 
-const { selectFinancingResult } = require('../financing/index');
+
 
 const { applyFinancingRemediation, BUILDING_FINANCING_ENGINE_VERSION,
   LAND_FINANCING_ENGINE_VERSION } = require('../financing/remediation-wave-b');
@@ -34,7 +36,7 @@ function monthlyAgrees(mode, result, inputs, f) {
     'totalConstructionEquity','termRefinanceBalance','capitalizedConstructionInterest');
   const sameSeries = key => Array.isArray(f[key]) && f[key].length === expected[key].length &&
     expected[key].every((amount,i) => agrees(f[key][i],amount));
-  return amounts.every(key => agrees(f[key],expected[key])) &&
+  return amounts.every(key => FINANCING_RESULT_FIELDS[key]?.type === 'number' && agrees(f[key],expected[key])) &&
     sameSeries('leveredCashflows') && sameSeries('annualDebtService') &&
     f.dscrMin === expected.dscrMin && f.loanSizingConstraint === expected.loanSizingConstraint &&
     agrees(f.loanAmount+f.equityRequired,building ? result.totalPurchaseCost : result.totalProjectCost);
@@ -46,7 +48,7 @@ function financingAgrees(mode, result, inputs) {
   const { ltv, loanRate, loanTenor } = inputs;
   if (!Number.isFinite(ltv) || ltv < 0 || ltv > 1 || !Number.isFinite(loanRate) ||
       loanRate < 0 || !Number.isSafeInteger(loanTenor) || loanTenor < 1) return false;
-  const f = selectFinancingResult(result);
+  const f = (mode === 'building' ? buildingStudy : landStudy).selectFinancingResult(result);
   if (f.financingEngineVersion !== undefined || f.annualDebtService !== undefined)
     return monthlyAgrees(mode,result,inputs,f);
   const cost = mode === 'building' ? result.totalPurchaseCost : result.totalLandAcquisitionCost;
@@ -90,8 +92,10 @@ function reviewResult(mode, result, leveraged, valid, inputs) {
   if ((!building && mode !== 'land') || valid !== true || typeof leveraged !== 'boolean' ||
       result?.financialModelStatus !== 'VALID') return 'incomplete';
   const type = building ? 'EXISTING_BUILDING' : 'LAND_DEVELOPMENT';
-  const valuation = selectValuationResult(result,type);
-  const decision = selectRecommendationResult(result);
+  const study = building ? buildingStudy : landStudy;
+  if (study.studyType !== STUDY_TYPE[type]) return 'incomplete';
+  const valuation = study.selectValuationResult(result);
+  const decision = study.selectRecommendationResult(result);
   const fields = building
     ? ['marketValueByIncomeCap','totalPurchaseCost','valueGapVsCost']
     : ['marketValueAfterCompletion','totalProjectCost','valueSurplusOverCost'];
@@ -113,6 +117,26 @@ function reviewResult(mode, result, leveraged, valid, inputs) {
   const rules = [...(building ? buildingRules : landRules)];
   if (leveraged) rules.push(['DSCR_MINIMUM','c5',true],
     ['LEVERED_NPV_NON_NEGATIVE',building ? 'c7' : 'c6',true]);
+  // Check the metric against its actual threshold even if the displayed flags
+  // and the verdict were changed together. Keep the two payback bases separate.
+  if (inputs) {
+    const payback = building ? result.cumulativePaybackOnCost : result.cumulativeProjectPaybackYears;
+    const hurdle = building ? inputs.discountRate : inputs.hurdleRate;
+    if (![inputs.maxPaybackThreshold,hurdle,...(building ? [inputs.minYieldThreshold] : []),
+      ...(leveraged ? [inputs.minDscrThreshold] : [])].every(Number.isFinite)) return 'incomplete';
+    const paidBack = Number.isFinite(payback) && payback <= inputs.maxPaybackThreshold;
+    const positiveNpv = Number.isFinite(result.npv) && result.npv >= 0;
+    const checks = {
+      c1: building ? Number.isFinite(result.netYieldOnCost) && result.netYieldOnCost >= inputs.minYieldThreshold : paidBack,
+      c2: building ? paidBack : positiveNpv,
+      c3: Number.isFinite(result.irr) && result.irr >= hurdle,
+      c4: value >= cost,
+    };
+    if (leveraged) checks.c5 = Number.isFinite(result.dscrMin) && result.dscrMin >= inputs.minDscrThreshold;
+    if (!Object.entries(checks).every(([k,v]) => CRITERION_RESULT_FIELDS[k]?.id === k && decision[k] === v) ||
+        (building && decision.c6 !== positiveNpv) ||
+        (leveraged && decision[building ? 'c7' : 'c6'] !== (Number.isFinite(result.leveredNPV) && result.leveredNPV >= 0))) return 'criteria';
+  }
   const rows = decision.criteriaDetail;
   if (rows.length !== rules.length || !rules.every(([code,key,hard],i) =>
     Object.hasOwn(RECOMMENDATION_RESULT_FIELDS,key) && typeof decision[key] === 'boolean' &&

@@ -84,6 +84,7 @@ function decisionFile(record,x,plans,caseId){
   contribution,acquisitionArea:x.area??null,scenarioDiscountPct:x.discount??null,cases};
  // Bind the full set of scenario inputs without exporting raw sale rows.
  file.inputFingerprint=inputsDigest([x,plans]);
+ file.liquidityReview=require('./liquidity-review').liquidityReview(file.holding);
  file.integration=auditDecision(file);
  file.decisionFingerprint=digest(file);
  return file;

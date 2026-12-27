@@ -1,6 +1,7 @@
 import React,{useRef,useState} from 'react';
 const {compareDecision}=require('../lifecycle/decision-consistency');
 const labels={
+ LIQUIDITY:['فجوة السيولة','Liquidity gap'],
  IRR:['العائد الداخلي السنوي','Annual IRR'],
  ROUTING:['ربط المهام بالمحركات','Task to engine mapping'],
  NPV:['صافي القيمة الحالية','Net present value'],SERVICE:['خدمة الدين','Debt service'],EXIT:['التخارج','Exit'],
