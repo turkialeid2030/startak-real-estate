@@ -7,6 +7,39 @@ const { RECOMMENDATION_RESULT_FIELDS } = require('../../contracts/recommendation
 
 const { selectFinancingResult } = require('../financing/index');
 
+const { applyFinancingRemediation, BUILDING_FINANCING_ENGINE_VERSION,
+  LAND_FINANCING_ENGINE_VERSION } = require('../financing/remediation-wave-b');
+const { STUDY_TYPE } = require('../../contracts/study-type');
+
+function agrees(actual, expected) {
+  return Number.isFinite(actual) && Number.isFinite(expected) && Math.abs(actual-expected) < 0.005;
+}
+
+// The monthly facility is sized against debt-service coverage. Requested leverage
+// is a ceiling, not the draw. Replay the original plan, including grace and balloon.
+function monthlyAgrees(mode, result, inputs, f) {
+  const building = mode === 'building';
+  const version = building ? BUILDING_FINANCING_ENGINE_VERSION : LAND_FINANCING_ENGINE_VERSION;
+  if (f.financingEngineVersion !== version || inputs.leverageEnabled !== true ||
+      result.decisionStatus === 'INCOMPLETE_INPUTS') return false;
+  const studyType = building ? STUDY_TYPE.EXISTING_BUILDING : STUDY_TYPE.LAND_DEVELOPMENT;
+  let expected;
+  try {
+    expected = applyFinancingRemediation({studyType,inputs,engineResult:result});
+  } catch { return false; }
+  if (expected === result) return false;
+  const amounts = ['loanAmount','equityRequired','debtService','debtServicePeak','balloonAmount',
+    'scheduledMonthlyPayment'];
+  if (!building) amounts.push('constructionLoanBalance','initialEquityRequired',
+    'totalConstructionEquity','termRefinanceBalance','capitalizedConstructionInterest');
+  const sameSeries = key => Array.isArray(f[key]) && f[key].length === expected[key].length &&
+    expected[key].every((amount,i) => agrees(f[key][i],amount));
+  return amounts.every(key => agrees(f[key],expected[key])) &&
+    sameSeries('leveredCashflows') && sameSeries('annualDebtService') &&
+    f.dscrMin === expected.dscrMin && f.loanSizingConstraint === expected.loanSizingConstraint &&
+    agrees(f.loanAmount+f.equityRequired,building ? result.totalPurchaseCost : result.totalProjectCost);
+}
+
 // Reconcile annual debt service without generating a second loan schedule.
 // Development draws occur at each year end, after interest on the opening balance.
 function financingAgrees(mode, result, inputs) {
@@ -14,9 +47,9 @@ function financingAgrees(mode, result, inputs) {
   if (!Number.isFinite(ltv) || ltv < 0 || ltv > 1 || !Number.isFinite(loanRate) ||
       loanRate < 0 || !Number.isSafeInteger(loanTenor) || loanTenor < 1) return false;
   const f = selectFinancingResult(result);
+  if (f.financingEngineVersion !== undefined || f.annualDebtService !== undefined)
+    return monthlyAgrees(mode,result,inputs,f);
   const cost = mode === 'building' ? result.totalPurchaseCost : result.totalLandAcquisitionCost;
-  const agrees = (actual,expected) => Number.isFinite(actual) && Number.isFinite(expected) &&
-    Math.abs(actual-expected) < 0.005;
   if (!Number.isFinite(cost) || cost < 0 || !agrees(f.loanAmount,cost*ltv) ||
       !agrees(f.equityRequired,cost*(1-ltv)) || !Array.isArray(f.leveredCashflows) ||
       !agrees(f.leveredCashflows[0],-f.equityRequired)) return false;
@@ -68,6 +101,13 @@ function reviewResult(mode, result, leveraged, valid, inputs) {
   if (value <= 0 || cost <= 0 || !Array.isArray(decision.criteriaDetail)) return 'incomplete';
   if (value - cost !== gap || decision.c0 !== true || decision.c4 !== (value >= cost)) return 'amounts';
 
+  if (leveraged && inputs?.ltv === 0) {
+    if (result.loanAmount !== 0 || result.debtService !== 0 || result.dscrMin !== null ||
+        !Array.isArray(result.cashflows) || !Array.isArray(result.leveredCashflows) ||
+        result.leveredCashflows.length !== result.cashflows.length ||
+        !result.cashflows.every((v,i) => agrees(v,result.leveredCashflows[i]))) return 'financing';
+    leveraged = false;
+  }
   if (leveraged && (!inputs || !financingAgrees(mode,result,inputs))) return 'financing';
 
   const rules = [...(building ? buildingRules : landRules)];

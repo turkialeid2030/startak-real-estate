@@ -70,3 +70,22 @@ for(const [mode,id,calculate,gap] of [
   }
  }
 }
+
+const canonicalEngine=require('../../src/engines');
+for(const [mode,id,studyType] of [
+ ['building','RE-GOLD-002_existing_building',canonicalEngine.STUDY_TYPE.EXISTING_BUILDING],
+ ['land','RE-GOLD-001_land_development',canonicalEngine.STUDY_TYPE.LAND_DEVELOPMENT],
+]){
+ for(const terms of [{ltv:0},{ltv:.8},{ltv:.45,gracePeriodMonths:6,balloonPct:.1}]){
+  const inputs={...gold[id].inputs,leverageEnabled:true,...terms};
+  const result=canonicalEngine.calculateInvestmentCase({inputs,studyType,leverageEnabled:true});
+  const review=patch=>reviewResult(mode,{...result,...patch},true,true,inputs);
+  assert.equal(review({}),'consistent',mode+' '+JSON.stringify(terms));
+  assert.equal(review({debtService:result.debtService+1}),'financing');
+  if(terms.ltv){
+   assert.equal(review({annualDebtService:[]}),'financing');
+   assert.equal(review({loanAmount:result.loanAmount+1}),'financing');
+   assert.equal(review({financingEngineVersion:'UNKNOWN'}),'financing');
+  }
+ }
+}
