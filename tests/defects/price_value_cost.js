@@ -8,7 +8,7 @@ const item=(kind,amount)=>({source:kind,amount,date:asOf,kind});
 const sales=[9,10,11,12,13].map((v,i)=>({
  kind:'sale',date:'2025-02-28',area:100,amount:100*v,propertyRef:'asset-'+i,source:'transfer-'+i,matched:true
 }));
-const market={price:item('sale',19000000),value:item('market',18000000),cost:item('construction',15000000),
+const market={price:item('sale',19000000),value:{...item('market',18000000),checkRef:'cell-2',readback:18000000},cost:item('construction',15000000),
  location:'district',right:'freehold',safety:0,sales};
 const x={asOf,propertyRef:'case01',kind:'land',use:'storage',source:'file',sourceDate:'2025-01-01',
  area:100,scenarioSource:'study',discount:12,first:1150,second:1050,limit:1100,market};
@@ -59,3 +59,29 @@ const exit=a.decision.exitBreakEven;
 assert.ok(scenario(x,{...p,exit},x.first).npv>=0);
 assert.ok(scenario(x,{...p,exit:exit-.01},x.first).npv<0);
 console.log('Minimum net exit verified to one halala');
+
+// Independent reading, discrepant rates and timing of renewal.
+const {screenUses}=require('../../src/lifecycle/use-screen');
+const checked={...market.value,dcf:true,discount:10,discountCheck:10,cap:8,capCheck:8};
+const lease={...p,remaining:6,renewRate:10,renewRef:'renewal',legalRef:'legal',physicalRef:'physical'};
+const screen=(value,plan=lease)=>screenUses({...x,discount:0,market:{...market,value}},[plan]);
+for(const [patch,reason] of [
+ [{readback:null},'reading'],[{checkRef:' MARKET '},'reading'],[{readback:17999999.99},'amountConflict'],
+ [{discountCheck:10.25},'discountConflict'],[{capCheck:8.25},'capConflict'],[{capCheck:null},'rateMissing']
+]){
+ const v={...checked,...patch};
+ assert(review({value:v}).audit.issues.includes(reason));
+ assert(screen(v).cases.every(c=>c.alternatives[0].holds.includes('valuation')));
+}
+const audited=screen(checked);
+const flat=audited.rows[0].results[0],risk=flat.decision.risk;
+assert.deepEqual(audited.cases[0].alternatives[0].holds,[]);
+assert.equal(risk.renewal,flat.npv+20);
+assert.equal(risk.combined,flat.npv+20-14000);
+assert.equal(risk.noExit,flat.npv-140000);
+assert.equal(risk.exitPV,140000);
+assert.equal(screen(checked,{...lease,remaining:12}).rows[0].results[0].decision.risk.renewal,undefined);
+const delayed=screen(checked,{...lease,delay:9}).rows[0].results[0];
+assert.equal(Math.round((delayed.decision.risk.renewal-delayed.npv)*100),999);
+assert(screen(checked,{...lease,renewRef:''}).cases[0].alternatives[0].holds.includes('renewal'));
+assert.equal(flat.decision.transactionAuthorized,false);

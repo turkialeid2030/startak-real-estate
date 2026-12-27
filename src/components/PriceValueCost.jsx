@@ -1,6 +1,16 @@
 import React from 'react';
 const {marketReview}=require('../lifecycle/price-value-cost');
 const text={
+ reading:['يلزم إدخال ثانٍ للقيمة بمرجع قراءة مختلف وبحد أقصى منزلتين عشريتين','Re-enter value with a distinct reading reference and at most two decimals'],
+ amountConflict:['قراءتا القيمة مختلفتان','Value readings disagree'],
+ rateMissing:['استكمل معدلَي الجدول والملخص','Complete table and summary rates'],
+ discountConflict:['تعارض معدل الخصم','Conflicting discount rates'],
+ capConflict:['تعارض معدل التخارج','Conflicting exit yields'],
+ exitRisk:['خفض التخارج وحده يجعل الصافي سالبًا','Lower exit alone makes NPV negative'],
+ termMissing:['لم تُحدد المدة المتبقية للعقد','Remaining term unknown'],
+ renewMissing:['راجع سعر التجديد','Check renewal rate'],
+ renewAssumed:['التجديد مفترض بلا مرجع','Unreferenced renewal assumption'],
+ combinedRisk:['الصافي سالب في الاختبار المشترك','Combined stress makes NPV negative'],
  price:['السعر','Price'],value:['القيمة السوقية المقدرة','Appraised market value'],cost:['التكلفة المرجعية','Reference cost'],
  offer:['عرض بيع','Asking'],bid:['عرض شراء','Bid'],sale:['صفقة منفذة','Executed sale'],
  construction:['إنشاء','Construction'],total:['إجمالية','Total'],replacement:['إحلال','Replacement'],
@@ -50,10 +60,29 @@ export function PriceValueCost({x,change,en,fmt}){
   <div className={grid}>{field('location',t('المدينة والحي','City and district'))}{field('right',t('الحق المقيم','Interest valued'))}
    {field('safety',t('خصم أمان من ميزانية الشراء % ضمن فروض الدراسة','Study purchase budget haircut %'),'number')}</div>
   {['price','value','cost'].map(k=>{
-   const f=row(k,m[k]||{},v=>update({[k]:k==='value'?{...v,kind:'market'}:v}));
+   const item=m[k]||{};
+   const set=v=>{
+    if(k==='value'&&['amount','source','date'].some(key=>v[key]!==item[key]))
+     v={amount:v.amount,source:v.source,date:v.date};
+    update({[k]:k==='value'?{...v,kind:'market'}:v});
+   };
+   const f=row(k,item,set);
    return <fieldset key={k}><legend>{label(k)}</legend><div className={grid}>
     {k!=='value'&&f('kind',t('التصنيف','Category'),k==='price'?['offer','bid','sale']:['construction','replacement','total'])}
-    {amounts(f)}</div></fieldset>;
+    {amounts(f)}</div>
+    {k==='value'&&<section data-review-value="" className="rounded border border-teal-700 p-3">
+     <h5>{t('مطابقة التقييم قبل ترتيب البدائل','Reconcile valuation before ranking')}</h5>
+     <p>{t('أعد القراءة من موضع مستقل كصورة الخلية مقابل النص. التعديل على القيمة أو مرجعها أو تاريخها يمسح المطابقة.','Read independently, e.g. cell image versus text. Editing value, source or date clears the check.')}</p>
+     <div className={grid}>{f('readback',t('القراءة الثانية بالريال','Second reading in SAR'),'number')}{f('checkRef',t('مرجع القراءة الثانية','Second reading reference'))}</div>
+     <label><input data-dcf="" type="checkbox" checked={!!item.dcf} onChange={e=>set({...item,dcf:e.target.checked})}/> {t('تقييم بالتدفقات المخصومة','Discounted cash flow valuation')}</label>
+     {(item.dcf||Object.keys(r.audit.rates||{}).length>0||['discount','cap','discountCheck','capCheck'].some(key=>item[key]!=null))&&
+      <div className={grid}>{['discount','cap'].map(key=><fieldset key={key}>
+       <legend>{key==='discount'?t('معدل الخصم','Discount rate'):t('معدل التخارج','Exit yield')}</legend>
+       {f(key,t('الجدول %','Table %'),'number')}{f(key+'Check',t('الملخص %','Summary %'),'number')}
+       {r.audit.rates?.[key]&&<p>{t('الجدول ناقص الملخص بنقاط الأساس','Table less summary in basis points')} {r.audit.rates[key].deltaBps}</p>}
+      </fieldset>)}</div>}
+     {m.value&&<p role="status">{r.audit.issues.length?r.audit.issues.map(label).join(' · '):t('تطابق حسابي دون مصادقة المصدر','Arithmetic match only, source unverified')}</p>}
+    </section>}</fieldset>;
   })}
   {metrics([['gap',t('السعر ناقص القيمة','Price less value'),r.priceGap],['premium',t('الفرق من القيمة %','Gap / value %'),r.premiumPct],
    ['vc',t('القيمة ناقص التكلفة','Value less cost'),r.valueCost],['pc',t('السعر ناقص التكلفة','Price less cost'),r.priceCost]],fmt)}
@@ -90,6 +119,13 @@ export function Decision({data:d,t,fmt}){
    ['gapMarket',t('الشراء المفترض ناقص القيمة','Assumed purchase less value'),d.marketGap],
    ['margin',t('هامش الشراء من الميزانية %','Purchase margin / budget %'),d.marginPct],
    ['yield',t('صافي دخل سنة كاملة من التكلفة الأولية %','Full-year NOI / outlay %'),d.yieldPct],
+   ['exitPV',t('القيمة الحالية للتخارج','Present value of exit'),d.risk.exitPV],
+   ['exitShare',t('التخارج من صافي المتحصلات المخصومة %','Exit / net discounted receipts %'),d.risk.exitShare],
+   ['noExit',t('صافي القيمة الحالية دون تخارج','NPV excluding exit'),d.risk.noExit],
+   ['lowerExit',t('الصافي بخفض التخارج 10%','NPV with 10% lower exit'),d.risk.lowerExit],
+   ...(d.risk.renewal!=null?[
+    ['renewal',t('الصافي مع التجديد فقط','NPV with renewal alone'),d.risk.renewal],
+    ['combined',t('الصافي مع التجديد وخفض التخارج 10%','NPV with renewal and 10% lower exit'),d.risk.combined]]:[]),
    ['exit',t('أدنى تخارج صافٍ لتحقيق العائد','Minimum net exit for hurdle'),d.exitBreakEven],
    ...(d.leasable!==null?[['lease',t('تكلفة المتر التأجيري','Outlay per rentable m²'),d.leasable]]:[]),
    ...(d.pallet!==null?[['pallet',t('تكلفة موقع الطبلية','Outlay per pallet slot'),d.pallet]]:[])],fmt)}

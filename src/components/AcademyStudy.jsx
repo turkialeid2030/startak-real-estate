@@ -4,6 +4,9 @@ const {linkedReview,scope,sensitivity,routes}=require('../lifecycle/academy');
 const {decisionFile}=require('../lifecycle/decision-file');
 const {screenUses}=require('../lifecycle/use-screen');
 const fields={
+ remaining:['الأشهر المتبقية من العقد من تاريخ القياس','Contract months left from valuation'],
+ renewRate:['إيجار التجديد بنفس وحدة السعر','Renewal rent in the same rate unit'],
+ renewRef:['مرجع التجديد إن توفر','Renewal reference if available'],
  legalRef:['مرجع جواز الاستخدام','Permitted use reference'],
  physicalRef:['مرجع الإمكان المادي','Physical feasibility reference'],
  termsSource:['مرجع شروط الملف للربط الاختياري','Optional file terms reference'],
@@ -60,7 +63,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
   const p=i===undefined?meta:plans[i];
   const unit=units[p.method];
   const label=k==='capacity'?unit[0]:k==='rate'?unit[1]:fields[k];
-  const type=['legalRef','physicalRef','termsSource','source','name','basis','scenarioSource','use'].includes(k)?'text':k==='sourceDate'?'date':'number';
+  const type=['renewRef','legalRef','physicalRef','termsSource','source','name','basis','scenarioSource','use'].includes(k)?'text':k==='sourceDate'?'date':'number';
   const props={'data-academy':k,value:p[k]??'',className:style};
   return <label key={k} className="min-w-0">{t(...label)}
    {opts?<select {...props} onChange={e=>edit(k,e.target.value,i)}><option value="">—</option>
@@ -91,6 +94,11 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
     <div className={grid}>{input('name',i)}{input('method',i,routes[x.kind])}{input('basis',i)}{input('legalRef',i)}{input('physicalRef',i)}
      {units[p.method]&&['capacity','rate','occupancy'].map(k=>input(k,i))}
      {['months','delay','works','reserve','expenses','exit'].map(k=>input(k,i))}</div>
+    {['lease','unit'].includes(p.method)&&<fieldset>
+     <legend>{t('حساسية التجديد','Renewal sensitivity')}</legend>
+     <p>{t('الأساس استمرار الإيجار الحالي. يتغير السعر بعد آخر شهر تعاقدي مع ثبات الإشغال والمصروفات. غياب المرجع يبقي التجديد افتراضًا.','Base rent stays flat. After expiry only the rate changes, with fixed occupancy and costs. Unreferenced renewal remains hypothetical.')}</p>
+     <div className={grid}>{input('remaining',i)}{p.remaining!=null&&p.remaining<p.months&&[input('renewRate',i),input('renewRef',i)]}</div>
+    </fieldset>}
     <label><input type="checkbox" checked={!!p.conflict} onChange={e=>edit('conflict',e.target.checked,i)}/> {t('تعارض غير محسوم يوقف هذا البديل','Unresolved conflict holds this alternative')}</label>
    </details>)}
    <button type="button" data-compare="" className="rounded bg-teal-800 p-2" onClick={()=>setReport(screenUses(x,plans))}>{t('مقارنة الفروض','Compare assumptions')}</button>
@@ -140,6 +148,8 @@ function Results({r,x,p,t,fmt,irr,record}){
 
 function UseScreen({report,plans,t,fmt}){
  const labels={
+  valuation:t('راجع قراءتي التقييم ومراجعه قبل الترتيب','Reconcile valuation readings and sources before ranking'),
+  renewal:t('يلزم إيجار تجديد ومرجع للترتيب','Renewal rent and reference required for ranking'),
   documents:t('يلزم مرجعان مستقلان للجواز والإمكان','Distinct permission and feasibility references needed'),
   inputs:t('راجع الفروض والتعارضات','Review inputs and conflicts'),
   ledger:t('لم تتطابق التدفقات مع الفروض','Cash flow reconciliation failed'),

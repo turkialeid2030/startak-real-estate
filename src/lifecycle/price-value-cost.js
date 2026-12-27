@@ -3,6 +3,7 @@ const {money,moneyAdd:add}=require('../engines/financial/precision');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {median}=require('../market/instant-market-study');
 const {scope:studyScope,key:norm}=require('./study-scope');
+const {readings,stress}=require('./valuation-controls');
 const reference=v=>norm(v).length>=2&&/[\p{N}\p{L}]/u.test(norm(v))&&!/^(?:0+|none|null|unknown|غير محدد|غير متاح|بدون|n\/a)$/.test(norm(v));
 const positive=v=>Number.isFinite(v)&&v>=.01&&v<=1e12;
 const date=v=>typeof v==='string'&&v.length===10?strictCalendarDateMs(v):NaN;
@@ -26,6 +27,8 @@ function marketReview(x){
  const price=amount('price',['offer','sale','bid']);
  const value=amount('value',['market']);
  const cost=amount('cost',['construction','replacement','total']);
+ const audit=readings(m.value);
+ issues.push(...audit.issues);
  const same=price!==null&&value!==null&&norm(m.price.source)===norm(m.value.source);
  if(same)issues.push('same');
  const list=Array.isArray(m.sales)&&m.sales.length<=100?m.sales:[];
@@ -68,12 +71,13 @@ function marketReview(x){
   low:money(median(rates.slice(0,-1))*x.area),high:money(median(rates.slice(1))*x.area)
  };
  const gap=same?null:delta(price,value);
- return {...boundary,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+ return {...boundary,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
 }
 function decision(x,p,r,market){
- const holds=[...market.issues];
+ const risk=stress(x,p,r);
+ const holds=[...market.issues,...risk.issues];
  const total=add(r.initial,r.cost);
  const budget=r.npv+r.initial;
  const safety=x.market?.safety;
@@ -93,7 +97,7 @@ function decision(x,p,r,market){
  const annual=add(r.revenue,-p.expenses);
  const leasable=p.method==='lease'?money(total/p.capacity):null;
  const pallet=p.method==='pallet'?money(total/p.capacity):null;
- return {...boundary,total,budget:money(budget),safeUnit,leasable,pallet,
+ return {...boundary,risk,total,budget:money(budget),safeUnit,leasable,pallet,
   headroom:r.target===null?null:delta(r.target,r.price),
   marketGap:delta(r.initial,market.value),marginPct:budget>0?100*r.npv/budget:null,
   yieldPct:p.method!=='sale'&&p.delay+12<=p.months?pct(annual,total):null,

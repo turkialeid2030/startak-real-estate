@@ -41,10 +41,11 @@ function decisionFile(record,x,plans,caseId){
    const p=plans[a.index];
    const base={index:a.index,name:p.name??null,basis:p.basis??null,method:p.method??null,
     months:p.months??null,legalRef:p.legalRef??null,physicalRef:p.physicalRef??null,holds:a.holds};
-   if(a.holds.length)return {...base,analysis:null};
+   const risk=screen.rows[a.index].results[j]?.decision?.risk??null;
+   if(a.holds.length)return {...base,risk,analysis:null};
    const r=screen.rows[a.index].results[j];
    const link=linkedReview(x,p,c.price,record);
-   return {...base,analysis:{
+   return {...base,risk,analysis:{
     ledger:ledger(r.cash,link.debt?.equity,p.months,x.discount,x.discount),
     assumptions:{works:p.works,reserve:p.reserve,annualExpenses:p.expenses,delayMonths:p.delay,
      exit:p.exit,annualRevenue:r.revenue,...(p.method==='sale'?{}:{
@@ -61,7 +62,7 @@ function decisionFile(record,x,plans,caseId){
   assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
    price:citation('price'),value:citation('value'),cost:citation('cost')},
-  market:{price:market.price,priceKind:market.price===null?null:x.market.price.kind,
+  market:{audit:market.audit,price:market.price,priceKind:market.price===null?null:x.market.price.kind,
    value:market.value,cost:market.cost,issues:market.issues,
    supportedSales:screen.supported,datedIndication:screen.datedIndication,sensitivity:market.sensitivity},
   holding:{
