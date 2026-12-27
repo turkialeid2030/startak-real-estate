@@ -3,6 +3,7 @@
 // predictions before unblinding and enforce one use. This is not a custody store.
 const {propertyKey,errorAt,summarize}=require('./paired-errors');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {wilson95,intervalSummary}=require('./field-intervals');
 const {createHash}=require('node:crypto');
 const check=ok=>{if(!ok)throw Error('COHORT_EVIDENCE_INCOMPLETE');};
 function ref(s){
@@ -21,7 +22,7 @@ function freezeCohort({revision,rows,trainingRefs,closedRefs}){
  let category;
  const normalized=Array.from(rows,r=>{
   check(r&&Object.keys(r).every(k=>['propertyRef','transactionRef','assetType','rightType','city','district',
-   'predictedAsOf','lastEvidenceDate','predictedValueSar','abstention'].includes(k)));
+   'predictedAsOf','lastEvidenceDate','predictedValueSar','abstention','lowerSar','upperSar'].includes(k)));
   const property=ref(r.propertyRef),transaction=ref(r.transactionRef);
   check(property!==transaction&&!occupied.has(property)&&!occupied.has(transaction)&&
    !transactions.has(property)&&!transactions.has(transaction));
@@ -31,7 +32,15 @@ function freezeCohort({revision,rows,trainingRefs,closedRefs}){
   check(category===JSON.stringify(segment)&&day(r.predictedAsOf)&&day(r.lastEvidenceDate)&&r.lastEvidenceDate<r.predictedAsOf);
   const predicted=r.predictedValueSar;
   check(predicted===null?['INSUFFICIENT','CONFLICT','DISPERSION'].includes(r.abstention):amount(predicted)&&r.abstention==null);
-  return [property,transaction,segment,r.predictedAsOf,r.lastEvidenceDate,predicted,r.abstention??null];
+  const slot=[property,transaction,segment,r.predictedAsOf,r.lastEvidenceDate,predicted,r.abstention??null];
+  // Keep legacy digests unchanged. Never infer a point forecast from a range.
+  if('lowerSar' in r||'upperSar' in r){
+   const {lowerSar:low,upperSar:high}=r;
+   check(amount(low)&&amount(high)&&low<=high);
+   check(predicted===null?r.abstention==='INSUFFICIENT':low<=predicted&&predicted<=high);
+   slot.push(low,high);
+  }
+  return slot;
  });
  const manifest=[revision,normalized,trainingRefs.map(ref).sort(),closedRefs.map(ref).sort()];
  return createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
@@ -54,11 +63,12 @@ function reviewCohort(input,witnessDigest,labels){
  check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100);
  const keyed=new Map(labels.map(l=>[ref(l.transactionRef),l]));
  check(keyed.size===100);
- const errors=[],exclusions={};
+ const errors=[],exclusions={},intervals=[];
  let bias=0;
  input.rows.forEach((r,i)=>{
   const l=keyed.get(ref(r.transactionRef));
   check(outcomeMatches(r,l));
+  if('lowerSar' in r)intervals.push({low:r.lowerSar,high:r.upperSar,actual:l.executedPriceSar});
   if(r.predictedValueSar===null){exclusions[r.abstention]=(exclusions[r.abstention]||0)+1;return;}
   const e=errorAt(r.predictedValueSar,l.executedPriceSar,i);
   errors.push(e);bias+=100*e.signedErrorSar/l.executedPriceSar;
@@ -66,6 +76,10 @@ function reviewCohort(input,witnessDigest,labels){
  const metrics=summarize(errors),within20Count=errors.filter(e=>e.within20).length;
  return {coveragePct:errors.length,exclusions,metrics,targets:researchTargets(metrics,within20Count),
   biasPct:errors.length?bias/errors.length:null,within20Count,
+  intervals:intervalSummary(intervals,input.rows.length),
+  within10Wilson95:wilson95(metrics?.within10Count??0,errors.length),
+  direction:{over:errors.filter(e=>e.signedErrorSar>0).length,under:errors.filter(e=>e.signedErrorSar<0).length,
+   exact:errors.filter(e=>e.signedErrorSar===0).length},
   certified:false,publishableAccuracyClaim:false,independentCustodyVerified:false};
 }
 module.exports={freezeCohort,reviewCohort,outcomeMatches,researchTargets};

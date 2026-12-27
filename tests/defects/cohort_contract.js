@@ -34,3 +34,23 @@ const bounds={count:90,mapePct:10,medianApePct:7,within10Count:72};
 assert(Object.values(researchTargets(bounds,81)).every(Boolean));
 assert(!researchTargets({...bounds,count:89},81).coverage);
 assert(!researchTargets(bounds,80).within20);
+// Isolated arithmetic and seal tests only. No market outcome batch.
+const {wilson95,intervalSummary}=require('../../src/market/field-intervals');
+const band={lowerSar:80,upperSar:120};
+assert.notEqual(freezeCohort(edit(band)),digest);
+assert.notEqual(freezeCohort(edit(band)),freezeCohort(edit({...band,upperSar:121})));
+for(const change of [{lowerSar:80},{upperSar:90},{...band,lowerSar:121},{...band,upperSar:120.001},
+ {...band,abstention:'DISPERSION'},{...band,predictedValueSar:121,abstention:null}])
+ assert.throws(()=>freezeCohort(edit(change)),/COHORT/);
+assert(freezeCohort(edit({...band,predictedValueSar:80,abstention:null})));
+assert.equal(intervalSummary([],100).hitPct,null);
+assert.equal(wilson95(0,0),null);
+assert.throws(()=>wilson95(2,1));
+assert.equal(wilson95(0,10).lowPct,0);
+assert.equal(wilson95(10,10).highPct,100);
+const stats=intervalSummary([79,80,120,121].map(actual=>({low:80,high:120,actual})),5);
+assert.deepEqual([stats.below,stats.above,stats.hits,stats.missing,stats.hitPct,stats.availabilityPct],[1,1,2,1,50,80]);
+assert(Math.abs(stats.hitWilson95.lowPct-15.0039)<.001);
+assert(Math.abs(stats.hitWilson95.highPct-84.9961)<.001);
+assert.equal(intervalSummary([{low:80,high:120,actual:100}],1).meanWidthPctOfActual,40);
+console.log('Frozen bounds, missingness, inclusive endpoints and Wilson limits verified.');
