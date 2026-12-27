@@ -40,7 +40,7 @@ function decisionFile(record,x,plans,caseId){
   unitPrice:c.price??null,comparable:c.comparable,leaders:c.leaders,
   alternatives:c.alternatives.map(a=>{
    const p=plans[a.index];
-   const base={index:a.index,name:p.name??null,basis:p.basis??null,method:p.method??null,
+   const base={ceiling:screen.rows[a.index].results[j]?.decision?.ceiling??null,index:a.index,name:p.name??null,basis:p.basis??null,method:p.method??null,
     months:p.months??null,legalRef:p.legalRef??null,physicalRef:p.physicalRef??null,holds:a.holds};
    const risk=screen.rows[a.index].results[j]?.decision?.risk??null;
    if(a.holds.length)return {...base,risk,analysis:null};
@@ -63,7 +63,7 @@ function decisionFile(record,x,plans,caseId){
   assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
    price:citation('price'),value:citation('value'),cost:citation('cost')},
-  market:{audit:market.audit,price:market.price,priceKind:market.price===null?null:x.market.price.kind,
+  market:{range:market.range,audit:market.audit,price:market.price,priceKind:market.price===null?null:x.market.price.kind,
    value:market.value,cost:market.cost,issues:market.issues,
    supportedSales:screen.supported,datedIndication:screen.datedIndication,sensitivity:market.sensitivity},
   holding:{

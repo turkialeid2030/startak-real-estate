@@ -4,13 +4,20 @@ const {numericCell}=require('./report-audit');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 
 function reportDate(label){
- const s=label?.split(/Date of Valuation|تاريخ التقييم/i)[1];
+ const normalized=label?.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)&15))
+  .replace(/[ً-ْـ]/g,'').replace(/تاريخ (?:التقدير|القيمة)/,'تاريخ التقييم');
+ const local=normalized?.match(/تاريخ التقييم\s*[:：]?\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*(?:م)?$/);
+ if(local){
+  const iso=local[3]+'-'+local[2].padStart(2,'0')+'-'+local[1].padStart(2,'0');
+  return Number.isFinite(strictCalendarDateMs(iso))&&+local[3]>=1900?iso:null;
+ }
+ const s=normalized?.split(/Date of Valuation|تاريخ التقييم/i)[1];
  const matches=s?.match(/\b(?:\d{1,2} [A-Za-z]+ \d{4}|\d{4}-\d\d-\d\d)\b/g);
  if(matches?.length!==1)return null;
  const [day,month,year]=matches[0].split(' ');
  const m='january february march april may june july august september october november december'.split(' ').indexOf(month?.toLowerCase())+1;
  const iso=month?year+'-'+String(m).padStart(2,'0')+'-'+day.padStart(2,'0'):day;
- return Number.isFinite(strictCalendarDateMs(iso))?iso:null;
+ return Number.isFinite(strictCalendarDateMs(iso))&&+iso.slice(0,4)>=1900?iso:null;
 }
 
 // A proposal is for review only. Never apply inferred values to a cash ledger.
@@ -24,18 +31,27 @@ function detectTables(parts){
  }
  for(const row of rows){
   row.items.sort((a,b)=>a.x-b.x);
-  row.label=row.items.map(i=>i.str.trim()).join(' ').replace(/\s+/g,' ');
+  const arabic=row.items.some(i=>/[ء-ي]/.test(i.str));
+  const ordered=arabic?[...row.items].reverse():row.items;
+  row.label=ordered.map(i=>i.str.trim()).join(' ').replace(/\s+/g,' ').replace(/[ً-ْـ]/g,'')
+   .replace(/تاريخ (?:التقدير|القيمة)/g,'تاريخ التقييم').replace(/العام/g,'السنة')
+   .replace(/القيمة (?:النهائية|المتبقية)/g,'قيمة التخارج').replace(/إجمالي الدخل الإيجاري/g,'إجمالي الإيجار')
+   .replace(/صافي الدخل من التشغيل/g,'صافي الدخل التشغيلي').replace(/نسبة الخصم/g,'معدل الخصم')
+   .replace(/معدل الرسملة عند التخارج/g,'معدل التخارج').replace(/المصاريف التشغيلية/g,'المصروفات');
   row.nums=row.items.filter(i=>i.ref&&numericCell(i.str));
  }
  const out=[];
  for(const [i,h] of rows.entries()){
   if(!/\bYear\b|السنة/i.test(h.label)||!/Exit Value|قيمة التخارج/i.test(h.label))continue;
-  const years=h.nums.map(v=>v.value),n=years.length,start=years[0];
+  const rtl=h.nums.length>1&&h.nums[0].value>h.nums.at(-1).value;
+  const sequence=row=>rtl?[...row.nums].reverse():row.nums;
+  const header=sequence(h);
+  const years=header.map(v=>v.value),n=years.length,start=years[0];
   if(n<2||n>10||![0,1].includes(start)||years.some((v,k)=>v!==start+k))continue;
   const block=[];
   for(const row of rows.slice(i+1,i+23)){
    if(/Date of Valuation|تاريخ التقييم|Exit Value|قيمة التخارج/i.test(row.label))break;
-   block.push(row);
+   block.push({...row,nums:sequence(row)});
    if(/Fair Value|Market Value|القيمة العادلة|القيمة السوقية/i.test(row.label))break;
   }
   function unique(re){
@@ -49,7 +65,7 @@ function detectTables(parts){
   const cap=unique(/Exit Yield|معدل التخارج/i);
   const price=unique(/Fair Value|Market Value|القيمة العادلة|القيمة السوقية/i);
   const aligned=(row,size)=>row?.nums.length===size&&row.nums.every((v,k)=>!v.percent&&
-   (k===n?v.x>h.nums.at(-1).x+20:Math.abs(v.x-h.nums[k].x)<38));
+   (k===n?(rtl?v.x<header.at(-1).x-20:v.x>header.at(-1).x+20):Math.abs(v.x-header[k].x)<38));
   const single=(r,pct)=>r?.nums.length===1&&r.nums[0].percent===pct&&r.nums[0].value>0&&(!pct||r.nums[0].value<=100);
   if(!aligned(net,n+1)||!aligned(gross,n)||!single(discount,true)||!single(cap,true)||!single(price,false))continue;
   if(!/\bSAR\b|ريال/i.test(price.label))continue;
@@ -76,7 +92,7 @@ function basis(record,study,asset){
  const months=record.months.slice(0,12);
  const observed=months.length===12&&months.every(m=>[m.due,m.expenses,m.receipts,m.advance,m.arrearsCollected].every(Number.isFinite));
  const sum=k=>months.reduce((s,m)=>s+m[k],0);
- return {date:record.asOf,contract:asset.complete?money(record.leases.reduce((s,l)=>s+l.rent,0)):null,
+ return {date:record.asOf,area:record.area,cap:record.cap,expiring:asset.leases?.some(l=>l.renewalReview)===true,contract:asset.complete?money(record.leases.reduce((s,l)=>s+l.rent,0)):null,
   income:study.base.egiSar,expenses:record.expenses,noi:study.annual[0].noi,
   observed:observed?{due:money(sum('due')),current:money(sum('receipts')-sum('advance')-sum('arrearsCollected')),expenses:money(sum('expenses'))}:null};
 }

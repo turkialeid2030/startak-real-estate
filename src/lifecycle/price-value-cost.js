@@ -4,6 +4,7 @@ const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {median}=require('../market/instant-market-study');
 const {scope:studyScope,key:norm}=require('./study-scope');
 const {readings,stress}=require('./valuation-controls');
+const {rangeReview,ceiling}=require('./evidence-range');
 const reference=v=>norm(v).length>=2&&/[\p{N}\p{L}]/u.test(norm(v))&&!/^(?:0+|none|null|unknown|غير محدد|غير متاح|بدون|n\/a)$/.test(norm(v));
 const positive=v=>Number.isFinite(v)&&v>=.01&&v<=1e12;
 const date=v=>typeof v==='string'&&v.length===10?strictCalendarDateMs(v):NaN;
@@ -71,9 +72,10 @@ function marketReview(x){
   low:money(median(rates.slice(0,-1))*x.area),high:money(median(rates.slice(1))*x.area)
  };
  const gap=same?null:delta(price,value);
- return {...boundary,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+ const review={...boundary,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
+ return {...review,range:rangeReview(x,review)};
 }
 function decision(x,p,r,market){
  const risk=stress(x,p,r);
@@ -97,7 +99,7 @@ function decision(x,p,r,market){
  const annual=add(r.revenue,-p.expenses);
  const leasable=p.method==='lease'?money(total/p.capacity):null;
  const pallet=p.method==='pallet'?money(total/p.capacity):null;
- return {...boundary,risk,total,budget:money(budget),safeUnit,leasable,pallet,
+ return {...boundary,risk,ceiling:ceiling(x,p,r,risk,market.range),total,budget:money(budget),safeUnit,leasable,pallet,
   headroom:r.target===null?null:delta(r.target,r.price),
   marketGap:delta(r.initial,market.value),marginPct:budget>0?100*r.npv/budget:null,
   yieldPct:p.method!=='sale'&&p.delay+12<=p.months?pct(annual,total):null,

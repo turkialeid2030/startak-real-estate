@@ -150,6 +150,7 @@ function Results({r,x,p,t,fmt,irr,record}){
 
 function UseScreen({report,plans,t,fmt}){
  const labels={
+  rangeHold:t('راجع سقف الشراء وأدلة النطاق','Review the acquisition ceiling and evidence'),
   cross:t('راجع الجدول مع ملف الحيازة','Reconcile the table with the holding record'),
   valuation:t('راجع قراءتي التقييم ومراجعه قبل الترتيب','Reconcile valuation readings and sources before ranking'),
   renewal:t('يلزم إيجار تجديد ومرجع للترتيب','Renewal rent and reference required for ranking'),

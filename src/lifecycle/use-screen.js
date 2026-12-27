@@ -41,6 +41,7 @@ function screenUses(x,plans){
     if(evidence.audit.issues.length||evidence.issues.includes('same')||
      (x.market?.value&&evidence.value===null))holds.push('valuation');
     if(r.decision.risk.issues.some(k=>['renewMissing','renewAssumed'].includes(k)))holds.push('renewal');
+    if(r.decision.ceiling?.holds.length)holds.push('rangeHold');
     if(!reconcile(x,p,r))holds.push('ledger');
     if(r.npv<0)holds.push('negative');
     if(r.annualIrr===null)holds.push('irr');

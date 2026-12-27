@@ -154,3 +154,37 @@ assert.equal(Math.round(100*(change.income+change.disposal+change.discount+chang
 assert.equal(explain(auditTable,{...auditTable,start:0}),null);
 assert.equal(explain(auditTable,{...auditTable,date:'2025-04-01'}),null);
 console.log('Table boundaries, dates, incomplete costs, current collections and appraisal differences verified');
+
+// Diagnostic evidence envelope with no implicit investment authority.
+const {ceiling}=require('../../src/lifecycle/evidence-range');
+const sourced=sales.map((s,i)=>({...s,amount:980+10*i,rightsConfirmed:true,knownOn:s.date}));
+const evidence={location:'test',right:'freehold',sales:sourced,safety:5,compareIncome:true,capRef:'yield-1',
+ capDate:asOf,independenceRef:'scope-1',fees:10};
+const recordBasis={date:asOf,area:100,contract:120,cap:10,income:120,expenses:20,noi:100,observed:{due:120,current:120,expenses:20}};
+const envelope=(patch={},b={})=>marketReview({...x,market:{...evidence,...patch},recordBasis:{...recordBasis,...b}}).range;
+const qualified=envelope();
+assert.equal(qualified.capValue,1000);
+assert.deepEqual(qualified.bounds,{low:995,high:1005});
+assert.equal(qualified.finalValue,null);
+for(const patch of [{capDate:'2024-01-01'},{capRef:'TRANSFER-٠'},{fees:-1,independenceRef:null},
+ {sales:sourced.slice(1)},{sales:sourced.map(s=>({...s,knownOn:asOf}))}])assert.equal(envelope(patch).bounds,null);
+for(const patch of [{observed:null},{contract:null},{cap:0},{area:99},{noi:150}])assert.equal(envelope({},patch).bounds,null);
+const lower=(review,patch={})=>ceiling({...x,market:{...evidence,...patch}},lease,{initial:900,npv:200,negotiation:11,price:10},
+ {issues:[],lowerExit:100,combined:80,exitShare:80},review);
+assert.equal(lower(qualified).unit,9.21);
+assert.equal(lower(qualified).total,921);
+assert(lower(qualified).holds.includes('aboveLimit'));
+assert.equal(lower(qualified,{fees:null}).unit,null);
+assert.equal(lower(qualified,{fees:1000}).unit,null);
+assert.equal(lower(envelope({},{observed:{current:119,due:120,expenses:20}})).unit,null);
+assert.equal(lower(envelope({},{expiring:true})).unit,null);
+assert.equal(reportDate('تاريخ القيمة ٠١/٠٣/٢٠٢٥ م'),asOf);
+assert.equal(reportDate('تاريخ التقييم ٢٩/٠٢/٢٠٢٥'),null);
+const names=['تاريخ التقدير ٠١/٠٣/٢٠٢٥','العام','إجمالي الدخل الإيجاري','المصاريف التشغيلية','صافي الدخل من التشغيل','معدل الرسملة عند التخارج','نسبة الخصم','القيمة السوقية ريال'];
+const rtl=parts(rows.map((row,i)=>[names[i],...row.slice(1).map(n=>n==='Exit Value'?'القيمة النهائية':n)]))
+ .map(v=>({...v,x:500-v.x}));
+const Arabic=summarize(detectTables(rtl)[0]);
+assert.equal(Arabic.date,asOf);
+assert.deepEqual(Arabic.net,[100,110]);
+assert.equal(Arabic.terminal,1000);
+console.log('Evidence eligibility, scope, affordability, stress, Arabic dates and RTL columns verified');

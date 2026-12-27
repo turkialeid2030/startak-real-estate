@@ -1,3 +1,4 @@
+import {RangeReview,Ceiling} from './RangeReview';
 import React from 'react';
 import {ReportAudit} from './ReportAudit';
 const {marketReview}=require('../lifecycle/price-value-cost');
@@ -118,6 +119,7 @@ export function PriceValueCost({x,change,en,fmt}){
   <p>{t('موثقة التاريخ وحقوق الاستخدام حسب الإدخال','Dated and rights checked by user')} · {r.supported} / {r.count}</p>
   {r.supported<r.count&&<p>{t('المؤشر معلّق حتى توثيق حق الاستخدام وتوفر الدليل قبل القياس','Indication withheld pending rights and evidence available before valuation')}</p>}
   {r.sensitivity&&<p>{t('حدود الوسيط بالريال بعد استبعاد صفقة واحدة في كل مرة','Median bounds in SAR when omitting one sale at a time')} · {fmt(r.sensitivity.low)} – {fmt(r.sensitivity.high)}</p>}
+  <RangeReview {...{t,fmt,field,m,update}} review={r.range}/>
   {!!r.issues.length&&<p role="status">{t('يتطلب مراجعة','Review')} · {r.issues.map(label).join(' · ')}</p>}
  </details>;
 }
@@ -141,6 +143,7 @@ export function Decision({data:d,t,fmt}){
    ['exit',t('أدنى تخارج صافٍ لتحقيق العائد','Minimum net exit for hurdle'),d.exitBreakEven],
    ...(d.leasable!==null?[['lease',t('تكلفة المتر التأجيري','Outlay per rentable m²'),d.leasable]]:[]),
    ...(d.pallet!==null?[['pallet',t('تكلفة موقع الطبلية','Outlay per pallet slot'),d.pallet]]:[])],fmt)}
+  {d.ceiling&&<Ceiling c={d.ceiling} {...{t,fmt}}/>}
   <p>{t('القرار معلّق','Decision held')} · {d.holds.map(k=>t(...text[k])).join(' · ')}</p>
  </section>;
 }
