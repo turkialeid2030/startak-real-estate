@@ -85,3 +85,35 @@ const delayed=screen(checked,{...lease,delay:9}).rows[0].results[0];
 assert.equal(Math.round((delayed.decision.risk.renewal-delayed.npv)*100),999);
 assert(screen(checked,{...lease,renewRef:''}).cases[0].alternatives[0].holds.includes('renewal'));
 assert.equal(flat.decision.transactionAuthorized,false);
+
+// Document controls are local and do not constitute independent appraisal.
+const {numericCell,reconcileReport}=require('../../src/lifecycle/report-audit');
+const {readings}=require('../../src/lifecycle/valuation-controls');
+assert.deepEqual(numericCell('١٢٬٣٤٥٫٦٧'),{value:12345.67,percent:false});
+assert.deepEqual(numericCell('۹٫۲۵٪'),{value:9.25,percent:true});
+for(const s of ['1O0','1,23','2.3.4','10 20','1e3','1,2,333','١٢٣ ريال','-','12.349'])assert.equal(numericCell(s),null);
+const packet={...checked,amount:110,readback:110,annual:[11,11],discount:10,discountCheck:10,terminal:110,start:1};
+assert.deepEqual(readings(packet).issues,[]);
+assert.equal(reconcileReport(packet).table.value,110);
+assert.equal(reconcileReport({...packet,start:0}).table.value,121);
+assert.equal(reconcileReport({...packet,annual:[11,null]}),null);
+assert.equal(reconcileReport({...packet,start:0,annual:[1]}),null);
+assert.equal(reconcileReport({...packet,annual:Array(11).fill(11)}),null);
+assert.equal(reconcileReport({...packet,terminal:-1}),null);
+assert(readings({...packet,terminal:111}).issues.includes('flowConflict'));
+assert(screen({...packet,terminal:111}).cases[0].alternatives[0].holds.includes('valuation'));
+const cell={text:11,image:11,ref:'a'.repeat(64)+'-p2-n4',percent:false,date:asOf};
+const imported={...packet,cells:{year1:cell}};
+assert.equal(readings(imported).cells.year1.ref,cell.ref);
+for(const v of [{image:12},{date:'2024-02-03'},{ref:'unknown'},{percent:true}])
+ assert(readings({...packet,cells:{year1:{...cell,...v}}}).issues.includes('cellConflict'));
+assert(readings({...imported,annual:[11,12]}).issues.includes('cellConflict'));
+console.log('Report cells, provenance, dual discounting and held ranking verified');
+const pair={...packet,peer:120,peerDate:asOf,cells:{
+ amount:{...cell,text:110,image:110},peer:{...cell,ref:'b'.repeat(64)+'-p3-n1',text:120,image:120}}};
+assert.equal(readings(pair).comparison.gap,10);
+assert(readings(pair).issues.includes('peerConflict'));
+assert(readings({...pair,peerDate:'2022-01-02'}).issues.includes('peerScope'));
+assert(readings({...pair,cells:{...pair.cells,peer:{...pair.cells.peer,ref:'a'.repeat(64)+'-p5-n2'}}}).issues.includes('peerScope'));
+const pctCell={...cell,text:10,image:10,percent:true};
+assert(readings({...packet,cells:{discount:pctCell,discountCheck:pctCell}}).issues.includes('sameCell'));

@@ -1,6 +1,13 @@
 import React from 'react';
+import {ReportAudit} from './ReportAudit';
 const {marketReview}=require('../lifecycle/price-value-cost');
 const text={
+ sameCell:['استخدم خليتين مختلفتين للجدول والملخص','Use distinct table and summary cells'],
+ peerScope:['يلزم ملفان مختلفان وتاريخ قياس واحد','Two distinct files with the same date required'],
+ peerConflict:['اختلاف بين التقييمين يحتاج مصالحة','Two valuations differ and require reconciliation'],
+ cellConflict:['تغيرت قراءة خلية منقولة، أعد مطابقتها','Applied cell changed, recheck it'],
+ flowMissing:['أكمل السنوات وصافي التخارج والخصم والقيمة','Complete years, exit, discount and value'],
+ flowConflict:['فرق في القيمة المخصومة يتطلب المراجعة','Discounted value difference requires review'],
  reading:['يلزم إدخال ثانٍ للقيمة بمرجع قراءة مختلف وبحد أقصى منزلتين عشريتين','Re-enter value with a distinct reading reference and at most two decimals'],
  amountConflict:['قراءتا القيمة مختلفتان','Value readings disagree'],
  rateMissing:['استكمل معدلَي الجدول والملخص','Complete table and summary rates'],
@@ -71,6 +78,7 @@ export function PriceValueCost({x,change,en,fmt}){
     {k!=='value'&&f('kind',t('التصنيف','Category'),k==='price'?['offer','bid','sale']:['construction','replacement','total'])}
     {amounts(f)}</div>
     {k==='value'&&<section data-review-value="" className="rounded border border-teal-700 p-3">
+     <ReportAudit item={item} save={v=>update({value:{...v,kind:"market"}})} audit={r.audit} t={t} fmt={fmt}/>
      <h5>{t('مطابقة التقييم قبل ترتيب البدائل','Reconcile valuation before ranking')}</h5>
      <p>{t('أعد القراءة من موضع مستقل كصورة الخلية مقابل النص. التعديل على القيمة أو مرجعها أو تاريخها يمسح المطابقة.','Read independently, e.g. cell image versus text. Editing value, source or date clears the check.')}</p>
      <div className={grid}>{f('readback',t('القراءة الثانية بالريال','Second reading in SAR'),'number')}{f('checkRef',t('مرجع القراءة الثانية','Second reading reference'))}</div>

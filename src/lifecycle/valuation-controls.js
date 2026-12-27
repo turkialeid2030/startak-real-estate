@@ -1,6 +1,7 @@
 'use strict';
 const {money,allocateMoney}=require('../engines/financial/precision');
 const {ref,key}=require('./study-scope');
+const {auditReport}=require('./report-audit');
 
 const valid=(v,max)=>Number.isFinite(v)&&v>0&&v<=max;
 function readings(item){
@@ -20,7 +21,7 @@ function readings(item){
    if(a!==b)issues.push(field+'Conflict');
   }
  }
- return {issues:[...new Set(issues)],rates,checkRef:distinct?item.checkRef:null,
+ return {...auditReport(item,issues),issues:[...new Set(issues)],rates,checkRef:distinct?item.checkRef:null,
   readback:amountOk(item.readback)?item.readback:null,authenticated:false};
 }
 
