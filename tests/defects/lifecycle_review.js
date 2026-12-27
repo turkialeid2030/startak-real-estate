@@ -22,6 +22,24 @@ async function test(){
  const alternative={name:'development',basis:'estimate',method:'sale',months:12,delay:0,
   works:10000,reserve:1000,exit:200000,expenses:100,legalRef:'plan-1',physicalRef:'survey-1'};
  const file=decisionFile(x,subject,[alternative],x.caseId);
+ // Recover present values independently from the exported, unpadded series.
+ const discounted=({cash,discountPct})=>cash.reduce((sum,v,m)=>sum+v/(1+discountPct/100)**(m/12),0);
+ for(const result of [file.holding,...file.cases.map(c=>c.alternatives[0].analysis)]){
+  for(const key of ['project','equity']){
+   const series=result.ledger[key],holding=result===file.holding;
+   assert.equal(series.cash.length,holding?61:13);
+   assert.equal(series.discountPct,holding?(key==='project'?8:10):12);
+   assert(Math.abs(discounted(series)-result[key+'Npv'])<.005);
+  }
+ }
+ assert.deepEqual(file.holding.ledger.project.cash.slice(0,1),[-1120000]);
+ assert.equal(file.cases[0].alternatives[0].analysis.assumptions.annualExpenses,100);
+ assert.equal(file.holding.annualCoverage.length,5);
+ for(const row of file.holding.annualCoverage)
+  assert(Math.abs((row.noi-row.reserve)/row.service-row.afterReserve)<1e-8);
+ const unlevered=decisionFile({...x,leverage:0,reserve:100.456},subject,[alternative],x.caseId);
+ assert.equal(unlevered.holding.minimumCoverageAfterReserve,null);
+ assert(unlevered.holding.annualCoverage.every(row=>row.afterReserve===null&&row.reserve===100.46));
  assert.equal(file.holding.rentableArea,1000);
  assert.equal(file.acquisitionArea,1200);
  assert.equal(file.holding.observed,null);

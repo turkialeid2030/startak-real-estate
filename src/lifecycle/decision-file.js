@@ -8,6 +8,14 @@ const {marketReview}=require('./price-value-cost');
 const {screenUses}=require('./use-screen');
 const {linkedReview}=require('./academy');
 const {check}=require('./investment');
+const {money}=require('../engines/financial/precision');
+
+// Index 0 is acquisition. Disclose only the active horizon and the two
+// separate SAR ledgers, never lease identities, documents or vote records.
+function ledger(project,equity,months,projectPct,equityPct){
+ const series=(cash,discountPct)=>cash?{discountPct,cash:cash.slice(0,months+1)}:null;
+ return {project:series(project,projectPct),equity:series(equity,equityPct)};
+}
 
 function decisionFile(record,x,plans,caseId){
  check(record.caseId===caseId&&x.caseId===caseId&&record.propertyRef===x.propertyRef&&
@@ -36,7 +44,12 @@ function decisionFile(record,x,plans,caseId){
    if(a.holds.length)return {...base,analysis:null};
    const r=screen.rows[a.index].results[j];
    const link=linkedReview(x,p,c.price,record);
-   return {...base,analysis:{projectNpv:a.npv,annualIrr:r.annualIrr,
+   return {...base,analysis:{
+    ledger:ledger(r.cash,link.debt?.equity,p.months,x.discount,x.discount),
+    assumptions:{works:p.works,reserve:p.reserve,annualExpenses:p.expenses,delayMonths:p.delay,
+     exit:p.exit,annualRevenue:r.revenue,...(p.method==='sale'?{}:{
+      capacity:p.capacity,rate:p.rate,occupancyPct:p.occupancy})},
+    projectNpv:a.npv,annualIrr:r.annualIrr,
     targetUnitPrice:r.target,ownerCeiling:r.negotiation,decisionHolds:r.decision.holds,
     capitalization:link.capitalized,loan:link.debt?.loan??null,
     equityNpv:link.debt?.npv??null,distribution:link.distribution}};
@@ -45,12 +58,17 @@ function decisionFile(record,x,plans,caseId){
  return {schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
   fingerprint,holds,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
   productionAuthorized:false,externalProviderCallAuthorized:false,finalValue:null,
+  assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
    price:citation('price'),value:citation('value'),cost:citation('cost')},
   market:{price:market.price,priceKind:market.price===null?null:x.market.price.kind,
    value:market.value,cost:market.cost,issues:market.issues,
    supportedSales:screen.supported,datedIndication:screen.datedIndication},
-  holding:{rentableArea:record.area,acquisitionPrice:record.price,detailedCost:study.bridge.detailed,
+  holding:{
+   ledger:ledger(study.project,study.equity,record.years*12,record.discount,record.equityDiscount),
+   annualCoverage:study.annual.map(({year,noi,service,afterReserve})=>({
+    year,noi,service,reserve:money(record.reserve),afterReserve})),
+   rentableArea:record.area,acquisitionPrice:record.price,detailedCost:study.bridge.detailed,
    projectDiscountPct:record.discount,equityDiscountPct:record.equityDiscount,
    projectNpv:study.projectReturn.npv,equityNpv:study.equityReturn.npv,
    loan:study.loan,minimumCoverageAfterReserve:ratios.length?Math.min(...ratios):null,

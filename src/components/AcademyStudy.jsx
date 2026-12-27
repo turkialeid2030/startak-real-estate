@@ -175,6 +175,22 @@ function DecisionSummary({file,t,fmt,download}){
   <p>{t('فرق تمويل الشركاء والنقد المتاح للتوزيع','Partner funding difference and distributable cash')} · {fmt(h.fundingDifference)} / {fmt(h.availableForPartners)}</p>
   <p>{c?t('مساهمة أصل واحد في المحفظة قبل التمويل، الإيجار السنوي وحصة أكبر مستأجر','Single unlevered portfolio contribution, annual rent and largest tenant share'):t('تعذر تجميع المحفظة. راجع مطابقة العقود والتكلفة ونطاق الملف.','Portfolio unavailable. Check leases, costs and file scope.')}
    {c&&<> · {fmt(c.annualContractRent)} / {c.largestTenant===null?'—':fmt(100*c.largestTenant)+'%'}</>}</p>
+  <details data-testid="decision-sources" className="my-2 rounded bg-slate-900 p-2">
+   <summary>{t('مصادر الأرقام وطريقة الحساب','Sources and calculations')}</summary>
+   <p>{t('مراجع مدخلة دون مصادقة مستقلة','Entered references pending verification')}</p>
+   {[[t('بيانات الأصل','Property'),file.sources.property,file.sources.date],
+     [t('شروط الحيازة والتمويل','Holding and financing'),file.sources.terms],
+     [t('فروض الشراء','Purchase assumptions'),file.sources.scenario],
+     ...[['price',t('السعر','Price')],['value',t('القيمة','Value')],['cost',t('التكلفة','Cost')]]
+      .map(([key,label])=>[label,file.sources[key]?.source,file.sources[key]?.date])]
+    .map(([label,source,date])=><p key={label}>{label} · <bdi data-user-content="" translate="no">{source||'—'}</bdi> {date&&<bdi dir="ltr" className="whitespace-nowrap">{date}</bdi>}</p>)}
+   <p>{t('خصم الحيازة السنوي للمشروع ثم الملكية','Annual holding discount for project then equity')} · {fmt(h.projectDiscountPct)}% / {fmt(h.equityDiscountPct)}%</p>
+   <p>{t('خصم البدائل السنوي للمشروع والملكية معًا','Annual alternative discount for both series')} · {file.scenarioDiscountPct==null?'—':fmt(file.scenarioDiscountPct)+'%'}</p>
+   <p>{t('يبدأ كل تدفق بالشراء في الشهر صفر. صافي القيمة الحالية مجموع التدفقات الشهرية المخصومة. يتضمن التنزيل التدفقات المحسوبة بالريال.','Each series starts with acquisition at month zero. NPV sums discounted monthly cash flows. The export includes modeled SAR flows.')}</p>
+   <p>{t('المعدل السنوي بالمئة ورقم الشهر هما متغيّرا الخصم.','r is the annual discount in percent and m the month index.')}</p>
+   <p dir="ltr" translate="no" data-user-content="" className="my-2 text-sm">NPV = Σ CFₘ / (1 + r/100)^(m/12)</p>
+   <p>{t('تغطية الدين بعد الاحتياطي تساوي صافي التشغيل ناقص الاحتياطي مقسومًا على خدمة الدين. تستبعد السنوات دون خدمة دين.','Coverage is NOI less reserve divided by debt service. Years without debt service are excluded.')}</p>
+  </details>
   <p className="text-amber-200">{t('القرار معلق للمراجعة. الشرطة تعني أن البند غير متاح. راجع أسباب التعليق في مذكرة الملف.','Decision on hold. A dash indicates unavailable data. Review holds in the file memo.')}</p>
   {download&&<button type="button" className="my-2 rounded border border-teal-600 p-2" onClick={()=>download(file,'property-review')}>{t('تنزيل الملخص والبدائل دون تشفير','Download unencrypted summary and alternatives')}</button>}
  </div>;
