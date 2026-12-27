@@ -696,19 +696,14 @@ function RecommendationCard({ results, criteria }) {
 // DASHBOARD TAB
 // ============================================================
 function CalculationReview({ mode, results, inputs, inputValid }) {
-  const { locale } = useLocale();
+  const { t } = useLocale();
   const state = require('../engines/recommendation/result-review').reviewResult(
     mode, results, inputs.leverageEnabled, inputValid);
-  const messages = locale === 'en' ? {
-    incomplete: 'Check the inputs and income value before comparing results.',
-    amounts: 'Review the value, cost and difference before using this decision.',
-    criteria: 'The criteria and decision disagree. Review the financing and required conditions.',
-    consistent: 'The value gap and decision criteria agree internally. Market accuracy remains unverified.',
-  } : {
-    incomplete: 'راجع المدخلات والقيمة المستندة إلى الدخل قبل مقارنة النتائج.',
-    amounts: 'راجع القيمة والتكلفة والفرق بينهما قبل استخدام القرار.',
-    criteria: 'تختلف المعايير عن نتيجة القرار. راجع التمويل والشروط الإلزامية.',
-    consistent: 'اتسق فرق القيمة عن التكلفة مع معايير القرار حسابيًا. دقة القيمة السوقية تحتاج إلى تحقق مستقل.',
+  const messages = {
+    incomplete: t("recommendation.reviewIncomplete"),
+    amounts: t("recommendation.reviewAmounts"),
+    criteria: t("recommendation.reviewCriteria"),
+    consistent: t("recommendation.reviewConsistent"),
   };
   return <p className="mb-4 text-sm" data-testid="calculation-review" data-state={state}
     style={{ color: state === 'consistent' ? COLORS.slate : COLORS.brass }}>{messages[state]}</p>;
