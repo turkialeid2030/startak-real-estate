@@ -1,8 +1,10 @@
+import {EvidenceActions} from './EvidenceActions';
 import {RangeReview,Ceiling} from './RangeReview';
 import React from 'react';
 import {ReportAudit} from './ReportAudit';
 const {marketReview}=require('../lifecycle/price-value-cost');
 const text={
+ checked:['تمت المراجعة دون قيد','Reviewed without restriction'],restricted:['يوجد قيد','Restricted'],
  tableScope:['راجع مرجع الجدول وتاريخه ومدة المقارنة','Review table reference, date and horizon'],
  tableMissing:['أدلة العقود أو المصروفات ناقصة','Lease or expense evidence missing'],
  tableGap:['فرق بين الجدول وبيانات الدراسة','Table differs from study inputs'],
@@ -46,7 +48,7 @@ function metrics(rows,fmt){
   <dt>{label}</dt><dd className="font-bold break-words" data-metric={key} dir="ltr">{v==null?'—':fmt(v)}</dd>
  </div>)}</dl>;
 }
-export function PriceValueCost({x,change,en,fmt}){
+export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
  const t=(a,b)=>en?b:a,label=k=>t(...text[k]);
  const m=x.market||{},sales=m.sales||[],r=marketReview(x);
  const update=patch=>change({...m,...patch});
@@ -60,7 +62,7 @@ export function PriceValueCost({x,change,en,fmt}){
   };
  }
  const field=row('subject',m,v=>change(
-  v.location===m.location&&v.right===m.right?v:{...v,value:v.value?.table?{...v.value,table:null,otherTable:null,readback:null,checkRef:null,cells:{}}:v.value,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
+  v.location===m.location&&v.right===m.right?v:{...v,...Object.fromEntries(['access','services','zoning'].flatMap(k=>['State','Source','Date'].map(s=>[k+s,'']))),value:v.value?.table?{...v.value,table:null,otherTable:null,readback:null,checkRef:null,cells:{}}:v.value,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
  ));
  function amounts(f){
   return <>{f('amount',t('الإجمالي بالريال','Total SAR'),'number')}{f('source',t('مرجع الدليل','Evidence ID'))}
@@ -119,6 +121,7 @@ export function PriceValueCost({x,change,en,fmt}){
   <p>{t('موثقة التاريخ وحقوق الاستخدام حسب الإدخال','Dated and rights checked by user')} · {r.supported} / {r.count}</p>
   {r.supported<r.count&&<p>{t('المؤشر معلّق حتى توثيق حق الاستخدام وتوفر الدليل قبل القياس','Indication withheld pending rights and evidence available before valuation')}</p>}
   {r.sensitivity&&<p>{t('حدود الوسيط بالريال بعد استبعاد صفقة واحدة في كل مرة','Median bounds in SAR when omitting one sale at a time')} · {fmt(r.sensitivity.low)} – {fmt(r.sensitivity.high)}</p>}
+  <EvidenceActions {...{x,r,t,packet,report,field,fmt}} key={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.area,m.location,m.right,plans.map(p=>[p.name,p.method])])}/>
   <RangeReview {...{t,fmt,field,m,update}} market={r} scopeKey={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.source,x.sourceDate,x.area,m.location,m.right])} review={r.range}/>
   {!!r.issues.length&&<p role="status">{t('يتطلب مراجعة','Review')} · {r.issues.map(label).join(' · ')}</p>}
  </details>;

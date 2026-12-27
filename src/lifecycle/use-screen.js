@@ -30,10 +30,14 @@ function screenUses(x,plans){
  const rows=compare(x,plans);
  const evidence=marketReview(x);
  const {supported,datedIndication}=evidence;
+ const salesHold=(evidence.checks.length>0||evidence.issues.includes('size'))&&datedIndication===null;
+ const siteHold=['access','services','zoning'].some(k=>x.market?.[k+'State']==='restricted');
  const cases=[x.first,x.second].map((price,j)=>{
   const alternatives=rows.map((row,i)=>{
    const p=plans[i],r=row.results[j],holds=[];
    if(!ref(p.name)&&!p.method)return null;
+   if(salesHold)holds.push('salesHold');
+   if(siteHold)holds.push('siteHold');
    if(!ref(p.legalRef)||!ref(p.physicalRef)||key(p.legalRef)===key(p.physicalRef))holds.push('documents');
    if(!r||r.issues.length)holds.push('inputs');
    else{

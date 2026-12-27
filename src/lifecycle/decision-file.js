@@ -63,7 +63,7 @@ function decisionFile(record,x,plans,caseId){
   assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
    price:citation('price'),value:citation('value'),cost:citation('cost')},
-  market:{range:market.range,audit:market.audit,price:market.price,priceKind:market.price===null?null:x.market.price.kind,
+  market:{evidenceActions:require('./evidence-actions').actionsFor(x,market,packet,screen),range:market.range,audit:market.audit,price:market.price,priceKind:market.price===null?null:x.market.price.kind,
    value:market.value,cost:market.cost,issues:market.issues,
    supportedSales:screen.supported,datedIndication:screen.datedIndication,sensitivity:market.sensitivity},
   holding:{

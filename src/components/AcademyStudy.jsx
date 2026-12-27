@@ -90,7 +90,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
    <h4>{t('فروض مستقلة بالريال قبل التمويل والضريبة','Independent assumptions in SAR before debt and tax')}</h4>
    <p>{t('سعر الشراء للمتر من مساحة الأرض. النشاط من الطاقة التشغيلية. التدفقات شهرية ثابتة والبيع في الشهر الأخير. لا قيمة نهائية ولا قرار شراء.','Acquisition uses land area. Operations use capacity. Flat monthly flows and final month sale. No final valuation or purchase decision.')}</p>
    <div className={grid}>{['scenarioSource','area','discount','first','second','limit','termsSource'].map(k=>input(k))}</div>
-   <PriceValueCost x={x} change={v=>edit("market",v)} en={en} fmt={fmt}/>
+   <PriceValueCost x={x} packet={packet} report={report} plans={plans} change={v=>edit("market",v)} en={en} fmt={fmt}/>
    {plans.map((p,i)=><details key={i} data-plan={i} className="border-t border-slate-600 py-2">
     <summary>{t('بديل','Alternative')} {i+1} · {p.name}</summary>
     <div className={grid}>{input('name',i)}{input('method',i,routes[x.kind])}{input('basis',i)}{input('legalRef',i)}{input('physicalRef',i)}
@@ -150,6 +150,8 @@ function Results({r,x,p,t,fmt,irr,record}){
 
 function UseScreen({report,plans,t,fmt}){
  const labels={
+  salesHold:t('راجع أهلية الصفقات وحق الاستخدام والتواريخ','Review sale eligibility, reuse and dates'),
+  siteHold:t('تحقق من قيد الموقع أو الاستعمال','Resolve site or use restriction'),
   rangeHold:t('راجع سقف الشراء وأدلة النطاق','Review the acquisition ceiling and evidence'),
   cross:t('راجع الجدول مع ملف الحيازة','Reconcile the table with the holding record'),
   valuation:t('راجع قراءتي التقييم ومراجعه قبل الترتيب','Reconcile valuation readings and sources before ranking'),

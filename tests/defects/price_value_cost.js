@@ -64,7 +64,11 @@ console.log('Minimum net exit verified to one halala');
 const {screenUses}=require('../../src/lifecycle/use-screen');
 const checked={...market.value,dcf:true,discount:10,discountCheck:10,cap:8,capCheck:8};
 const lease={...p,remaining:6,renewRate:10,renewRef:'renewal',legalRef:'legal',physicalRef:'physical'};
-const screen=(value,plan=lease)=>screenUses({...x,discount:0,market:{...market,value}},[plan]);
+// An audited appraisal alone cannot clear undated comparable evidence.
+const unverified=screenUses({...x,discount:0,market:{...market,value:checked}},[lease]);
+assert.deepEqual(unverified.cases[0].alternatives[0].holds,['salesHold']);
+const cleared=sales.map(s=>({...s,rightsConfirmed:true,knownOn:s.date}));
+const screen=(value,plan=lease)=>screenUses({...x,discount:0,market:{...market,value,sales:cleared}},[plan]);
 for(const [patch,reason] of [
  [{readback:null},'reading'],[{checkRef:' MARKET '},'reading'],[{readback:17999999.99},'amountConflict'],
  [{discountCheck:10.25},'discountConflict'],[{capCheck:8.25},'capConflict'],[{capCheck:null},'rateMissing']
