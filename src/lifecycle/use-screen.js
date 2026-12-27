@@ -1,7 +1,6 @@
 'use strict';
 const {money}=require('../engines/financial/precision');
 const {ref,key}=require('./study-scope');
-const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {marketReview}=require('./price-value-cost');
 const {compare}=require('./academy');
 
@@ -30,13 +29,7 @@ function reconcile(x,p,r){
 function screenUses(x,plans){
  const rows=compare(x,plans);
  const evidence=marketReview(x);
- const supported=evidence.checks.filter((status,i)=>{
-  if(status!=='eligible')return false;
-  const s=x.market.sales[i];
-  return s.rightsConfirmed===true&&typeof s.knownOn==='string'&&s.knownOn.length===10&&
-   Number.isFinite(strictCalendarDateMs(s.knownOn))&&s.date<=s.knownOn&&s.knownOn<x.asOf;
- }).length;
- const datedIndication=supported===evidence.count?evidence.indication:null;
+ const {supported,datedIndication}=evidence;
  const cases=[x.first,x.second].map((price,j)=>{
   const alternatives=rows.map((row,i)=>{
    const p=plans[i],r=row.results[j],holds=[];

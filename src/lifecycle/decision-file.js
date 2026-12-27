@@ -27,7 +27,7 @@ function decisionFile(record,x,plans,caseId){
  const market=marketReview(x),screen=screenUses(x,plans);
  const ratios=study.annual.filter(y=>y.service>0).map(y=>y.afterReserve);
  let contribution=null;
- if(asset.complete&&!holds.includes('COST')){
+ if(asset.complete&&packet.reconciliation.balanced&&!holds.includes('COST')){
   try{contribution=portfolio([record],caseId).summary;}
   catch{ /* A workspace restriction must not suppress the separate study. */ }
  }
@@ -56,14 +56,14 @@ function decisionFile(record,x,plans,caseId){
   })
  }));
  return {schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
-  fingerprint,holds,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
+  fingerprint,holds,reconciliation:packet.reconciliation,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
   productionAuthorized:false,externalProviderCallAuthorized:false,finalValue:null,
   assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
    price:citation('price'),value:citation('value'),cost:citation('cost')},
   market:{price:market.price,priceKind:market.price===null?null:x.market.price.kind,
    value:market.value,cost:market.cost,issues:market.issues,
-   supportedSales:screen.supported,datedIndication:screen.datedIndication},
+   supportedSales:screen.supported,datedIndication:screen.datedIndication,sensitivity:market.sensitivity},
   holding:{
    ledger:ledger(study.project,study.equity,record.years*12,record.discount,record.equityDiscount),
    annualCoverage:study.annual.map(({year,noi,service,afterReserve})=>({

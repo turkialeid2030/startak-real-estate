@@ -12,6 +12,14 @@ module.exports={fixture};
 async function test(){
  const x=fixture(),run=p=>assess({...x,...p},x.caseId);
  const r=run({});
+ const {cashAudit}=require('../../src/lifecycle/cash-audit');
+ assert.equal(r.reconciliation.balanced,true);
+ const changed=structuredClone(r.study);
+ changed.equity[1]+=1;
+ changed.project[2]-=1;
+ changed.annual[0].service+=1;
+ const audit=cashAudit(x,changed,{...r.partnership,ownerPaid:r.partnership.ownerPaid+1});
+ for(const code of ['NPV','SERVICE','NOI','WATERFALL'])assert(audit.issues.includes(code));
  const {portfolio}=require('../../src/lifecycle/portfolio');
  assert.throws(()=>portfolio([x,x],x.caseId));
  const second={...x,propertyRef:'second'};
@@ -22,6 +30,7 @@ async function test(){
  const alternative={name:'development',basis:'estimate',method:'sale',months:12,delay:0,
   works:10000,reserve:1000,exit:200000,expenses:100,legalRef:'plan-1',physicalRef:'survey-1'};
  const file=decisionFile(x,subject,[alternative],x.caseId);
+ assert.deepEqual(file.reconciliation,r.reconciliation);
  // Recover present values independently from the exported, unpadded series.
  const discounted=({cash,discountPct})=>cash.reduce((sum,v,m)=>sum+v/(1+discountPct/100)**(m/12),0);
  for(const result of [file.holding,...file.cases.map(c=>c.alternatives[0].analysis)]){

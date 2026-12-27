@@ -36,6 +36,20 @@ function freezeCohort({revision,rows,trainingRefs,closedRefs}){
  const manifest=[revision,normalized,trainingRefs.map(ref).sort(),closedRefs.map(ref).sort()];
  return createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
 }
+// Validate the independently held outcome against the frozen segment.
+// Confirmation flags are custodian assertions, not proof of custody.
+function outcomeMatches(r,l){
+ return Boolean(l&&ref(l.propertyRef)===ref(r.propertyRef)&&day(l.executionDate)&&
+  l.executionDate>r.predictedAsOf&&l.armLengthConfirmed===true&&l.propertyCount===1&&
+  ['city','district','assetType','rightType'].every(k=>ref(l[k])===ref(r[k]))&&
+  l.executedTransactionConfirmed===true&&l.independentlyVerified===true&&
+  l.reuseRightsVerified===true&&amount(l.executedPriceSar));
+}
+function researchTargets(metrics,within20Count){
+ if(!metrics)return null;
+ return {coverage:metrics.count>=90,mean:metrics.mapePct<=10,median:metrics.medianApePct<=7,
+  within10:metrics.within10Count*10>=8*metrics.count,within20:within20Count*10>=9*metrics.count};
+}
 function reviewCohort(input,witnessDigest,labels){
  check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100);
  const keyed=new Map(labels.map(l=>[ref(l.transactionRef),l]));
@@ -44,14 +58,14 @@ function reviewCohort(input,witnessDigest,labels){
  let bias=0;
  input.rows.forEach((r,i)=>{
   const l=keyed.get(ref(r.transactionRef));
-  check(l&&ref(l.propertyRef)===ref(r.propertyRef)&&day(l.executionDate)&&l.executionDate>r.predictedAsOf&&
-   l.executedTransactionConfirmed===true&&l.independentlyVerified===true&&l.reuseRightsVerified===true&&amount(l.executedPriceSar));
+  check(outcomeMatches(r,l));
   if(r.predictedValueSar===null){exclusions[r.abstention]=(exclusions[r.abstention]||0)+1;return;}
   const e=errorAt(r.predictedValueSar,l.executedPriceSar,i);
   errors.push(e);bias+=100*e.signedErrorSar/l.executedPriceSar;
  });
- return {coveragePct:errors.length,exclusions,metrics:summarize(errors),
-  biasPct:errors.length?bias/errors.length:null,within20Count:errors.filter(e=>e.within20).length,
+ const metrics=summarize(errors),within20Count=errors.filter(e=>e.within20).length;
+ return {coveragePct:errors.length,exclusions,metrics,targets:researchTargets(metrics,within20Count),
+  biasPct:errors.length?bias/errors.length:null,within20Count,
   certified:false,publishableAccuracyClaim:false,independentCustodyVerified:false};
 }
-module.exports={freezeCohort,reviewCohort};
+module.exports={freezeCohort,reviewCohort,outcomeMatches,researchTargets};

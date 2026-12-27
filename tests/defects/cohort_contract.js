@@ -22,3 +22,15 @@ for(const patch of [{transactionRef:'training'},{transactionRef:'excluded９９'
 const extended={...x,closedRefs:[...x.closedRefs,'prior_cohort']};
 assert.notEqual(freezeCohort(extended),digest);
 assert.throws(()=>freezeCohort({...extended,rows:edit({transactionRef:'PRIOR_COHORT'}).rows}),/COHORT/);
+// Isolated label and threshold boundary checks. No unblinding or cohort scoring.
+const {outcomeMatches,researchTargets}=require('../../src/market/frozen-cohort-review');
+const one=x.rows[0],label={...one,executionDate:'2025-03-02',propertyCount:1,executedPriceSar:1,
+ armLengthConfirmed:true,executedTransactionConfirmed:true,independentlyVerified:true,reuseRightsVerified:true};
+assert(outcomeMatches(one,label));
+for(const change of [{armLengthConfirmed:false},{propertyCount:2},{rightType:'other'},{district:'another'},
+ {executionDate:one.predictedAsOf},{reuseRightsVerified:false}])assert(!outcomeMatches(one,{...label,...change}));
+assert.equal(researchTargets(null,0),null);
+const bounds={count:90,mapePct:10,medianApePct:7,within10Count:72};
+assert(Object.values(researchTargets(bounds,81)).every(Boolean));
+assert(!researchTargets({...bounds,count:89},81).coverage);
+assert(!researchTargets(bounds,80).within20);

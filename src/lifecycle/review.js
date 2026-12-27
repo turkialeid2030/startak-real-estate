@@ -24,6 +24,8 @@ function assess(input,caseId){
  const study=investment(x),asset=assets(x,study),partnership=partner(x,study);
  // Local references never authenticate the source, even when all fields are filled.
  const holds=['AUTH_PENDING'];
+ const reconciliation=require('./cash-audit').cashAudit(x,study,partnership);
+ if(!reconciliation.balanced)holds.push('RECONCILIATION');
  if(study.exitGap>0)holds.push('EXIT_GAP');
  if(study.finalEquity<0)holds.push('FINAL_EQUITY');
  if(partnership.unpaidPreference>0)holds.push('PREFERENCE');
@@ -66,7 +68,7 @@ function assess(input,caseId){
  if(x.matter==='operations'&&(!Number.isFinite(x.authorityLimit)||!Number.isFinite(x.commitment)||x.commitment<0||x.authorityLimit<x.commitment)&&!reference(x.consent))holds.push('VOTE');
  if(study.bridge.cases.some(c=>c.profit<0))holds.push('DEVELOPMENT');
  if(partnership.unrecovered>0||study.annual.some(a=>a.afterReserve!==null&&a.afterReserve<1))holds.push('DOWNSIDE');
- const result={evidenceAuthenticated:false,scenario:x.scenario??'development',study,asset,partnership,risks,reserved,holds:[...new Set(holds)],
+ const result={reconciliation,evidenceAuthenticated:false,scenario:x.scenario??'development',study,asset,partnership,risks,reserved,holds:[...new Set(holds)],
   specialists:specialists.map(({id,engine})=>({id,engine,topic:routes[id]})),
   decision:'HOLD_NOT_AUTHORIZED',transactionAuthorized:false,productionAuthorized:false,externalProviderCallAuthorized:false};
  assertPlainJson(result);

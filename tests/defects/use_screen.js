@@ -28,3 +28,10 @@ for(const patch of [{knownOn:x.asOf},{knownOn:'2025-02-29'},{knownOn:'2024-12-31
  assert.equal(report.datedIndication,null);
 }
 console.log('Use screening, disclosure, independent monthly ledger and NPV checks verified');
+const {marketReview}=require('../../src/lifecycle/price-value-cost');
+const rows=sales.map((s,i)=>({...s,amount:1000+i*100}));
+const sensitivity=input=>marketReview({...x,market:{...x.market,sales:input}}).sensitivity;
+assert.deepEqual(sensitivity(rows),{low:1150,high:1250});
+assert.deepEqual(sensitivity([...rows].reverse()),sensitivity(rows));
+assert.equal(sensitivity([{...rows[0],knownOn:x.asOf},...rows.slice(1)]),null);
+assert.equal(sensitivity([{...rows[0],rightsConfirmed:false},...rows.slice(1)]),null);

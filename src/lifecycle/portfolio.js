@@ -14,7 +14,7 @@ function portfolio(inputs,caseId){
  const tenants=new Map(),asOf=inputs[0].asOf;
  const assets=inputs.map(x=>{
   const r=assess(x,caseId);
-  check(x.asOf===asOf&&r.asset.complete&&!r.holds.includes('COST'),'UNRECONCILED');
+  check(x.asOf===asOf&&r.asset.complete&&r.reconciliation.balanced&&!r.holds.includes('COST'),'UNRECONCILED');
   const normalized=key(x.propertyRef);
   check(normalized&&!properties.has(normalized),'DUPLICATE_PROPERTY');
   properties.add(normalized);

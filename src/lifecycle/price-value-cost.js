@@ -56,10 +56,21 @@ function marketReview(x){
  if(spread!==null&&spread>=2)issues.push('wide');
  if(checks.includes('duplicate'))issues.push('duplicate');
  const indication=low!==null&&spread<2&&!issues.includes('duplicate')?money(median(rates)*x.area):null;
+ // Only surface a dated estimate after all contributing sales are cleared.
+ const supported=checks.filter((status,i)=>{
+  const sale=list[i];
+  return status==='eligible'&&sale.rightsConfirmed===true&&
+   date(sale.knownOn)>=date(sale.date)&&date(sale.knownOn)<asOf;
+ }).length;
+ const datedIndication=supported===rates.length?indication:null;
+ // Bounds of leave-one-out medians, not a statistical confidence interval.
+ const sensitivity=datedIndication===null?null:{
+  low:money(median(rates.slice(0,-1))*x.area),high:money(median(rates.slice(1))*x.area)
+ };
  const gap=same?null:delta(price,value);
  return {...boundary,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
-  count:rates.length,low,high,spread,indication,indicationGap:delta(value,indication)};
+  count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
 }
 function decision(x,p,r,market){
  const holds=[...market.issues];
