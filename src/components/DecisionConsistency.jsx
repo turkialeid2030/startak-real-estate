@@ -1,6 +1,7 @@
 import React,{useRef,useState} from 'react';
 const {compareDecision}=require('../lifecycle/decision-consistency');
 const labels={
+ IRR:['العائد الداخلي السنوي','Annual IRR'],
  ROUTING:['ربط المهام بالمحركات','Task to engine mapping'],
  NPV:['صافي القيمة الحالية','Net present value'],SERVICE:['خدمة الدين','Debt service'],EXIT:['التخارج','Exit'],
  SERIES:['مدة التدفقات أو معدل الخصم','Cash horizon or discount rate'],DEBT:['رصيد التمويل','Financing'],
@@ -29,6 +30,8 @@ export default function DecisionConsistency({file,t}){
  return <section data-consistency="" className="my-3 rounded-lg border border-teal-700 p-3 space-y-2">
   <h5 className="font-bold">{t('اتساق ملف القرار','Decision consistency')}</h5>
   <p>{t('سلاسل التدفقات المفحوصة','Cash series checked')} · {seriesCount}</p>
+  <p data-return-audit="">{t('العوائد الداخلية المفحوصة ثم غير المحسومة منها','IRRs checked and unresolved among them')} · <bdi>{file.integration.returnsChecked} / {file.integration.unresolvedReturns}</bdi></p>
+  {file.integration.unresolvedReturns>0&&<p>{t('يبقى العائد غير المحسوم دون رقم. راجع إشارات التدفقات واحتمال تعدد الجذور.','Unresolved returns remain blank. Check cash flow signs and possible multiple roots.')}</p>}
   <p>{t('حالات البدائل المحللة ثم المعلّقة عبر السعرين','Analyzed and held cases across both prices')} · <bdi>{analyzed} / {held}</bdi></p>
   {issues.length?<p role="alert">{t('التنزيل معلّق. راجع','Export on hold. Check')} {issues.map(v=>t(...labels[v])).join(' · ')}</p>:
    <p>{t('تطابقت الفحوص الحسابية. تبقى موانع القرار سارية.','Arithmetic checks agree. Decision holds still apply.')}</p>}

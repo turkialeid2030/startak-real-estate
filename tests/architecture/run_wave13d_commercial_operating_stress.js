@@ -197,7 +197,7 @@ const incomePacket = reconcileLeaseIncomeEvidence({
 });
 
 const specializationPacket = specialization();
-const operatingMetrics = buildCommercialOperatingMetrics({
+const metricsInput = {
   metricsPacketId: 'METRICS-13D',
   caseId: 'CASE-13D',
   propertyRef: 'PROP-13D',
@@ -209,7 +209,11 @@ const operatingMetrics = buildCommercialOperatingMetrics({
   reviewedByRef: 'REVIEWER-13D-3',
   reviewedAt: '2026-01-05',
   reviewEvidenceRef: 'REV-METRICS-13D',
-});
+};
+const operatingMetrics = buildCommercialOperatingMetrics(metricsInput);
+require('node:assert/strict').equal(require('../../tools/review-property-engines.cjs').inspect({
+  engine:'commercial',input:JSON.parse(JSON.stringify(metricsInput))
+}).readyForReview,true);
 
 eq(operatingMetrics.status, COMMERCIAL_OPERATING_METRICS_STATUS.READY, 'Wave 13C source metrics ready');
 check(verifyCommercialOperatingMetricsIntegrity(operatingMetrics), 'Wave 13C source metrics integrity');
@@ -301,7 +305,7 @@ eq(overlapEval.result.affectedLeases[0].causes.length, 2, 'overlap preserves bot
 check(overlapEval.result.affectedLeases[0].causes.includes('SELECTED_TENANT_EXIT'), 'overlap records tenant cause');
 check(overlapEval.result.affectedLeases[0].causes.includes('EXPIRY_NON_RENEWAL_WINDOW'), 'overlap records expiry cause');
 
-const packet = buildCommercialOperatingStressPacket({
+const stressInput = {
   stressPacketId: 'STRESS-13D',
   caseId: 'CASE-13D',
   propertyRef: 'PROP-13D',
@@ -314,7 +318,11 @@ const packet = buildCommercialOperatingStressPacket({
   reviewedByRef: 'REVIEWER-13D-5',
   reviewedAt: '2026-01-05T12:00:00Z',
   reviewEvidenceRef: 'REV-STRESS-13D',
-});
+};
+const packet = buildCommercialOperatingStressPacket(stressInput);
+require('node:assert/strict').equal(require('../../tools/review-property-engines.cjs').inspect({
+  engine:'stress',input:JSON.parse(JSON.stringify({stress:stressInput,metrics:metricsInput}))
+}).readyForReview,true);
 eq(packet.status, COMMERCIAL_OPERATING_STRESS_STATUS.READY, 'commercial operating stress packet ready');
 eq(packet.scenarioResults.length, 5, 'all five scenarios evaluated');
 check(verifyCommercialOperatingStressIntegrity(packet), 'stress packet integrity verifies');

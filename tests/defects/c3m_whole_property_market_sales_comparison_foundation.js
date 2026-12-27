@@ -301,6 +301,9 @@ assert.equal(readyPacket.indications[2].adjustedUnitValueSar, 5100);
 assert.equal(readyPacket.indications[2].explicitNoAdjustmentDisposition, true);
 
 const result = calculateWholePropertySalesComparisonIndication(readyPacket);
+require('node:assert/strict').equal(require('../../tools/review-property-engines.cjs').inspect({
+  engine:'whole',input:JSON.parse(JSON.stringify(readyPacket))
+}).readyForReview,true);
 assert.equal(result.status, WHOLE_PROPERTY_SALES_RESULT_STATUS.WHOLE_PROPERTY_MARKET_VALUE_INDICATION_READY);
 assert.equal(result.modelVersion, 'WHOLE_PROPERTY_SALES_COMPARISON_1.0');
 assert.equal(result.approachFamily, 'MARKET');

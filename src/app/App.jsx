@@ -959,9 +959,8 @@ function CashFlowTab({ mode, inputs, results, zakatCase }) {
   const formatCurrencyLocalized = (n) => (isFiniteNumber(n) ? `${fmtNum(n)} ${t("units.sar")}` : "—");
   const [view, setView] = useState("unlevered");
   const showLevered = inputs.leverageEnabled;
-  const activeCashflows = showLevered && view === "levered" ? results.leveredCashflows : results.cashflows;
-  const activeIRR = showLevered && view === "levered" ? results.leveredIRR : results.irr;
-  const activeNPV = showLevered && view === "levered" ? results.leveredNPV : results.npv;
+  const {cashflows:activeCashflows,irr:activeIRR,npv:activeNPV} =
+    require('../engines/financial/selectors').selectFinancialResult(results,showLevered && view === "levered");
 
   return (
     <div>

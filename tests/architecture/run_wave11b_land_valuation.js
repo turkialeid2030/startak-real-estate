@@ -117,6 +117,9 @@ check(verifyLandSalesComparisonInputIntegrity(ready), 'land input packet hash ve
 check(ready.subjectLandAreaMeasurement.measurementId === 'M-LAND' && ready.subjectLandAreaMeasurement.valueSqm === 1000, 'professional subject land-area measurement selection is preserved');
 
 const result = calculateLandSalesComparisonIndication(ready);
+require('node:assert/strict').equal(require('../../tools/review-property-engines.cjs').inspect({
+  engine:'land',input:JSON.parse(JSON.stringify(ready))
+}).readyForReview,true);
 check(result.modelVersion === LAND_SALES_COMPARISON_MODEL_VERSION, 'canonical land model version is explicit');
 check(result.status === LAND_VALUATION_RESULT_STATUS.LAND_VALUE_INDICATION_READY, 'canonical land engine produces a land value indication');
 check(Math.abs(result.reconciledUnitValueSarPerSqm - 10385) < 1e-9, 'explicit professional weights reconcile adjusted unit indications correctly');

@@ -55,10 +55,10 @@ function decisionFile(record,x,plans,caseId){
     projectNpv:a.npv,annualIrr:r.annualIrr,
     targetUnitPrice:r.target,ownerCeiling:r.negotiation,decisionHolds:r.decision.holds,
     capitalization:link.capitalized,loan:link.debt?.loan??null,
-    equityNpv:link.debt?.npv??null,distribution:link.distribution}};
+    equityAnnualIrr:link.debt?.annualIrr??null,equityNpv:link.debt?.npv??null,distribution:link.distribution}};
   })
  }));
- const file={schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
+ const file={returnReviewVersion:1,schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
   fingerprint,specialists:packet.specialists,holds,reconciliation:packet.reconciliation,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
   productionAuthorized:false,externalProviderCallAuthorized:false,finalValue:null,
   assetKind:x.kind,use:x.use,
@@ -73,6 +73,7 @@ function decisionFile(record,x,plans,caseId){
     year,noi,service,reserve:money(record.reserve),afterReserve})),
    rentableArea:record.area,acquisitionPrice:record.price,detailedCost:study.bridge.detailed,
    projectDiscountPct:record.discount,equityDiscountPct:record.equityDiscount,
+   annualIrr:study.projectReturn.annualIrr,equityAnnualIrr:study.equityReturn.annualIrr,
    projectNpv:study.projectReturn.npv,equityNpv:study.equityReturn.npv,
    partnerCapital:partnership.capital,netExit:study.net,exitDebt:study.balance,
    loan:study.loan,minimumCoverageAfterReserve:ratios.length?Math.min(...ratios):null,

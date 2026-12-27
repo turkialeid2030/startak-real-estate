@@ -19,6 +19,8 @@ assert.equal(compareDecision({...a,decisionFingerprint:null},a),'legacy');
 assert.equal(compareDecision({...a,transactionAuthorized:true},a),'invalid');
 assert.equal(compareDecision(null,a),'invalid');
 for(const [code,edit] of [
+ ['IRR',f=>f.holding.annualIrr=.999],['IRR',f=>f.cases[0].alternatives[0].analysis.equityAnnualIrr=.999],
+ ['ROUTING',f=>f.specialists[0].engine='changed'],
  ['ROUTING',f=>f.specialists.pop()],['NPV',f=>f.holding.equityNpv+=.01],['COVERAGE',f=>f.holding.minimumCoverageAfterReserve++],
  ['SERVICE',f=>f.holding.annualCoverage[0].service++],['DEBT',f=>f.holding.loan++],
  ['EXIT',f=>f.holding.netExit++],['FUNDING',f=>f.holding.partnerCapital++],

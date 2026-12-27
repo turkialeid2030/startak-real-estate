@@ -2,6 +2,8 @@
 const {sha256Hex}=require('../crypto/sha256');
 const {moneyAdd:add}=require('../engines/financial/precision');
 const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {analyzeIRR}=require('../engines/financial/irr-diagnostics');
+const {specialists}=require('../ai/specialists');
 const {reconcile}=require('./use-screen');
 
 // Normalize object order and omit the digest itself. This is a change detector,
@@ -14,13 +16,25 @@ function digest(file){
  const {decisionFingerprint,...payload}=file;
  return fingerprint(payload);
 }
+// Use the same 120-month solver horizon as the originating monthly engines.
+// An indeterminate or multiple-root IRR must stay null, including on export.
+function verifyReturn(cash,reported){
+ if(!Array.isArray(cash)||cash.length<2||cash.length>121||!cash.every(Number.isFinite))return false;
+ const result=analyzeIRR(cash.concat(Array(121-cash.length).fill(0)),{strictSolver:true});
+ if(result.reliability!=='RELIABLE'||result.irr<=-1)return reported===null;
+ const annual=Math.expm1(12*Math.log1p(result.irr));
+ if(!Number.isFinite(annual))return reported===null;
+ return Number.isFinite(reported)&&Math.abs(reported-annual)<=1e-10*Math.max(1,Math.abs(annual));
+}
 function auditDecision(file){
  const issues=new Set();
- let seriesCount=0,held=0,analyzed=0;
+ let returnsChecked=0,unresolvedReturns=0,seriesCount=0,held=0,analyzed=0;
  const verify=(ok,code)=>{if(!ok)issues.add(code);};
  const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.005+Number.EPSILON*16*Math.abs(a);
  function ledger(v,months,projectRate,equityRate){
   const {project,equity}=v.ledger;
+  if(!Number.isInteger(months)||months<1||months>120){issues.add('SERIES');return;}
+  if(equity===null&&file.returnReviewVersion===1)verify(v.equityAnnualIrr===null,'IRR');
   for(const [stream,amount,rate] of [[project,v.projectNpv,projectRate],[equity,v.equityNpv,equityRate]]){
    if(stream===null){verify(stream===equity&&amount===null&&v.loan===null,'DEBT');continue;}
    const {discountPct,cash}=stream;
@@ -28,12 +42,19 @@ function auditDecision(file){
      cash.length!==months+1||!cash.every(Number.isFinite)){issues.add('SERIES');continue;}
    const npv=cash.reduce((s,n,i)=>s+n/(1+rate/100)**(i/12),0);
    verify(near(npv,amount),'NPV');
+   if(file.returnReviewVersion===1){
+    const rateReported=stream===project?v.annualIrr:v.equityAnnualIrr;
+    verify(verifyReturn(cash,rateReported),'IRR');
+    returnsChecked++;
+    if(rateReported===null)unresolvedReturns++;
+   }
    seriesCount++;
   }
   if(equity)verify(Number.isFinite(v.loan)&&v.loan>=0&&near(add(project.cash[0],v.loan),equity.cash[0]),'DEBT');
  }
  try{
   const routes=new Map(file.specialists.map(s=>[s.id,s]));
+  verify(specialists.every(s=>routes.get(s.id)?.engine===s.engine),'ROUTING');
   verify(routes.size===16&&file.specialists.length===16&&file.specialists.every(s=>s.topic&&s.engine)&&
    file.market.evidenceActions.items.every(a=>a.agents.length&&a.agents.every(id=>routes.has(id))),'ROUTING');
   verify(file.schema==='PROPERTY_DECISION_1'&&file.currency==='SAR'&&file.finalValue===null&&
@@ -56,7 +77,8 @@ function auditDecision(file){
   verify(h.minimumCoverageAfterReserve===(ratios.length?Math.min(...ratios):null),'COVERAGE');
   verify(near(add(h.netExit,-h.exitDebt),h.exitAfterDebt),'EXIT');
   if(file.contribution)verify(file.contribution.assetCount===1&&near(file.contribution.projectNpv,h.projectNpv),'PORTFOLIO');
-  verify(file.cases.length===2,'SCENARIO');
+  if(file.cases.length!==2||file.cases.some(c=>!Array.isArray(c.alternatives)||c.alternatives.length>5))throw Error('SCENARIO');
+
   for(const c of file.cases){
    const indexes=new Set(),eligible=[];
    for(const a of c.alternatives){
@@ -78,15 +100,16 @@ function auditDecision(file){
    verify(c.comparable===comparable&&JSON.stringify(c.leaders)===JSON.stringify(leaders),'RANKING');
   }
  }catch{issues.add('STRUCTURE');}
- return {issues:[...issues],seriesCount,analyzed,held,transactionAuthorized:false};
+ return {issues:[...issues],returnsChecked,unresolvedReturns,seriesCount,analyzed,held,transactionAuthorized:false};
 }
 function compareDecision(candidate,current){
  try{
   assertPlainJson(candidate,{maxDepth:32,maxNodes:50000});
   if(candidate.schema!=='PROPERTY_DECISION_1')return 'invalid';
   if(!candidate.decisionFingerprint)return 'legacy';
+  if(candidate.returnReviewVersion!==undefined&&candidate.returnReviewVersion!==1)return 'invalid';
   if(candidate.decisionFingerprint!==digest(candidate)||auditDecision(candidate).issues.length)return 'invalid';
   return candidate.decisionFingerprint===current.decisionFingerprint&&digest(current)===current.decisionFingerprint?'same':'different';
  }catch{return 'invalid';}
 }
-module.exports={fingerprint,auditDecision,digest,compareDecision};
+module.exports={verifyReturn,fingerprint,auditDecision,digest,compareDecision};
