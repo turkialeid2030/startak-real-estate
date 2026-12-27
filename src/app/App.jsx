@@ -698,9 +698,10 @@ function RecommendationCard({ results, criteria }) {
 function CalculationReview({ mode, results, inputs, inputValid }) {
   const { t } = useLocale();
   const state = require('../engines/recommendation/result-review').reviewResult(
-    mode, results, inputs.leverageEnabled, inputValid);
+    mode, results, inputs.leverageEnabled, inputValid, inputs);
   const messages = {
     incomplete: t("recommendation.reviewIncomplete"),
+    financing: t("recommendation.reviewFinancing"),
     amounts: t("recommendation.reviewAmounts"),
     criteria: t("recommendation.reviewCriteria"),
     consistent: t("recommendation.reviewConsistent"),

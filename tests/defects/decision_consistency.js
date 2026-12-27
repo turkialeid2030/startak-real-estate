@@ -49,8 +49,9 @@ for(const [mode,id,calculate,gap] of [
  ['land','RE-GOLD-001_land_development',require('../../src/engines/valuation/land-development').calcLandDevelopment,'valueSurplusOverCost'],
 ]){
  for(const leverageEnabled of [false,true]){
-  const result=calculate({...gold[id].inputs,leverageEnabled});
-  const review=(patch={},valid=true)=>reviewResult(mode,{...result,...patch},leverageEnabled,valid);
+  const inputs={...gold[id].inputs,leverageEnabled};
+  const result=calculate(inputs);
+  const review=(patch={},valid=true)=>reviewResult(mode,{...result,...patch},leverageEnabled,valid,inputs);
   assert.equal(review(),'consistent');
   assert.equal(review({},false),'incomplete');
   assert.equal(review({[gap]:NaN}),'incomplete');
@@ -59,6 +60,13 @@ for(const [mode,id,calculate,gap] of [
   assert.equal(review({failedHardGates:['EXTRA']}),'criteria');
   assert.equal(review({verdict:'other'}),'criteria');
   assert.equal(review({criteriaDetail:result.criteriaDetail.slice(1)}),'criteria');
-  assert.equal(reviewResult(mode,result,!leverageEnabled,true),'criteria');
+  assert.notEqual(reviewResult(mode,result,!leverageEnabled,true,inputs),'consistent');
+  if(leverageEnabled){
+   for(const field of ['loanAmount','equityRequired','debtService',...(mode==='land'?['constructionLoanBalance']:[])]){
+    assert.equal(review({[field]:result[field]+0.01}),'financing');
+   }
+   assert.equal(review({leveredCashflows:[]}), 'financing');
+   assert.equal(reviewResult(mode,result,true,true,{...inputs,loanRate:null}),'financing');
+  }
  }
 }

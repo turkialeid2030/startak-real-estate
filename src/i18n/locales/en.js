@@ -337,6 +337,7 @@ module.exports = {
     criteriaMet: "criteria met",
     finalSectionHeading: "Final Section — Final Recommendation",
     reviewIncomplete: "Check the inputs and income value before comparing results.",
+    reviewFinancing: "Check loan principal, equity, construction debt and annual debt service before using the decision.",
     reviewAmounts: "Review the value, cost and difference before using this decision.",
     reviewCriteria: "The criteria and decision disagree. Review the financing and required conditions.",
     reviewConsistent: "The value gap and decision criteria agree internally. Market accuracy remains unverified.",

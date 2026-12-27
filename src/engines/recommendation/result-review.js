@@ -5,6 +5,36 @@ const { tierVerdict } = require('./index');
 const { VALUATION_RESULT_FIELDS } = require('../../contracts/valuation-result');
 const { RECOMMENDATION_RESULT_FIELDS } = require('../../contracts/recommendation-result');
 
+const { selectFinancingResult } = require('../financing/index');
+
+// Reconcile annual debt service without generating a second loan schedule.
+// Development draws occur at each year end, after interest on the opening balance.
+function financingAgrees(mode, result, inputs) {
+  const { ltv, loanRate, loanTenor } = inputs;
+  if (!Number.isFinite(ltv) || ltv < 0 || ltv > 1 || !Number.isFinite(loanRate) ||
+      loanRate < 0 || !Number.isSafeInteger(loanTenor) || loanTenor < 1) return false;
+  const f = selectFinancingResult(result);
+  const cost = mode === 'building' ? result.totalPurchaseCost : result.totalLandAcquisitionCost;
+  const agrees = (actual,expected) => Number.isFinite(actual) && Number.isFinite(expected) &&
+    Math.abs(actual-expected) < 0.005;
+  if (!Number.isFinite(cost) || cost < 0 || !agrees(f.loanAmount,cost*ltv) ||
+      !agrees(f.equityRequired,cost*(1-ltv)) || !Array.isArray(f.leveredCashflows) ||
+      !agrees(f.leveredCashflows[0],-f.equityRequired)) return false;
+  let principal = cost*ltv;
+  if (mode === 'land') {
+    const years = result.constructionYears;
+    const works = result.totalConstructionCost;
+    if (!Number.isSafeInteger(years) || years < 1 || !Number.isFinite(works) || works < 0) return false;
+    const growth = years*Math.log1p(loanRate);
+    const factor = loanRate === 0 ? years : Math.expm1(growth)/loanRate;
+    principal = principal*Math.exp(growth) + works/years*ltv*factor;
+    if (!agrees(f.constructionLoanBalance,principal)) return false;
+  }
+  const annual = loanRate === 0 ? principal/loanTenor :
+    -principal*loanRate/Math.expm1(-loanTenor*Math.log1p(loanRate));
+  return agrees(f.debtService,annual);
+}
+
 const buildingRules = [
   ['STABILIZED_NOI_POSITIVE','c0',true], ['NET_YIELD_ON_COST','c1',false],
   ['CUMULATIVE_PAYBACK','c2',false], ['IRR_MEETS_HURDLE','c3',true],
@@ -22,7 +52,7 @@ function sameCodes(actual, expected) {
 }
 
 // Internal consistency only. No valuation, recommendation or release authority.
-function reviewResult(mode, result, leveraged, valid) {
+function reviewResult(mode, result, leveraged, valid, inputs) {
   const building = mode === 'building';
   if ((!building && mode !== 'land') || valid !== true || typeof leveraged !== 'boolean' ||
       result?.financialModelStatus !== 'VALID') return 'incomplete';
@@ -37,6 +67,8 @@ function reviewResult(mode, result, leveraged, valid) {
   const [value,cost,gap] = fields.map(key => valuation[key]);
   if (value <= 0 || cost <= 0 || !Array.isArray(decision.criteriaDetail)) return 'incomplete';
   if (value - cost !== gap || decision.c0 !== true || decision.c4 !== (value >= cost)) return 'amounts';
+
+  if (leveraged && (!inputs || !financingAgrees(mode,result,inputs))) return 'financing';
 
   const rules = [...(building ? buildingRules : landRules)];
   if (leveraged) rules.push(['DSCR_MINIMUM','c5',true],

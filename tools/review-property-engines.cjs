@@ -46,7 +46,17 @@ function inspect(request){
    ...(accepted&&engine==='grid'?{comparedPixels:result.comparedPixels,changedPixels:result.changedPixels,valuationInputEligible:false}:{})};
  }catch{return {...hold,state:'INVALID_OR_INCOMPLETE'};}
 }
-module.exports={inspect};
+async function inspectLocal(request){
+ try{
+  assertPlainJson(request,{maxNodes:250000,maxDepth:40});
+  const {engine,input}=request;
+  if(typeof engine!=='string'||!engine.startsWith('review/'))return inspect(request);
+  if(Object.keys(request).length!==2||!input||typeof input!=='object'||Array.isArray(input))throw Error();
+  const diagnostic=await require('./property-diagnostics.cjs').diagnose(engine.slice(7),input);
+  return {...hold,engine,state:'DIAGNOSTIC_ONLY',reportExportAuthorized:false,diagnostic};
+ }catch{return {...hold,state:'INVALID_OR_INCOMPLETE',reportExportAuthorized:false};}
+}
+module.exports={inspect,inspectLocal};
 if(require.main===module)(async()=>{
  let result;
  try{
@@ -56,7 +66,7 @@ if(require.main===module)(async()=>{
    if(size>2097152)throw Error();
    chunks.push(b);
   }
-  result=inspect(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))));
+  result=await inspectLocal(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks))));
  }catch{result={...hold,state:'INVALID_OR_INCOMPLETE'};}
  console.log(JSON.stringify(result));
  if(!result.readyForReview)process.exitCode=2;
