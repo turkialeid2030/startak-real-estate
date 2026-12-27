@@ -43,3 +43,35 @@ assert.equal(disjoint.abstained,1);
 assert.equal(disjoint.typeCoverage.disjoint,true);
 assert.equal(disjoint.treeReview.areaPattern,null);
 console.log('Parcel, area model, use, property type and quarter isolation checks passed');
+
+// Synthetic guard checks only. Never read or score an evaluation cohort.
+{
+ const subject={...profile,plan:'١٢',parcel:'001',depth:25,corner:'CORNER',condition:'VACANT',
+  evidence:'doc',known:'2025-12-31',basis:'index'};
+ const sales=r.sales.map((s,i)=>({...s,date:'2025-12-01',price:100000+5000*i}));
+ const profiles=sales.map((_,i)=>({...subject,parcel:String(i+2),timeFactor:1.1,spaceFactor:0.9,saleKind:'INDEPENDENT'}));
+ const check=(patch={},target={},rows=sales)=>{
+  const parcel=spatialLandReview({...r,sales:rows,details:{review:true,subject:{...subject,...target},
+   sales:[{...profiles[0],...patch},...profiles.slice(1)]}}).parcel;
+  assert.equal(parcel.weightedTotal,null);
+  assert.equal(parcel.review.finalValue,null);
+  return parcel.review;
+ };
+ const ok=check();
+ assert.equal(ok.matched,5);
+ assert.deepEqual([ok.range.low,ok.range.high].map(Math.round),[99000,118800]);
+ for(const patch of [{condition:'BUILT'},{corner:''},{evidence:''},{known:r.date},{plan:''}]){
+  assert.equal(check({},patch).hold,'SUBJECT');
+ }
+ for(const [patch,reason] of [[{plan:'12',parcel:'۱'},'SELF'],[{parcel:'03'},'REPEAT'],[{depth:40},'FIT'],
+   [{saleKind:'OTHER'},'SALE'],[{condition:'DEVELOPED'},'SALE'],[{plan:'13'},'TYPE'],[{corner:'OTHER'},'TYPE'],
+   [{known:'2025-11-30'},'DATE'],[{known:r.date},'FIELDS'],[{spaceFactor:''},'BASIS'],[{basis:'other'},'BASIS']]){
+  const out=check(patch);
+  assert.equal(out.rows[0].reason,reason);
+  assert.equal(out.range,null);
+ }
+ assert.equal(check({timeFactor:3}).hold,'SPREAD');
+ assert.equal(check({}, {},[{...sales[0],date:r.date},...sales.slice(1)]).rows[0].reason,'DATE');
+ assert.equal(check({}, {},[{...sales[0],location:r.subject.location},...sales.slice(1)]).rows[0].reason,'SELF');
+ assert.equal(check({}, {},[{...sales[0],date:'2025-05-01'},...sales.slice(1)]).rows[0].reason,'FIT');
+}

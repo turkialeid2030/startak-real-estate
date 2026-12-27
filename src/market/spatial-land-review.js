@@ -1,5 +1,5 @@
 'use strict';
-const {compareParcels}=require('./parcel-comparison');
+const {compareParcels,parcelRange}=require('./parcel-comparison');
 const {fit,predict}=require('./avm-research');
 const {selectedSales,median,extractCoordinates,distanceKm,number}=require('./instant-market-study');
 const {resolveStudyAsOf}=require('./study-asof');
@@ -58,6 +58,10 @@ function spatialLandReview(input){
  const avm=total!==null&&points.length>=5?predict(fit(points),area):null;
  check(!avm||avm.totals.baseline===total);
  const parcel=avm?compareParcels(points,area,input.details):null;
+ if(parcel&&input.details?.review===true){
+  parcel.review=parcelRange(points,area,input.details,input);
+  parcel.weightedTotal=null;
+ }
  return {parcel,avm,date,area,holds,bands,total,sensitivity,missing,duplicates,excluded:sales.length-eligibleSales.length,
   fingerprint:sha256Hex(JSON.stringify(input)),certified:false,transactionAuthorized:false,independentlyVerified:false};
 }
