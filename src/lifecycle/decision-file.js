@@ -1,6 +1,7 @@
 'use strict';
 // Recompute both studies from their own inputs. Never add alternatives,
 // financing proceeds or partnership distributions to the project ledger.
+const {auditDecision,digest,fingerprint:inputsDigest}=require('./decision-consistency');
 const {assess}=require('./review');
 const {portfolio}=require('./portfolio');
 const {scope,ref}=require('./study-scope');
@@ -57,8 +58,8 @@ function decisionFile(record,x,plans,caseId){
     equityNpv:link.debt?.npv??null,distribution:link.distribution}};
   })
  }));
- return {schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
-  fingerprint,holds,reconciliation:packet.reconciliation,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
+ const file={schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
+  fingerprint,specialists:packet.specialists,holds,reconciliation:packet.reconciliation,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
   productionAuthorized:false,externalProviderCallAuthorized:false,finalValue:null,
   assetKind:x.kind,use:x.use,
   sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
@@ -73,11 +74,17 @@ function decisionFile(record,x,plans,caseId){
    rentableArea:record.area,acquisitionPrice:record.price,detailedCost:study.bridge.detailed,
    projectDiscountPct:record.discount,equityDiscountPct:record.equityDiscount,
    projectNpv:study.projectReturn.npv,equityNpv:study.equityReturn.npv,
+   partnerCapital:partnership.capital,netExit:study.net,exitDebt:study.balance,
    loan:study.loan,minimumCoverageAfterReserve:ratios.length?Math.min(...ratios):null,
    exitAfterDebt:study.exitAfterDebt,firstYearNoi:study.annual[0].noi,
    capitalized:asset.value,observed:asset.observed,leasesReconciled:asset.complete,
    fundingDifference:partnership.fundingDifference,distributionBasis:partnership.cashBasis,
    availableForPartners:partnership.available},
   contribution,acquisitionArea:x.area??null,scenarioDiscountPct:x.discount??null,cases};
+ // Bind the full set of scenario inputs without exporting raw sale rows.
+ file.inputFingerprint=inputsDigest([x,plans]);
+ file.integration=auditDecision(file);
+ file.decisionFingerprint=digest(file);
+ return file;
 }
 module.exports={decisionFile};

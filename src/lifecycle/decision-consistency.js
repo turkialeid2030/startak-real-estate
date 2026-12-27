@@ -1,0 +1,92 @@
+'use strict';
+const {sha256Hex}=require('../crypto/sha256');
+const {moneyAdd:add}=require('../engines/financial/precision');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {reconcile}=require('./use-screen');
+
+// Normalize object order and omit the digest itself. This is a change detector,
+// never a signature or proof of origin. Preserve array order and nulls.
+function fingerprint(payload){
+ return sha256Hex(JSON.stringify(payload,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?
+  Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v));
+}
+function digest(file){
+ const {decisionFingerprint,...payload}=file;
+ return fingerprint(payload);
+}
+function auditDecision(file){
+ const issues=new Set();
+ let seriesCount=0,held=0,analyzed=0;
+ const verify=(ok,code)=>{if(!ok)issues.add(code);};
+ const near=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=.005+Number.EPSILON*16*Math.abs(a);
+ function ledger(v,months,projectRate,equityRate){
+  const {project,equity}=v.ledger;
+  for(const [stream,amount,rate] of [[project,v.projectNpv,projectRate],[equity,v.equityNpv,equityRate]]){
+   if(stream===null){verify(stream===equity&&amount===null&&v.loan===null,'DEBT');continue;}
+   const {discountPct,cash}=stream;
+   if(!Number.isFinite(rate)||rate<0||rate>100||discountPct!==rate||!Array.isArray(cash)||
+     cash.length!==months+1||!cash.every(Number.isFinite)){issues.add('SERIES');continue;}
+   const npv=cash.reduce((s,n,i)=>s+n/(1+rate/100)**(i/12),0);
+   verify(near(npv,amount),'NPV');
+   seriesCount++;
+  }
+  if(equity)verify(Number.isFinite(v.loan)&&v.loan>=0&&near(add(project.cash[0],v.loan),equity.cash[0]),'DEBT');
+ }
+ try{
+  const routes=new Map(file.specialists.map(s=>[s.id,s]));
+  verify(routes.size===16&&file.specialists.length===16&&file.specialists.every(s=>s.topic&&s.engine)&&
+   file.market.evidenceActions.items.every(a=>a.agents.length&&a.agents.every(id=>routes.has(id))),'ROUTING');
+  verify(file.schema==='PROPERTY_DECISION_1'&&file.currency==='SAR'&&file.finalValue===null&&
+    [file.transactionAuthorized,file.productionAuthorized,file.externalProviderCallAuthorized,file.sourceAuthenticated].every(v=>v===false),'AUTHORITY');
+  const h=file.holding,years=h.annualCoverage.length;
+  verify(years>=1&&years<=10,'SERIES');
+  ledger(h,12*years,h.projectDiscountPct,h.equityDiscountPct);
+  const {project,equity}=h.ledger;
+  verify(near(project.cash[0],-h.detailedCost)&&near(add(equity.cash[0],h.partnerCapital),h.fundingDifference),'FUNDING');
+  const ratios=[];
+  h.annualCoverage.forEach(({year,noi,reserve,service,afterReserve},i)=>{
+   const start=1+12*i,end=start+12,final=i===years-1;
+   const gross=add(...project.cash.slice(start,end)),net=add(...equity.cash.slice(start,end));
+   verify(year===i+1&&near(gross,add(noi,-reserve,final?h.netExit:0)),'OPERATIONS');
+   verify(service>=0&&near(net,add(gross,-service,final?-h.exitDebt:0)),'SERVICE');
+   const ratio=service?(add(noi,-reserve)/service):null;
+   verify(service?Number.isFinite(afterReserve)&&Math.abs(ratio-afterReserve)<1e-8:afterReserve===null,'COVERAGE');
+   if(service)ratios.push(afterReserve);
+  });
+  verify(h.minimumCoverageAfterReserve===(ratios.length?Math.min(...ratios):null),'COVERAGE');
+  verify(near(add(h.netExit,-h.exitDebt),h.exitAfterDebt),'EXIT');
+  if(file.contribution)verify(file.contribution.assetCount===1&&near(file.contribution.projectNpv,h.projectNpv),'PORTFOLIO');
+  verify(file.cases.length===2,'SCENARIO');
+  for(const c of file.cases){
+   const indexes=new Set(),eligible=[];
+   for(const a of c.alternatives){
+    verify(!indexes.has(a.index)&&Number.isInteger(a.index)&&a.index>=0&&a.index<5,'SCENARIO');
+    indexes.add(a.index);
+    const v=a.analysis;
+    if(a.holds.length){held++;verify(v===null,'HELD');continue;}
+    analyzed++;eligible.push(a);
+    ledger(v,a.months,file.scenarioDiscountPct,file.scenarioDiscountPct);
+    const p=v.assumptions;
+    verify(reconcile({area:file.acquisitionArea,discount:file.scenarioDiscountPct},{
+     method:a.method,months:a.months,works:p.works,reserve:p.reserve,delay:p.delayMonths,
+     capacity:p.capacity,rate:p.rate,occupancy:p.occupancyPct,expenses:p.annualExpenses,exit:p.exit
+    },{cash:v.ledger.project.cash,price:c.unitPrice,revenue:p.annualRevenue,npv:v.projectNpv}),'SCENARIO');
+   }
+   const comparable=eligible.length>=2&&new Set(eligible.map(a=>a.months)).size===1;
+   const best=comparable?Math.max(...eligible.map(a=>a.analysis.projectNpv)):null;
+   const leaders=comparable?eligible.filter(a=>a.analysis.projectNpv===best).map(a=>a.index):[];
+   verify(c.comparable===comparable&&JSON.stringify(c.leaders)===JSON.stringify(leaders),'RANKING');
+  }
+ }catch{issues.add('STRUCTURE');}
+ return {issues:[...issues],seriesCount,analyzed,held,transactionAuthorized:false};
+}
+function compareDecision(candidate,current){
+ try{
+  assertPlainJson(candidate,{maxDepth:32,maxNodes:50000});
+  if(candidate.schema!=='PROPERTY_DECISION_1')return 'invalid';
+  if(!candidate.decisionFingerprint)return 'legacy';
+  if(candidate.decisionFingerprint!==digest(candidate)||auditDecision(candidate).issues.length)return 'invalid';
+  return candidate.decisionFingerprint===current.decisionFingerprint&&digest(current)===current.decisionFingerprint?'same':'different';
+ }catch{return 'invalid';}
+}
+module.exports={fingerprint,auditDecision,digest,compareDecision};

@@ -10,7 +10,8 @@ const dates=v=>typeof v==='string'&&v.length===10&&Number.isFinite(strictCalenda
 const filled=v=>typeof v==='string'&&v.trim().length>0;
 // Syntax screening is not authentication. Require a traceable reference
 // and keep evidence under human review even when every field is populated.
-const reference=v=>filled(v)&&/[\p{L}\p{N}].*[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(v.trim())&&!/^(.)\1+$|^(?:n\/?a|none|null|test|غير متاح)$/iu.test(v.trim());
+const {key:normalize}=require('./study-scope');
+const reference=v=>filled(v)&&/[\p{L}\p{N}].*[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(normalize(v))&&!/^(.)\1+$|^(?:n\/?a|none|null|test|غير متاح)$/iu.test(normalize(v));
 const matters=['sale','borrowing','newPartner','changeManager','capital','strategy','majorContract','operations'];
 const routes={
  valuation:'value',market:'marketGap',investment:'returns',development:'bridge',hbu:'alternatives',
@@ -31,7 +32,6 @@ function assess(input,caseId){
  if(partnership.unpaidPreference>0)holds.push('PREFERENCE');
  if(partnership.cashBasis==='independent')holds.push('CASH_SOURCE');
  if(asset.observed?.currentShortfallMonths.length)holds.push('CURRENT_RENT');
- const normalize=v=>v.normalize('NFKC').trim().replace(/\s+/gu,' ').toLowerCase();
  const refs=Object.values(x.evidence).filter(reference).map(normalize);
  if(new Set(refs).size<refs.length)holds.push('REFERENCE_SCOPE');
  if(reference(x.minutes)&&reference(x.consent)&&normalize(x.minutes)===normalize(x.consent))holds.push('VOTE');

@@ -1,3 +1,4 @@
+import DecisionConsistency from './DecisionConsistency';
 import React,{useState} from 'react';
 import {PriceValueCost,Decision} from './PriceValueCost';
 const {linkedReview,scope,sensitivity,routes}=require('../lifecycle/academy');
@@ -181,6 +182,7 @@ function UseScreen({report,plans,t,fmt}){
 function DecisionSummary({file,t,fmt,download}){
  const h=file.holding,m=file.market,c=file.contribution;
  return <div data-testid="property-decision-summary">
+  <DecisionConsistency key={file.decisionFingerprint} file={file} t={t}/>
   <p><bdi data-user-content="" translate="no">{file.propertyRef}</bdi> · {file.asOf}</p>
   <p>{t('المساحة المشتراة والتأجيرية بالمتر المربع','Acquired and rentable area in m²')} · {fmt(file.acquisitionArea)} / {fmt(h.rentableArea)}</p>
   <p>{t('سعر الحيازة والتكلفة المفصلة بالريال','Holding price and detailed cost in SAR')} · {fmt(h.acquisitionPrice)} / {fmt(h.detailedCost)}</p>
@@ -208,6 +210,6 @@ function DecisionSummary({file,t,fmt,download}){
    <p>{t('تغطية الدين بعد الاحتياطي تساوي صافي التشغيل ناقص الاحتياطي مقسومًا على خدمة الدين. تستبعد السنوات دون خدمة دين.','Coverage is NOI less reserve divided by debt service. Years without debt service are excluded.')}</p>
   </details>
   <p className="text-amber-200">{t('القرار معلق للمراجعة. الشرطة تعني أن البند غير متاح. راجع أسباب التعليق في مذكرة الملف.','Decision on hold. A dash indicates unavailable data. Review holds in the file memo.')}</p>
-  {download&&<button type="button" className="my-2 rounded border border-teal-600 p-2" onClick={()=>download(file,'property-review')}>{t('تنزيل الملخص والبدائل دون تشفير','Download unencrypted summary and alternatives')}</button>}
+  {download&&file.integration.issues.length===0&&<button type="button" className="my-2 rounded border border-teal-600 p-2" onClick={()=>download(file,'property-review')}>{t('تنزيل الملخص والبدائل دون تشفير','Download unencrypted summary and alternatives')}</button>}
  </div>;
 }
