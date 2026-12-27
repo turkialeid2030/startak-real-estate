@@ -37,6 +37,7 @@ function screenUses(x,plans){
    if(!ref(p.legalRef)||!ref(p.physicalRef)||key(p.legalRef)===key(p.physicalRef))holds.push('documents');
    if(!r||r.issues.length)holds.push('inputs');
    else{
+    if(evidence.audit.issues.some(k=>k.startsWith('table')))holds.push('cross');
     if(evidence.audit.issues.length||evidence.issues.includes('same')||
      (x.market?.value&&evidence.value===null))holds.push('valuation');
     if(r.decision.risk.issues.some(k=>['renewMissing','renewAssumed'].includes(k)))holds.push('renewal');

@@ -2,6 +2,10 @@ import React from 'react';
 import {ReportAudit} from './ReportAudit';
 const {marketReview}=require('../lifecycle/price-value-cost');
 const text={
+ tableScope:['راجع مرجع الجدول وتاريخه ومدة المقارنة','Review table reference, date and horizon'],
+ tableMissing:['أدلة العقود أو المصروفات ناقصة','Lease or expense evidence missing'],
+ tableGap:['فرق بين الجدول وبيانات الدراسة','Table differs from study inputs'],
+ tableMath:['صافي الدخل لا يساوي الإجمالي بعد المصروفات','Net income differs from gross less costs'],
  sameCell:['استخدم خليتين مختلفتين للجدول والملخص','Use distinct table and summary cells'],
  peerScope:['يلزم ملفان مختلفان وتاريخ قياس واحد','Two distinct files with the same date required'],
  peerConflict:['اختلاف بين التقييمين يحتاج مصالحة','Two valuations differ and require reconciliation'],
@@ -55,7 +59,7 @@ export function PriceValueCost({x,change,en,fmt}){
   };
  }
  const field=row('subject',m,v=>change(
-  v.location===m.location&&v.right===m.right?v:{...v,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
+  v.location===m.location&&v.right===m.right?v:{...v,value:v.value?.table?{...v.value,table:null,otherTable:null,readback:null,checkRef:null,cells:{}}:v.value,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
  ));
  function amounts(f){
   return <>{f('amount',t('الإجمالي بالريال','Total SAR'),'number')}{f('source',t('مرجع الدليل','Evidence ID'))}

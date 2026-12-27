@@ -4,7 +4,8 @@ const {ref,key}=require('./study-scope');
 const {auditReport}=require('./report-audit');
 
 const valid=(v,max)=>Number.isFinite(v)&&v>0&&v<=max;
-function readings(item){
+const {crossReview}=require('./report-tables');
+function readings(item,base){
  if(!item)return {issues:[]};
  const issues=[];
  const amountOk=v=>valid(v,1e12)&&v>=.01&&Math.abs(money(v)-v)<1e-6;
@@ -21,7 +22,7 @@ function readings(item){
    if(a!==b)issues.push(field+'Conflict');
   }
  }
- return {...auditReport(item,issues),issues:[...new Set(issues)],rates,checkRef:distinct?item.checkRef:null,
+ return {...auditReport(item,issues),cross:crossReview(item,base,issues),issues:[...new Set(issues)],rates,checkRef:distinct?item.checkRef:null,
   readback:amountOk(item.readback)?item.readback:null,authenticated:false};
 }
 

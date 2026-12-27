@@ -27,7 +27,7 @@ function marketReview(x){
  const price=amount('price',['offer','sale','bid']);
  const value=amount('value',['market']);
  const cost=amount('cost',['construction','replacement','total']);
- const audit=readings(m.value);
+ const audit=readings(m.value,x.recordBasis);
  issues.push(...audit.issues);
  const same=price!==null&&value!==null&&norm(m.price.source)===norm(m.value.source);
  if(same)issues.push('same');

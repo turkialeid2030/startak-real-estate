@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import {ReportTables} from './ReportTables';
 
 const style='w-full min-w-0 rounded bg-slate-800 p-2';
 const button='rounded bg-teal-800 p-2 disabled:opacity-50';
@@ -64,6 +65,7 @@ export function ReportAudit({item,save,audit,t,fmt}){
   <input className={style} ref={file} type="file" accept="application/pdf" aria-label={t('تقرير التقييم','Valuation report')} onChange={reset}/>
   <label>{t('رقم الصفحة','Page number')}<input className={style} type="number" min="1" max="200" value={page} onChange={e=>{reset();setPage(e.target.value===''?'':Number(e.target.value));}}/></label>
   <button type="button" className={button} disabled={busy} data-open-page="" onClick={()=>run(true)}>{t('استخراج أرقام الصفحة','Extract page numbers')}</button>
+  <ReportTables {...{source,item,save,audit,t,fmt,busy}} pick={i=>{display(null);select(i);}}/>
   {source&&<>
    <label>{t('الخلية بترتيب النص وموقعها بالنقاط','Cell in text order and position in points')}
     <select className={style} dir="ltr" data-cell="" disabled={busy} value={index} onChange={e=>{display(null);select(Number(e.target.value));}}>
@@ -85,7 +87,7 @@ export function ReportAudit({item,save,audit,t,fmt}){
   </section>}
   <p>{t('خلايا منقولة بمراجعها','Referenced cells applied')} {Object.keys(item.cells||{}).length}</p>
   {audit.comparison&&<p>{t('التقييم الثاني ناقص الأول بالريال','Second less first in SAR')} {fmt(audit.comparison.gap)} · {fmt(audit.comparison.gapPct)}%</p>}
-  {item.peer!=null&&<button type="button" className="underline" onClick={()=>{const cells={...item.cells};delete cells.peer;save({...item,cells,peer:null,peerDate:null});}}>{t('إزالة المقارنة الثانية','Remove second comparison')}</button>}
+  {item.peer!=null&&<button type="button" className="underline" onClick={()=>{const cells={...item.cells};delete cells.peer;save({...item,cells,peer:null,peerDate:null,otherTable:null});}}>{t('إزالة المقارنة الثانية','Remove second comparison')}</button>}
   {!annual.length?<button type="button" className={button} data-start-flow="" onClick={()=>save({...item,dcf:true,start:1,annual:[null]})}>{t('مراجعة خصم التدفقات السنوية','Check annual cash flow discounting')}</button>:
   <fieldset data-flow-review="">
    <legend>{t('التدفقات قبل التمويل بالريال','Unlevered cash flows in SAR')}</legend>

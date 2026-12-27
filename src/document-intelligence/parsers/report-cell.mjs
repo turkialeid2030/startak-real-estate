@@ -1,5 +1,6 @@
 import {loadPdfLibrary} from './pdf-browser-library.mjs';
 import client from './ocr-worker-client.js';
+import tables from '../../lifecycle/report-tables.js';
 import audit from '../../lifecycle/report-audit.js';
 
 export async function openPage(file,number,signal){
@@ -21,17 +22,19 @@ export async function openPage(file,number,signal){
   const content=await page.getTextContent();
   if(content.items.length>10000)throw Error();
   const view=page.getViewport({scale:1});
-  const cells=[];
+  const cells=[],parts=[];
   for(const [i,it] of content.items.entries()){
    const parsed=audit.numericCell(it.str);
-   if(!parsed)continue;
+   if(!it.str?.trim())continue;
    const [a,b,c,d,x,y]=lib.Util.transform(view.transform,it.transform);
    if(!(a>0&&d<0&&Math.abs(b)+Math.abs(c)<.001&&it.width>0&&x>=0&&y+d>=0&&
      x+it.width<=view.width&&y<=view.height))continue;
-   cells.push({...parsed,label:it.str.trim(),ref:digest+'-p'+number+'-n'+i,x,y,h:-d,w:it.width});
+   const part={...parsed,str:it.str,label:it.str.trim(),ref:digest+'-p'+number+'-n'+i,x,y,h:-d,w:it.width};
+   parts.push(part);
+   if(parsed)cells.push(part);
   }
   if(!cells.length||cells.length>1000)throw Error();
-  return {cells,async read(index){
+  return {cells,tables:tables.detectTables(parts).map(tables.summarize),async read(index){
    signal.throwIfAborted();
    const {x,y,h,w}=cells[index];
    const scale=Math.min(8,70/h);

@@ -24,6 +24,7 @@ function decisionFile(record,x,plans,caseId){
  check(Array.isArray(plans)&&plans.length>0&&plans.length<=5,'FILE_PLANS');
  const packet=assess(record,caseId);
  const {study,asset,partnership,holds,fingerprint}=packet;
+ x={...x,recordBasis:require('./report-tables').basis(record,study,asset)};
  const market=marketReview(x),screen=screenUses(x,plans);
  const ratios=study.annual.filter(y=>y.service>0).map(y=>y.afterReserve);
  let contribution=null;

@@ -117,3 +117,40 @@ assert(readings({...pair,peerDate:'2022-01-02'}).issues.includes('peerScope'));
 assert(readings({...pair,cells:{...pair.cells,peer:{...pair.cells.peer,ref:'a'.repeat(64)+'-p5-n2'}}}).issues.includes('peerScope'));
 const pctCell={...cell,text:10,image:10,percent:true};
 assert(readings({...packet,cells:{discount:pctCell,discountCheck:pctCell}}).issues.includes('sameCell'));
+
+// Aligned tables are evidence proposals, not financial inputs.
+const {reportDate,detectTables,summarize,basis,explain,crossReview}=require('../../src/lifecycle/report-tables');
+assert.equal(reportDate('Date of Valuation: 31 February 2025'),null);
+assert.equal(reportDate('Date of Valuation: 1 March 2025'),asOf);
+assert.equal(reportDate('تاريخ التقييم 2025-03-01'),asOf);
+const rows=[
+ ['Date of Valuation: 1 March 2025'],['Year','1','2','Exit Value'],
+ ['Gross Passing Rent','120','140'],['Operational Cost','20','30'],
+ ['Net Current Rent','100','110','1000'],['Exit Yield','8%'],
+ ['Discount Rate','10%'],['Fair Value (SAR)','1000']
+];
+const parts=rs=>rs.flatMap((r,y)=>r.map((str,i)=>({str,x:i*80,y:y*10,ref:'a'.repeat(64)+'-p1-n'+(y*10+i),...numericCell(str)})));
+const auditTable=summarize(detectTables(parts(rows))[0]);
+assert.equal(auditTable.start,1);
+assert.equal(detectTables(parts([...rows,...rows])).length,2);
+assert.equal(detectTables(parts(rows.filter(r=>r[0]!=='Discount Rate'))).length,0);
+assert.equal(detectTables(parts(rows.map(r=>r[0]==='Year'?['Year','1','3','Exit Value']:r))).length,0);
+assert.equal(detectTables(parts(rows.map(r=>r[0]==='Operational Cost'?['Operational Cost','-','30']:r)))[0].expenses,null);
+const months=Array.from({length:12},()=>({due:10,receipts:13,advance:1,arrearsCollected:2,expenses:2}));
+const baseFor=(ms,complete=true)=>basis({months:ms,leases:[{rent:120}],asOf,expenses:20},{base:{egiSar:120},annual:[{noi:100}]},{complete});
+assert.equal(baseFor(months.slice(1)).observed,null);
+assert.equal(baseFor(months,false).contract,null);
+const controls={table:auditTable,cells:{amount:{ref:auditTable.amountRef}},date:asOf,amount:1000};
+const flags=[];
+const link=crossReview(controls,baseFor(months),flags);
+assert.equal(link.gaps.current,0);
+assert.equal(link.gaps.paid,-4);
+assert.deepEqual(flags,['tableGap']);
+const invalid=[];
+crossReview({...controls,date:'2024-02-29'},baseFor(months),invalid);
+assert.deepEqual(invalid,['tableScope']);
+const change=explain(auditTable,{...auditTable,net:[120,130],terminal:1100,amount:1100,discount:11});
+assert.equal(Math.round(100*(change.income+change.disposal+change.discount+change.residual)),10000);
+assert.equal(explain(auditTable,{...auditTable,start:0}),null);
+assert.equal(explain(auditTable,{...auditTable,date:'2025-04-01'}),null);
+console.log('Table boundaries, dates, incomplete costs, current collections and appraisal differences verified');

@@ -40,9 +40,11 @@ const style='w-full min-w-0 rounded bg-slate-800 p-2';
 export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,download}){
  const t=(ar,english)=>en?english:ar;
  const [meta,setMeta]=useState({discount:12}),[plans,setPlans]=useState(()=>Array.from({length:5},()=>({})));
- const [report,setReport]=useState(null);
+ const [run,setRun]=useState(null);
+ const report=run?.record===record?run.result:null;
+ const setReport=result=>setRun(result?{record,result}:null);
  const [snapshot,setSnapshot]=useState(null);
- const x={...meta,caseId:record.caseId,propertyRef:record.propertyRef,asOf:record.asOf};
+ const x={...meta,recordBasis:require('../lifecycle/report-tables').basis(record,study,asset),caseId:record.caseId,propertyRef:record.propertyRef,asOf:record.asOf};
  const current=snapshot?.report===report&&snapshot.record===record?snapshot:null;
  function assemble(){
   try{setSnapshot({record,report,file:decisionFile(record,x,plans,record.caseId)});}
@@ -148,6 +150,7 @@ function Results({r,x,p,t,fmt,irr,record}){
 
 function UseScreen({report,plans,t,fmt}){
  const labels={
+  cross:t('راجع الجدول مع ملف الحيازة','Reconcile the table with the holding record'),
   valuation:t('راجع قراءتي التقييم ومراجعه قبل الترتيب','Reconcile valuation readings and sources before ranking'),
   renewal:t('يلزم إيجار تجديد ومرجع للترتيب','Renewal rent and reference required for ranking'),
   documents:t('يلزم مرجعان مستقلان للجواز والإمكان','Distinct permission and feasibility references needed'),
