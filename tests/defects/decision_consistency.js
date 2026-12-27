@@ -41,3 +41,24 @@ console.log('Decision export, series reconciliation, held scenarios, ranking, de
 const refs=require('../../src/lifecycle/review').assess({...x,minutes:'A١۲',consent:'a12',evidence:{sale:'مستند١٢',terms:'مستند\u200b12'}},x.caseId);
 assert(refs.holds.includes('REFERENCE_SCOPE')&&refs.holds.includes('VOTE'));
 assert.equal(a.specialists.length,16);
+
+const {reviewResult}=require('../../src/engines/recommendation/result-review');
+const gold=require('../reference/RE-GOLD-baseline.json');
+for(const [mode,id,calculate,gap] of [
+ ['building','RE-GOLD-002_existing_building',require('../../src/engines/valuation/existing-building').calcExistingBuilding,'valueGapVsCost'],
+ ['land','RE-GOLD-001_land_development',require('../../src/engines/valuation/land-development').calcLandDevelopment,'valueSurplusOverCost'],
+]){
+ for(const leverageEnabled of [false,true]){
+  const result=calculate({...gold[id].inputs,leverageEnabled});
+  const review=(patch={},valid=true)=>reviewResult(mode,{...result,...patch},leverageEnabled,valid);
+  assert.equal(review(),'consistent');
+  assert.equal(review({},false),'incomplete');
+  assert.equal(review({[gap]:NaN}),'incomplete');
+  assert.equal(review({[gap]:result[gap]+1}),'amounts');
+  assert.equal(review({c4:!result.c4}),'amounts');
+  assert.equal(review({failedHardGates:['EXTRA']}),'criteria');
+  assert.equal(review({verdict:'other'}),'criteria');
+  assert.equal(review({criteriaDetail:result.criteriaDetail.slice(1)}),'criteria');
+  assert.equal(reviewResult(mode,result,!leverageEnabled,true),'criteria');
+ }
+}
