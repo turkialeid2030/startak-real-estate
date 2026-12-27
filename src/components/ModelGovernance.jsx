@@ -1,3 +1,4 @@
+import LocalResearch from './LocalResearch.jsx';
 import React,{useState} from 'react';
 const {specialists}=require('../ai/specialists');
 const {DATA_CLASS,MODEL_CATALOG_REVIEW_DATE}=require('../ai/real-estate-model-candidates');
@@ -47,6 +48,7 @@ export default function ModelGovernance({en}){
    <ul>{m.policy.blockerCodes.map(k=><li key={k}>{t(arabic[k]||'يتطلب مراجعة إضافية',k)}</li>)}</ul>
   </details>)}
   {scope===DATA_CLASS.PUBLIC_SYNTHETIC&&<Lab key={id} id={id} t={t} field={field}/>}
+  {scope===DATA_CLASS.PUBLIC_SYNTHETIC&&<LocalResearch key={"research-"+id} id={id} t={t} field={field}/>}
  </details>;
 }
 function Lab({id,t,field}){

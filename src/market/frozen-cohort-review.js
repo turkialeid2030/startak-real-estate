@@ -7,7 +7,7 @@ const {createHash}=require('node:crypto');
 const check=ok=>{if(!ok)throw Error('COHORT_EVIDENCE_INCOMPLETE');};
 function ref(s){
  check(typeof s==='string');
- const k=propertyKey(s).replace(/\s+/gu,' ');
+ const k=propertyKey(s).replace(/[\u200b-\u200f\u061c\ufeff]/gu,'').replace(/\s+/gu,' ').trim();
  check(k.length>=2&&k.length<=128&&/[\p{N}\p{L}]/u.test(k)&&! /^(?:0+|null|none|unknown|غير محدد)$/.test(k));
  return k;
 }
@@ -16,14 +16,15 @@ const day=s=>typeof s==='string'&&s.length===10&&Number.isFinite(strictCalendarD
 function freezeCohort({revision,rows,trainingRefs,closedRefs}){
  check(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision));
  check(Array.isArray(rows)&&rows.length===100&&Array.isArray(trainingRefs)&&trainingRefs.length>0);
- check(Array.isArray(closedRefs)&&closedRefs.length===100&&new Set(closedRefs.map(ref)).size===100);
+ check(Array.isArray(closedRefs)&&closedRefs.length>=100&&new Set(closedRefs.map(ref)).size===closedRefs.length);
  const occupied=new Set([...trainingRefs,...closedRefs].map(ref)),transactions=new Set();
  let category;
  const normalized=Array.from(rows,r=>{
   check(r&&Object.keys(r).every(k=>['propertyRef','transactionRef','assetType','rightType','city','district',
    'predictedAsOf','lastEvidenceDate','predictedValueSar','abstention'].includes(k)));
   const property=ref(r.propertyRef),transaction=ref(r.transactionRef);
-  check(!occupied.has(property)&&!transactions.has(transaction));
+  check(property!==transaction&&!occupied.has(property)&&!occupied.has(transaction)&&
+   !transactions.has(property)&&!transactions.has(transaction));
   occupied.add(property);transactions.add(transaction);
   const segment=[r.assetType,r.rightType,r.city,r.district].map(ref);
   category??=JSON.stringify(segment);

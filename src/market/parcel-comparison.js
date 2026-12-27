@@ -44,13 +44,17 @@ function cadastral(x){
  const s=key(x);
  return /\d/.test(s)&&/^[\p{L}0-9/-]+$/u.test(s)?s.replace(/(^|\D)0+(?=\d)/g,'$1'):'';
 }
+function documented(s){
+ const k=key(s);
+ return /[\p{L}0-9]/u.test(k)&&!/^(?:0+|none|na|n\/a|unknown|غيرمحدد|بدون|null)$/.test(k);
+}
 function attributes(p,date){
  const f=features(p),depth=number(p?.depth);
  const plan=cadastral(p?.plan),parcel=cadastral(p?.parcel);
  const known=isoDate(p?.known);
  if(!f||!plan||!parcel||plan==='0'||parcel==='0'||!(depth>0&&depth<=10000)||
     !['CORNER','OTHER'].includes(p.corner)||(p.corner==='CORNER'&&f.sides<2)||
-    !known||known>=date||!/[\p{L}\d]/u.test(key(p.evidence)))return null;
+    !known||known>=date||!documented(p.evidence)||!documented(p.zoning))return null;
  return {...f,depth,plan,parcel,known,corner:p.corner};
 }
 function parcelRange(points,area,details,{sales,date,subject}){
@@ -73,14 +77,14 @@ function parcelRange(points,area,details,{sales,date,subject}){
   if(!point.km||target.parcel===a.parcel&&target.plan===a.plan)return 'SELF';
   if(ids.some(id=>counts.get(id)>1))return 'REPEAT';
   if(p.condition!=='VACANT'||p.saleKind!=='INDEPENDENT')return 'SALE';
-  if(point.age<=0||a.known<sale.date)return 'DATE';
+  if(point.age<=0||!isoDate(sale.date)||a.known<isoDate(sale.date))return 'DATE';
   if(a.plan!==target.plan||a.zoning!==target.zoning||a.corner!==target.corner||
      a.sides!==target.sides||sale.landSubtype!==subject.landSubtype)return 'TYPE';
   // Conservative research envelope, not fitted on closed transactions.
   if(point.km>3||point.age>180||[point.area/area,a.width/target.width,
      a.frontage/target.frontage,a.depth/target.depth].some(v=>v<0.8||v>1.25))return 'FIT';
   const time=number(p.timeFactor),space=number(p.spaceFactor);
-  if(!(time>0&&space>0&&key(p.basis)&&key(p.basis)===key(details.subject.basis)))return 'BASIS';
+  if(!(time>0&&space>0&&documented(p.basis)&&key(p.basis)===key(details.subject.basis)))return 'BASIS';
   const adjusted=point.unit*time*space*area;
   if(!(adjusted>=0.01&&adjusted<=1e15))return 'BASIS';
   Object.assign(row,{time,space,adjusted});
@@ -94,7 +98,12 @@ function parcelRange(points,area,details,{sales,date,subject}){
  }
  out.matched=values.length;
  if(values.length<5)return {...out,hold:'SAMPLE'};
+ // Do not mistake convergence caused solely by manual adjustments for evidence.
+ const raw=records.filter((_,i)=>!rows[i].reason).map(r=>r.point.unit);
  const low=Math.min(...values),high=Math.max(...values);
+ out.rawRatio=Math.max(...raw)/Math.min(...raw);
+ out.adjustedRatio=high/low;
+ if(out.rawRatio>1.5&&out.adjustedRatio<=1.5)return {...out,hold:'COMPRESSION'};
  if(high/low>1.5)return {...out,hold:'SPREAD'};
  return {...out,hold:null,range:{low,high}};
 }

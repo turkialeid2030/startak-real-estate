@@ -12,6 +12,7 @@ const messages={
  FIT:['خارج حدود المسافة أو العمر أو الأبعاد','Outside distance, age or dimension limits'],
  BASIS:['راجع معاملات التسوية ومرجعها المشترك','Check adjustment factors and common basis'],
  SAMPLE:['أقل من خمس مقارنات مؤهلة','Fewer than five eligible sales'],
+ COMPRESSION:['تباعد الأسعار الخام يتطلب تدقيق التسويات','Raw price dispersion requires adjustment review'],
  SPREAD:['تشتت مرتفع بعد التسوية','High adjusted dispersion'],
  ERROR:['تعذر التحقق من المدخلات','Could not validate input']
 };
@@ -61,6 +62,7 @@ export default function ParcelComparison({subject,sales,date,en}){
  {result&&<div role="status">
  <p>{t('المؤهلة','Eligible')} {result.matched} · {result.hold?t('امتناع عن التقدير','Withheld')+' · '+t(...messages[result.hold]):
  t('نطاق بحثي بالريال دون اعتماد','Unverified research range in SAR')+' '+fmt(result.range.low)+' – '+fmt(result.range.high)}</p>
+ {result.rawRatio!=null&&<p>{t('نسبة الأعلى للأدنى قبل التسوية وبعدها','Max/min before and after adjustment')} · {fmt(result.rawRatio)} / {fmt(result.adjustedRatio)}</p>}
  {result.rows.filter(r=>r.index<15).map(r=><p key={r.index}>{r.index+1} · {r.reason?t(...messages[r.reason]):fmt(r.adjusted)+' '+t('ريال','SAR')}</p>)}
  </div>}
  </details></section>;

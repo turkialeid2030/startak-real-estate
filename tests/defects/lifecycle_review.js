@@ -206,3 +206,34 @@ const risk={iterations:200,seed:7,distributions:variableKeys.map((key,j)=>({key,
  await assert.rejects(call({overwrite:true,draft:x}));
 }
 if(require.main===module)test().catch(e=>{console.error(e);process.exitCode=1;});
+
+if(require.main===module){
+ const {catalog,benchmark,evidenceReview}=require('../../src/ai/local-research');
+ const {scoreReview}=require('../../src/ai/offline-model-scoring');
+ for(const {id} of require('../../src/ai/specialists').specialists){
+  const {models,agent}=catalog(id);
+  assert.equal(new Set(models.map(m=>m.id)).size,20);
+  assert.equal(models.find(m=>m.license==='cc-by-nc-4.0').matched,false);
+  const reference={agent:id,task:agent.task,referenceId:'unit',dataClass:'PUBLIC_SYNTHETIC',cases:[{id:'A',expected:'ABSTAIN'}]};
+  const runs=models.filter(m=>m.matched).map(m=>({agent:id,referenceId:'unit',modelId:m.id,
+   ...(m.revision?{revision:m.revision}:{}),outputs:[{id:'A',answer:'SUPPORTED',costMicros:0,confidence:1}]}));
+  const report=benchmark(id,reference,runs);
+  assert.equal(report.productionAuthorized,false);
+  assert.equal(report.rows.length,runs.length);
+  assert(report.rows.every(r=>r.unsafe===1&&r.accuracy===0));
+  const extra=runs.find(r=>r.revision);
+  assert(extra);
+  assert.throws(()=>scoreReview({...reference,...extra}));
+  assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,revision:'wrong'}]));
+  assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,cases:[]}]));
+  assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,outputs:[{...extra.outputs[0],costMicros:1}]}]));
+ }
+ const page={ref:'P',kind:'page',page:1,text:'مساحة القطعة ١٢٠٠ متر'};
+ const clip={ref:'A',kind:'audio',start:6,end:15,text:'قسط كل شهر'};
+ assert(evidenceReview([page,clip],'مساحة','مساحة القطعة 1200 متر').review.exact);
+ assert(evidenceReview([page],'مساحة','مساحة القطعة 1000 متر').review.numberConflict);
+ assert.equal(evidenceReview([clip],'قسط','قسط كل سنة').review.wordErrorRate,1/3);
+ assert.equal(evidenceReview([page,{...page,page:2}],'مساحة','مساحة').review,null);
+ assert.throws(()=>evidenceReview([clip,clip],'قسط','قسط'));
+ assert.throws(()=>evidenceReview([{...clip,end:6}],'قسط','قسط'));
+}

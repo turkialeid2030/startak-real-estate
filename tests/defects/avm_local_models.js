@@ -71,6 +71,9 @@ console.log('Parcel, area model, use, property type and quarter isolation checks
   assert.equal(out.range,null);
  }
  assert.equal(check({timeFactor:3}).hold,'SPREAD');
+ assert.equal(check({timeFactor:2.2},{},[{...sales[0],price:50000},...sales.slice(1)]).hold,"COMPRESSION");
+ assert.equal(check({basis:"none"},{basis:"none"}).range,null);
+ assert.equal(check({evidence:"غير محدد"}).range,null);
  assert.equal(check({}, {},[{...sales[0],date:r.date},...sales.slice(1)]).rows[0].reason,'DATE');
  assert.equal(check({}, {},[{...sales[0],location:r.subject.location},...sales.slice(1)]).rows[0].reason,'SELF');
  assert.equal(check({}, {},[{...sales[0],date:'2025-05-01'},...sales.slice(1)]).rows[0].reason,'FIT');

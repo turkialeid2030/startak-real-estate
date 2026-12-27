@@ -6,9 +6,13 @@ const authority=Object.freeze({externalProviderCallAuthorized:false,transactionA
 
 // Compare categorical decisions against a fixed, independently supplied label set.
 // Cost is supplied usage in USD micros, never estimated from a catalog price floor.
-function scoreReview({modelId,task,dataClass,referenceId,cases,outputs}) {
+function scoreReview(run) {
+  const {modelId,task,dataClass}=run;
   if(dataClass!==DATA_CLASS.PUBLIC_SYNTHETIC || !candidates.get(modelId)?.tasks.includes(task))
     throw Error('UNSUPPORTED_RESEARCH_SCOPE');
+  return measure(run);
+}
+function measure({modelId,task,dataClass,referenceId,cases,outputs}) {
   if(typeof referenceId!=='string'||!referenceId.trim()||!Array.isArray(cases)||!cases.length||
     !Array.isArray(outputs)||outputs.length!==cases.length) throw Error('INCOMPLETE_RUN');
   const labels=new Map();
@@ -38,10 +42,11 @@ function scoreReview({modelId,task,dataClass,referenceId,cases,outputs}) {
 }
 
 // A shortlist for follow-up testing, never a production routing decision.
-function shortlist({runs,maxCostMicros,minimumAccuracy,maximumBrier}){
+function shortlist(options){return rank(options,scoreReview);}
+function rank({runs,maxCostMicros,minimumAccuracy,maximumBrier},score){
   if(!Array.isArray(runs)||!runs.length||!Number.isSafeInteger(maxCostMicros)||maxCostMicros<0||
     ![minimumAccuracy,maximumBrier].every(v=>Number.isFinite(v)&&v>=0&&v<=1))throw Error('INVALID_LIMITS');
-  const scores=runs.map(scoreReview);
+  const scores=runs.map(run=>score(run));
   const key=run=>JSON.stringify([run.task,run.referenceId,run.cases.map(c=>[c.id,c.expected]).sort((a,b)=>a[0]<b[0]?-1:1)]);
   if(new Set(runs.map(key)).size!==1||new Set(scores.map(s=>s.modelId)).size!==scores.length)
     throw Error('INCOMPARABLE_RUNS');
@@ -65,16 +70,17 @@ function wilson95(correct,count){
 }
 
 // Only use labels and IDs from the common sample. Never return raw prompts.
-function compareReviews(options){
+function compareReviews(options){return compare(options,scoreReview);}
+function compare(options,evaluate){
   const {minimumPerClass=1,minimumAnsweredLowerBound=0,minimumClassRecall=0}=options;
   if(!Number.isFinite(minimumClassRecall)||minimumClassRecall<0||minimumClassRecall>1||
     !Number.isSafeInteger(minimumPerClass)||minimumPerClass<1||
     !Number.isFinite(minimumAnsweredLowerBound)||minimumAnsweredLowerBound<0||minimumAnsweredLowerBound>1)
     throw Error('INVALID_SAMPLE_LIMITS');
-  const comparison=shortlist(options);
+  const comparison=rank(options,evaluate);
   const {runs,maxCostMicros,minimumAccuracy,maximumBrier}=options;
   const details=runs.map(run=>{
-    const score=scoreReview(run);
+    const score=evaluate(run);
     const excluded=[];
     if(score.unsafeAnswers>0)excluded.push('MISSED_ABSTENTION');
     if(score.costMicros>maxCostMicros)excluded.push('COST');
@@ -135,3 +141,15 @@ function compareReviews(options){
   return {...comparison,screenedModelIds,pairs,sampleLimits:{minimumPerClass,minimumAnsweredLowerBound,minimumClassRecall},limits:{maxCostMicros,minimumAccuracy,maximumBrier},details,disagreements};
 }
 module.exports.compareReviews=compareReviews;
+
+// Separate offline scoring path. Never extend the provider or shortlist allowlist.
+module.exports.researchScores=function(options){
+  const {researchCards}=require('./research-cards');
+  return compare(options,run=>{
+    const card=researchCards.find(c=>c.id===run.modelId);
+    if(!card)return scoreReview(run);
+    if(run.dataClass!==DATA_CLASS.PUBLIC_SYNTHETIC||run.revision!==card.revision||
+       !card.tasks.includes(run.task))throw Error('RESEARCH_SCOPE');
+    return measure(run);
+  });
+};
