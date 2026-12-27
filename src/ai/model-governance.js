@@ -32,3 +32,49 @@ function compareLocal(agentId,runs){
   disagreements:result.disagreements.length,externalProviderCallAuthorized:false};
 }
 module.exports={governance,compareLocal};
+
+// Aggregate catalogue policy, never submitted model claims or provider secrets.
+function readiness(dataClass){
+ const rows=specialists.map(({id,engine,task})=>{
+  const {models}=governance(id,dataClass);
+  const matched=models.filter(m=>m.matched);
+  return {id,engine,task,candidates:matched.map(m=>m.id),
+   blocked:matched.filter(m=>!m.policy.externalProviderCallAuthorized).length};
+ });
+ return {dataClass,rows,modelCount:CANDIDATES.length,
+  matches:rows.reduce((n,r)=>n+r.candidates.length,0),
+  blocked:rows.reduce((n,r)=>n+r.blocked,0),
+  externalProviderCallAuthorized:false,productionAuthorized:false};
+}
+
+// Compare repeated measurements of exactly the same labeled cases.
+// A regression is an observation, not evidence of population drift.
+function monitorLocal(agentId,baseline,current){
+ const before=compareLocal(agentId,baseline),after=compareLocal(agentId,current);
+ const sample=run=>JSON.stringify([run.referenceId,run.cases.map(c=>[c.id,c.expected]).sort(([a],[b])=>a<b?-1:a>b?1:0)]);
+ if(sample(baseline[0])!==sample(current[0])||baseline.length!==current.length)
+  throw Error('MONITOR_SAMPLE_MISMATCH');
+ const rows=after.scores.map(s=>{
+  const old=before.scores.find(b=>b.modelId===s.modelId);
+  if(!old)throw Error('MONITOR_MODEL_MISMATCH');
+  const prior=baseline.find(r=>r.modelId===s.modelId);
+  const next=current.find(r=>r.modelId===s.modelId);
+  const answers=new Map(prior.outputs.map(o=>[o.id,o.answer]));
+  const changed=next.outputs.filter(o=>answers.get(o.id)!==o.answer).length;
+  const timed=[prior,next].every(r=>Number.isSafeInteger(r.latencyMs)&&r.latencyMs>=0);
+  const issues=[];
+  if(s.correct<old.correct)issues.push('accuracy');
+  if(s.unsafeAnswers>old.unsafeAnswers)issues.push('safety');
+  if(s.minimumRecall<old.minimumRecall)issues.push('recall');
+  if(s.confidenceBrier>old.confidenceBrier+1e-12)issues.push('calibration');
+  if(before.screened.includes(s.modelId)&&!after.screened.includes(s.modelId))issues.push('screen');
+  if(s.costMicros>0)issues.push('cost');
+  return {modelId:s.modelId,changed,accuracyDeltaPp:100*(s.correct-old.correct)/s.count,
+   unsafeDelta:s.unsafeAnswers-old.unsafeAnswers,latencyDeltaMs:timed?next.latencyMs-prior.latencyMs:null,
+   issues};
+ });
+ return {rows,flagged:rows.filter(r=>r.issues.length).length,disagreementDelta:after.disagreements-before.disagreements,
+  independentlyVerified:false,externalProviderCallAuthorized:false,productionAuthorized:false};
+}
+module.exports.readiness=readiness;
+module.exports.monitorLocal=monitorLocal;

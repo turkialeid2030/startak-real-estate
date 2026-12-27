@@ -3,7 +3,9 @@ import React,{useState} from 'react';
 const {backtest}=require('../market/avm-research');
 const names={regression:['انحدار المساحة اللوغاريتمي','Log area regression'],neighbors:['الجيران الأقرب بالمساحة','Nearest by area'],baseline:['وسيط المتر','Median'],trimmed:['متوسط بعد قص ٢٠٪ من كل طرف','20% trimmed mean'],recent:['متوسط مرجح بالحداثة','Recency weighted mean'],ensemble:['وسيط النماذج الثلاثة','Median of models']};
 const fmt=(v,en)=>new Intl.NumberFormat(en?'en':'ar-SA',{maximumFractionDigits:2}).format(v);
-function AccuracyLab({lab,baseline,en}){
+const {monitorMarkets}=require('../market/avm-monitor');
+function AccuracyLab({lab,baseline,en,targets}){
+ const monitor=monitorMarkets(lab,targets);
  const t=(ar,english)=>en?english:ar;
  const pct=x=>fmt(x,en)+'%';
  const interval=lab.frozenInterval,selected=lab.selection.metrics;
@@ -28,6 +30,18 @@ function AccuracyLab({lab,baseline,en}){
       [t('عدد التقديرات','Estimates'),selected.count]].map(([label,value])=>
       <div key={label}><dt>{label}</dt><dd className="font-semibold">{value}</dd></div>)}
    </dl>
+   <p>{t('متوسط الخطأ النسبي المطلق','Mean absolute percentage error')} · {pct(selected.mapePct)} · {t('ضمن عشرة بالمئة','Within ten percent')} {selected.within10Count} / {selected.count}</p>
+   <details data-testid="avm-monitor">
+    <summary>{t('مراجعة تراجع الأداء حسب السوق','Review performance regressions by market')} · {monitor.flagged.length} / {monitor.marketCount}</summary>
+    <p>{t('تغطية التقدير من المؤهل','Eligible sample coverage')} {pct(monitor.coveragePct)} · {t('تقديرات خارج الشرائح ذات ثلاثين تقديرًا فأكثر','Scored outside segments with at least thirty estimates')} {monitor.unrepresented}</p>
+    <p>{t('أكبر عشر شرائح متراجعة بعدد التقديرات. الفرق بالنقاط المئوية بين الاختيار المحلي والنموذج التجميعي على الصفقات نفسها. ارتفاع الخطأ أو انخفاض نسبة الإصابة يستدعي المراجعة.','Ten largest flagged segments by scored count. Percentage point changes from ensemble to local selection on matched sales. Higher error or lower hit rate warrants review.')}</p>
+    {monitor.flagged.slice(0,10).map((r,i)=><p key={i} className="my-2">
+     <bdi translate="no">{[r.region,r.city,r.classification,r.type].filter(Boolean).join(' · ')}</bdi> · {r.scored} / {r.targets}
+     {' · '}{t('تغير متوسط الخطأ','Mean error change')} <bdi>{fmt(r.meanChange,en)}</bdi>
+     {' · '}{t('تغير وسيط الخطأ','Median error change')} <bdi>{fmt(r.medianChange,en)}</bdi>
+     {' · '}{t('تغير نسبة الإصابة ضمن عشرة بالمئة','Change within ten percent')} <bdi>{fmt(r.within10Change,en)}</bdi>
+    </p>)}
+   </details>
    <p>{t('عدد التقديرات حسب الطريقة','Estimates by method')}</p>
    <ul>{Object.entries(lab.selection.usage).map(([k,count])=>
     <li key={k}>{t(...methods[k])} · {count}</li>)}</ul>
@@ -63,12 +77,13 @@ export default function AvmResearch({data,en,date}){
  <p className="my-2">{t('تدريب على النصف الثاني من ٢٠٢٥ واختبار على الربع الأول من ٢٠٢٦ بالحي والتصنيف وشريحة المساحة. بيانات من مرآة وزارة العدل، دون تحقق مستقل من هوية العقارات أو نوعها الدقيق.','Fit on H2 2025, test on Q1 2026 by district, class and area band. Mirrored Ministry of Justice data without independent parcel or subtype verification.')}</p>
  {result==='HELD'?<p>{t('تحقق من اكتمال الفصول وعدد العقارات وتفرّد المراجع.','Check quarter coverage, property counts and unique references.')}</p>:result&&<>
  <p>{t('المقاسة من المؤهلة','Scored of eligible')} {result.scored} / {result.targets} · {t('دون تقدير','Abstained')} {result.abstained} · {t('اختلاف كبير','Large spread')} {result.disagreements}</p>
+ <p>{t('المستبعد من كامل السجلات قبل القياس','Excluded before scoring across all records')} · {result.excluded}</p>
  {result.scored>0&&<div className="overflow-x-auto"><table className="w-full text-center"><thead><tr>
  {[t('النموذج','Model'),t('وسيط الخطأ المطلق ٪','Median absolute error %'),t('المئين التسعون ٪','90th percentile %'),t('ضمن ٢٠٪','Within 20%')].map(h=><th className="p-2" key={h}>{h}</th>)}
  </tr></thead><tbody>{Object.entries(result.metrics).map(([id,v])=><tr className="border-t border-slate-700" key={id}><td>{t(...names[id])}</td>
  {[v.medianApePct,v.p90Pct,v.within20Pct].map((n,i)=><td className="p-2" key={i}>{fmt(n,en)}%</td>)}</tr>)}</tbody></table></div>}
  {result.typeCoverage.disjoint&&<p role="status">{t('امتنع المحرك عن التقدير لاختلاف توافر نوع العقار بين التدريب والاختبار.','No estimates because property type coverage differs between training and test periods.')}</p>}
- {result.scored>0&&<AccuracyLab lab={result.accuracyLab} baseline={result.metrics.ensemble} en={en}/>}
+ {result.scored>0&&<AccuracyLab lab={result.accuracyLab} baseline={result.metrics.ensemble} targets={result.targets} en={en}/>}
  <TreeReview review={result.treeReview} en={en}/>
  </>}
  </div>;

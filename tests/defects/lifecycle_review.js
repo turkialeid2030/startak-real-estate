@@ -76,8 +76,16 @@ async function test(){
  const prepared=require('../../src/engines/financial/monthly-workspace').prepareWorkspace(exportData,x.caseId);
  assert.deepEqual(prepared[1].reviewHolds,flagged.holds);
  assert(prepared[2].reviewHolds.includes('DEVELOPMENT'));
- const {governance,compareLocal}=require('../../src/ai/model-governance');
+ const {governance,compareLocal,readiness,monitorLocal}=require('../../src/ai/model-governance');
  const dataClass='PUBLIC_SYNTHETIC';
+ for(const c of Object.values(require('../../src/ai/real-estate-model-candidates').DATA_CLASS)){
+  const board=readiness(c);
+  assert.equal(board.rows.length,16);
+  assert.equal(board.modelCount,12);
+  assert.equal(board.matches,101);
+  assert.equal(board.blocked,board.matches);
+  assert.equal(new Set(board.rows.flatMap(a=>a.candidates)).size,12);
+ }
  for(const agent of require('../../src/ai/specialists').specialists){
   const matrix=governance(agent.id,dataClass);
   assert.equal(matrix.models.length,12);
@@ -88,6 +96,15 @@ async function test(){
   assert(offline.scores.every(s=>s.insufficientSample&&s.answeredLower95===0));
   assert.equal(offline.pair.status,'ABSTAIN');
   assert.equal(offline.scores[0].unsafeAnswers,1);
+  const prior=runs.map(r=>({...r,outputs:[{...r.outputs[0],answer:'ABSTAIN'}]}));
+  const trend=monitorLocal(agent.id,prior,[...runs].reverse());
+  assert.equal(trend.flagged,2);
+  assert(trend.rows.every(r=>r.changed===1&&r.accuracyDeltaPp===-100&&r.unsafeDelta===1&&r.issues.includes('safety')&&r.latencyDeltaMs===null));
+  assert.equal(trend.externalProviderCallAuthorized,false);
+  assert.equal(monitorLocal(agent.id,prior,prior).flagged,0);
+  assert.throws(()=>monitorLocal(agent.id,prior,runs.map(r=>({...r,referenceId:'other'}))),/MONITOR_SAMPLE/);
+  assert.throws(()=>monitorLocal(agent.id,prior,runs.map(r=>({...r,cases:[{id:'1',expected:'SUPPORTED'}]}))),/MONITOR_SAMPLE/);
+  assert.throws(()=>monitorLocal(agent.id,prior,[runs[0],{...runs[1],modelId:matrix.models.filter(m=>m.matched)[2].id}]),/MONITOR_MODEL/);
   assert.throws(()=>compareLocal(agent.id,[runs[0],runs[0]]));
  }
  assert.equal(portfolio([x,second],x.caseId).largestTenant,1);

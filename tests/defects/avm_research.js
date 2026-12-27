@@ -101,3 +101,19 @@ assert.equal(lab(switchRows.filter((_,i)=>i!==8)).selection.usage.weighted,1);
 assert.equal(lab(switchRows.map((r,i)=>i===8?{...r,price:100009}:r)).selection.usage.weighted,1);
 assert.equal(lab(switchRows.map((r,i)=>i===8?{...r,city:'other'}:r)).selection.usage.weighted,1);
 assert.deepEqual(switched.frozenInterval,lab(switchRows.slice().reverse()).frozenInterval);
+
+{
+ const {monitorMarkets}=require('../../src/market/avm-monitor');
+ const stats={count:31,medianApePct:8,mapePct:15,within10Pct:60};
+ const segment={targets:40,baseline:stats,selected:{...stats,mapePct:14,within10Pct:59}};
+ const input={scored:35,markets:[segment]};
+ const review=monitorMarkets(input,50);
+ assert.equal(review.unrepresented,4);
+ assert.equal(review.coveragePct,70);
+ assert.deepEqual(review.flagged[0].issues,['within10Pct']);
+ assert.equal(review.flagged[0].meanChange,-1);
+ assert.equal(review.productionAuthorized,false);
+ assert.equal(monitorMarkets({scored:0,markets:[]},0).coveragePct,null);
+ assert.throws(()=>monitorMarkets(input,40),/SEGMENT_TOTAL/);
+ assert.throws(()=>monitorMarkets({...input,markets:[{...segment,selected:{...stats,count:32}}]},50),/PAIR/);
+}
