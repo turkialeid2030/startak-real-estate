@@ -1,4 +1,5 @@
 'use strict';
+const {key}=require('./study-scope');
 const {check,number,amount,rate}=require('./investment');
 const {money,moneyAdd:add}=require('../engines/financial/precision');
 const {strictCalendarDateMs:date}=require('../validation/strict-calendar-instant');
@@ -57,13 +58,13 @@ function assets(x,study){
  const saleDay=Math.min(Number(x.asOf.slice(8)),new Date(Date.UTC(saleYear,Number(x.asOf.slice(5,7)),0)).getUTCDate());
  const sale=Date.UTC(saleYear,Number(x.asOf.slice(5,7))-1,saleDay);
  const leases=x.leases.map(l=>{
-  check(typeof l.id==='string'&&l.id.trim()&&!ids.has(l.id.trim())&&typeof l.tenant==='string'&&l.tenant.trim(),'LEASE_ID');
-  ids.add(l.id.trim());
+  check(typeof l.id==='string'&&key(l.id)&&!ids.has(key(l.id))&&typeof l.tenant==='string'&&key(l.tenant),'LEASE_ID');
+  ids.add(key(l.id));
   const days=(date(l.end)-date(x.asOf))/86400000;
   check(l.end.length===10&&Number.isInteger(days)&&days>0,'EXPIRED');
   const rent=amount(l.rent),size=number(l.area,.01);
   total=add(total,rent);rented+=size;rentTime+=days*rent;areaTime+=days*size;
-  tenants.set(l.tenant.trim(),add(tenants.get(l.tenant.trim())||0,rent));
+  tenants.set(key(l.tenant),add(tenants.get(key(l.tenant))||0,rent));
   return {id:l.id,days,renewalReview:days<=180,expiresBeforeSale:date(l.end)<sale,expiresOnSale:date(l.end)===sale,marketGap:add(amount(l.marketRent),-rent)};
  });
  check(rented<=area+1e-6,'LEASE_AREA');

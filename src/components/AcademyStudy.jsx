@@ -1,6 +1,7 @@
 import React,{useState} from 'react';
 import {PriceValueCost,Decision} from './PriceValueCost';
 const {linkedReview,scope,sensitivity,routes}=require('../lifecycle/academy');
+const {decisionFile}=require('../lifecycle/decision-file');
 const {screenUses}=require('../lifecycle/use-screen');
 const fields={
  legalRef:['مرجع جواز الاستخدام','Permitted use reference'],
@@ -33,14 +34,20 @@ const units={
 };
 const grid='grid gap-3 my-3 sm:grid-cols-2 lg:grid-cols-3';
 const style='w-full min-w-0 rounded bg-slate-800 p-2';
-export default function AcademyStudy({record,study,asset,deal,packet,en,fmt}){
+export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,download}){
  const t=(ar,english)=>en?english:ar;
  const [meta,setMeta]=useState({discount:12}),[plans,setPlans]=useState(()=>Array.from({length:5},()=>({})));
  const [report,setReport]=useState(null);
- const x={...meta,propertyRef:record.propertyRef,asOf:record.asOf};
+ const [snapshot,setSnapshot]=useState(null);
+ const x={...meta,caseId:record.caseId,propertyRef:record.propertyRef,asOf:record.asOf};
+ const current=snapshot?.report===report&&snapshot.record===record?snapshot:null;
+ function assemble(){
+  try{setSnapshot({record,report,file:decisionFile(record,x,plans,record.caseId)});}
+  catch{setSnapshot({record,report,file:null});}
+ }
  const issues=scope(x);
  function edit(k,v,i){
-  setReport(null);
+  setReport(null);setSnapshot(null);
   if(i===undefined){
    if(k==='kind'||k==='source'||k==='use'||k==='sourceDate'){
     setPlans(plans.map(()=>({})));
@@ -53,7 +60,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt}){
   const p=i===undefined?meta:plans[i];
   const unit=units[p.method];
   const label=k==='capacity'?unit[0]:k==='rate'?unit[1]:fields[k];
-  const type=['legalRef','physicalRef','source','name','basis','scenarioSource','use'].includes(k)?'text':k==='sourceDate'?'date':'number';
+  const type=['legalRef','physicalRef','termsSource','source','name','basis','scenarioSource','use'].includes(k)?'text':k==='sourceDate'?'date':'number';
   const props={'data-academy':k,value:p[k]??'',className:style};
   return <label key={k} className="min-w-0">{t(...label)}
    {opts?<select {...props} onChange={e=>edit(k,e.target.value,i)}><option value="">—</option>
@@ -87,7 +94,14 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt}){
     <label><input type="checkbox" checked={!!p.conflict} onChange={e=>edit('conflict',e.target.checked,i)}/> {t('تعارض غير محسوم يوقف هذا البديل','Unresolved conflict holds this alternative')}</label>
    </details>)}
    <button type="button" data-compare="" className="rounded bg-teal-800 p-2" onClick={()=>setReport(screenUses(x,plans))}>{t('مقارنة الفروض','Compare assumptions')}</button>
-   {report&&<div data-results=""><UseScreen {...{report,plans,t,fmt}}/>{report.rows.map((row,i)=><section key={i} className="my-3 rounded bg-slate-950 p-3 break-words">
+   {report&&<div data-results=""><UseScreen {...{report,plans,t,fmt}}/>
+    <section className="my-3 rounded border border-teal-700 p-3 break-words" data-testid="property-decision">
+     <h4 className="font-bold">{t('ملخص قرار العقار','Property decision summary')}</h4>
+     <p>{t('يتطلب دراسة حيازة مكتملة ومرجعًا لشروط الربط. تبقى فروض البدائل منفصلة عن نتائج الحيازة.','Complete the holding study and cite the linked terms. Alternative assumptions stay separate from holding results.')}</p>
+     <button type="button" className="my-2 rounded bg-teal-800 p-2" onClick={assemble}>{t('تجميع للمراجعة','Assemble for review')}</button>
+     {current&&!current.file&&<p role="status">{t('تعذر الربط. تحقق من مرجع الشروط والهوية وتاريخ القياس ومدخلات الحيازة والشراكة.','Check the terms reference, identity, measurement date, holding and partnership inputs.')}</p>}
+     {current?.file&&<DecisionSummary file={current.file} {...{t,fmt,download}}/>}
+    </section>{report.rows.map((row,i)=><section key={i} className="my-3 rounded bg-slate-950 p-3 break-words">
     <strong>{i+1} · {plans[i].name}</strong>
     {row.issues.length>0?<p>{t('معلق','Held')} · {reasons(row.issues,plans[i])}</p>:row.results.map((r,j)=>
      r.issues.length?<p key={j}>{j+1} · {reasons(r.issues)}</p>:<Results key={j} {...{r,x,p:plans[i],t,fmt,irr,record}}/>)}
@@ -146,4 +160,22 @@ function UseScreen({report,plans,t,fmt}){
     a.holds.map(k=>labels[k]).join(' · '):fmt(a.npv)}</p>)}
   </div>)}
  </section>;
+}
+
+function DecisionSummary({file,t,fmt,download}){
+ const h=file.holding,m=file.market,c=file.contribution;
+ return <div data-testid="property-decision-summary">
+  <p><bdi data-user-content="" translate="no">{file.propertyRef}</bdi> · {file.asOf}</p>
+  <p>{t('المساحة المشتراة والتأجيرية بالمتر المربع','Acquired and rentable area in m²')} · {fmt(file.acquisitionArea)} / {fmt(h.rentableArea)}</p>
+  <p>{t('سعر الحيازة والتكلفة المفصلة بالريال','Holding price and detailed cost in SAR')} · {fmt(h.acquisitionPrice)} / {fmt(h.detailedCost)}</p>
+  <p>{t('مؤشر الصفقات المؤرخة ومؤشر رسملة الدخل','Dated sales and capitalized income indications')} · {fmt(m.datedIndication)} / {fmt(h.capitalized)}</p>
+  <p>{t('صافي القيمة الحالية للمشروع والملكية','Project and equity NPV')} · {fmt(h.projectNpv)} / {fmt(h.equityNpv)}</p>
+  <p>{t('القرض وأدنى تغطية بعد الاحتياطي','Loan and minimum coverage after reserve')} · {fmt(h.loan)} / {fmt(h.minimumCoverageAfterReserve)}</p>
+  <p>{t('الأشهر المرصودة وصافي النقد بعد خدمة الدين المجدولة','Observed months and cash after scheduled debt service')} · {fmt(h.observed?.count)} / {fmt(h.observed?.afterService)}</p>
+  <p>{t('فرق تمويل الشركاء والنقد المتاح للتوزيع','Partner funding difference and distributable cash')} · {fmt(h.fundingDifference)} / {fmt(h.availableForPartners)}</p>
+  <p>{c?t('مساهمة أصل واحد في المحفظة قبل التمويل، الإيجار السنوي وحصة أكبر مستأجر','Single unlevered portfolio contribution, annual rent and largest tenant share'):t('تعذر تجميع المحفظة. راجع مطابقة العقود والتكلفة ونطاق الملف.','Portfolio unavailable. Check leases, costs and file scope.')}
+   {c&&<> · {fmt(c.annualContractRent)} / {c.largestTenant===null?'—':fmt(100*c.largestTenant)+'%'}</>}</p>
+  <p className="text-amber-200">{t('القرار معلق للمراجعة. الشرطة تعني أن البند غير متاح. راجع أسباب التعليق في مذكرة الملف.','Decision on hold. A dash indicates unavailable data. Review holds in the file memo.')}</p>
+  {download&&<button type="button" className="my-2 rounded border border-teal-600 p-2" onClick={()=>download(file,'property-review')}>{t('تنزيل الملخص والبدائل دون تشفير','Download unencrypted summary and alternatives')}</button>}
+ </div>;
 }

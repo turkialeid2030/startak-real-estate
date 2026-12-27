@@ -70,7 +70,7 @@ export default function LifecycleReview({en,linkedCase}){
  <fieldset disabled={busy} className="min-w-0 space-y-4">
  <p className="my-3 text-amber-200">{t('مراجعة محلية بالريال قبل الضرائب. أدخل النسب بالمئة والأصفار صراحة. لا تصدر موافقة أو تنفذ توزيعًا.','Local pre-tax SAR review. Enter percentages and explicit zeros. No approval or payment.')}</p>
  <div className={grid}>{control(['propertyRef','مرجع الأصل','Asset reference','text'])}{control(['asOf','تاريخ القياس','As of','date'])}</div>
- <AcademyStudy key={JSON.stringify([x.caseId,x.propertyRef,x.asOf])} record={x} {...{study,asset,deal,packet,en,fmt}}/>
+ <AcademyStudy key={JSON.stringify([x.caseId,x.propertyRef,x.asOf])} record={x} {...{study,asset,deal,packet,en,fmt,download}}/>
  <details><summary>{t('١ • الاستثمار والتمويل والتخارج','1 · Investment, financing and exit')}</summary>
  <div className={grid}>
  {select('rentBasis','أساس الإيجار','Rent basis',['contract','potential'],['تعاقدي للمشغول','محتمل لكامل المساحة'],['Contracted','Full potential'])}

@@ -15,6 +15,36 @@ async function test(){
  const {portfolio}=require('../../src/lifecycle/portfolio');
  assert.throws(()=>portfolio([x,x],x.caseId));
  const second={...x,propertyRef:'second'};
+ const {decisionFile}=require('../../src/lifecycle/decision-file');
+ const subject={caseId:x.caseId,propertyRef:x.propertyRef,asOf:x.asOf,kind:'land',use:'warehouse',
+  source:'property-register',sourceDate:'2025-12-31',termsSource:'finance-terms',area:1200,
+  first:110,second:100,scenarioSource:'offer-source',discount:12};
+ const alternative={name:'development',basis:'estimate',method:'sale',months:12,delay:0,
+  works:10000,reserve:1000,exit:200000,expenses:100,legalRef:'plan-1',physicalRef:'survey-1'};
+ const file=decisionFile(x,subject,[alternative],x.caseId);
+ assert.equal(file.holding.rentableArea,1000);
+ assert.equal(file.acquisitionArea,1200);
+ assert.equal(file.holding.observed,null);
+ assert.equal(file.holding.loan,500000);
+ assert.equal(file.contribution.annualContractRent,120000);
+ assert.equal(file.cases[0].alternatives[0].analysis.loan,66000);
+ assert.equal(file.cases[1].alternatives[0].analysis.loan,60000);
+ assert.equal(file.transactionAuthorized,false);
+ assert.equal(file.finalValue,null);
+ assert(file.holds.includes('AUTH_PENDING'));
+ assert.equal(file.fingerprint,r.fingerprint);
+ for(const patch of [{propertyRef:'other'},{asOf:'2026-01-02'},{termsSource:123},{caseId:'other'}])
+  assert.throws(()=>decisionFile(x,{...subject,...patch},[alternative],x.caseId));
+ const incomplete=decisionFile({...x,leases:[]},subject,[{...alternative,conflict:true}],x.caseId);
+ assert.equal(incomplete.contribution,null);
+ assert.equal(incomplete.cases[0].alternatives[0].analysis,null);
+ const arabic={...x,propertyRef:'عقار-١'};
+ assert.throws(()=>portfolio([arabic,{...x,propertyRef:'عقار-1'}],x.caseId),/DUPLICATE_PROPERTY/);
+ const mixed=portfolio([arabic,{...second,leases:[{...second.leases[0],tenant:' t '}]}],x.caseId);
+ assert.equal(mixed.summary.assetCount,2);
+ assert.equal(mixed.summary.largestTenant,1);
+ assert.equal(mixed.summary.annualContractRent,240000);
+ assert(Math.abs(mixed.summary.projectNpv-2*r.study.projectReturn.npv)<.02);
  const riskRow={name:'market',owner:'team',remedy:'review',due:x.asOf,probability:5,impact:5,residualProbability:5,residualImpact:5};
  const proposal={sales:0,proposal:'go',card:'combined',scores:Array(7).fill(0),risks:[riskRow],
   evidence:Object.fromEntries([...require('../../src/lifecycle/partnership').clauses,'financial','technical','legal','reputation','market','permits','alternatives','terms','budget','incomeSource',...Array.from({length:7},(_,i)=>'score'+i)].map(k=>[k,'X']))};

@@ -1,0 +1,63 @@
+'use strict';
+// Recompute both studies from their own inputs. Never add alternatives,
+// financing proceeds or partnership distributions to the project ledger.
+const {assess}=require('./review');
+const {portfolio}=require('./portfolio');
+const {scope,ref}=require('./study-scope');
+const {marketReview}=require('./price-value-cost');
+const {screenUses}=require('./use-screen');
+const {linkedReview}=require('./academy');
+const {check}=require('./investment');
+
+function decisionFile(record,x,plans,caseId){
+ check(record.caseId===caseId&&x.caseId===caseId&&record.propertyRef===x.propertyRef&&
+   record.asOf===x.asOf&&!scope(x).length,'FILE_SCOPE');
+ check(ref(x.termsSource),'FILE_TERMS');
+ check(Array.isArray(plans)&&plans.length>0&&plans.length<=5,'FILE_PLANS');
+ const packet=assess(record,caseId);
+ const {study,asset,partnership,holds,fingerprint}=packet;
+ const market=marketReview(x),screen=screenUses(x,plans);
+ const ratios=study.annual.filter(y=>y.service>0).map(y=>y.afterReserve);
+ let contribution=null;
+ if(asset.complete&&!holds.includes('COST')){
+  try{contribution=portfolio([record],caseId).summary;}
+  catch{ /* A workspace restriction must not suppress the separate study. */ }
+ }
+ const citation=field=>{
+  const item=x.market?.[field];
+  return market[field]===null?null:{source:item.source,date:item.date,kind:item.kind};
+ };
+ const cases=screen.cases.map((c,j)=>({
+  unitPrice:c.price??null,comparable:c.comparable,leaders:c.leaders,
+  alternatives:c.alternatives.map(a=>{
+   const p=plans[a.index];
+   const base={index:a.index,name:p.name??null,basis:p.basis??null,method:p.method??null,
+    months:p.months??null,legalRef:p.legalRef??null,physicalRef:p.physicalRef??null,holds:a.holds};
+   if(a.holds.length)return {...base,analysis:null};
+   const r=screen.rows[a.index].results[j];
+   const link=linkedReview(x,p,c.price,record);
+   return {...base,analysis:{projectNpv:a.npv,annualIrr:r.annualIrr,
+    targetUnitPrice:r.target,ownerCeiling:r.negotiation,decisionHolds:r.decision.holds,
+    capitalization:link.capitalized,loan:link.debt?.loan??null,
+    equityNpv:link.debt?.npv??null,distribution:link.distribution}};
+  })
+ }));
+ return {schema:'PROPERTY_DECISION_1',currency:'SAR',caseId,propertyRef:x.propertyRef,asOf:x.asOf,
+  fingerprint,holds,decision:packet.decision,sourceAuthenticated:false,transactionAuthorized:false,
+  productionAuthorized:false,externalProviderCallAuthorized:false,finalValue:null,
+  sources:{property:x.source,date:x.sourceDate,terms:x.termsSource,scenario:x.scenarioSource??null,
+   price:citation('price'),value:citation('value'),cost:citation('cost')},
+  market:{price:market.price,priceKind:market.price===null?null:x.market.price.kind,
+   value:market.value,cost:market.cost,issues:market.issues,
+   supportedSales:screen.supported,datedIndication:screen.datedIndication},
+  holding:{rentableArea:record.area,acquisitionPrice:record.price,detailedCost:study.bridge.detailed,
+   projectDiscountPct:record.discount,equityDiscountPct:record.equityDiscount,
+   projectNpv:study.projectReturn.npv,equityNpv:study.equityReturn.npv,
+   loan:study.loan,minimumCoverageAfterReserve:ratios.length?Math.min(...ratios):null,
+   exitAfterDebt:study.exitAfterDebt,firstYearNoi:study.annual[0].noi,
+   capitalized:asset.value,observed:asset.observed,leasesReconciled:asset.complete,
+   fundingDifference:partnership.fundingDifference,distributionBasis:partnership.cashBasis,
+   availableForPartners:partnership.available},
+  contribution,acquisitionArea:x.area??null,scenarioDiscountPct:x.discount??null,cases};
+}
+module.exports={decisionFile};
