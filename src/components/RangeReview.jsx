@@ -1,3 +1,4 @@
+import {FieldQuality} from "./FieldQuality";
 import React from 'react';
 const labels={
  area:['طابق مساحة الشراء مع مساحة الحيازة','Match purchase and holding areas'],
@@ -19,7 +20,7 @@ const labels={
  aboveLimit:['سعر الفرضية يتجاوز الحد','Scenario above ceiling'],stress:['الميزانية المضغوطة','Stressed budget'],lower:['أدنى النطاق','Range floor'],owner:['سقف المالك','Owner limit']
 };
 function list(keys,t){return keys.map(k=>t(...labels[k])).join(' · ');}
-export function RangeReview({t,fmt,field,m,update,review:r}){
+export function RangeReview({t,fmt,field,m,update,review:r,market,scopeKey}){
  return <section className="my-3 rounded border border-teal-700 p-3" data-range-review="">
   <label><input type="checkbox" checked={r.active} onChange={e=>update({compareIncome:e.target.checked})}/> {t('مصالحة المقارنات والدخل وفحص سقف الشراء','Reconcile sales and income and check acquisition ceiling')}</label>
   {r.active&&<>
@@ -38,6 +39,7 @@ export function RangeReview({t,fmt,field,m,update,review:r}){
    {r.bounds&&<p className="font-bold" data-range-bounds="">{t('نطاق بحثي بالريال','Indicative range in SAR')} <bdi>{fmt(r.bounds.low)} – {fmt(r.bounds.high)}</bdi></p>}
    <p>{t('يجمع النطاق حدود حساسية المقارنات ورسملة الدخل والتقييم المرفق المستوفي. لا يثبت استقلال المصادر أو دقة السوق.','Envelope of sale sensitivity, capitalized income and eligible appraisal. Independence and market accuracy remain unverified.')}</p>
    <p role="status">{list([...r.holds,...r.risks],t)}</p>
+   <FieldQuality key={scopeKey} review={r} market={market} t={t}/>
   </>}
  </section>;
 }

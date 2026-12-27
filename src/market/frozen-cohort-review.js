@@ -3,7 +3,7 @@
 // predictions before unblinding and enforce one use. This is not a custody store.
 const {propertyKey,errorAt,summarize}=require('./paired-errors');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
-const {wilson95,intervalSummary}=require('./field-intervals');
+const {wilson95,intervalSummary,researchTargets}=require('./field-intervals');
 const {createHash}=require('node:crypto');
 const check=ok=>{if(!ok)throw Error('COHORT_EVIDENCE_INCOMPLETE');};
 function ref(s){
@@ -53,11 +53,6 @@ function outcomeMatches(r,l){
   ['city','district','assetType','rightType'].every(k=>ref(l[k])===ref(r[k]))&&
   l.executedTransactionConfirmed===true&&l.independentlyVerified===true&&
   l.reuseRightsVerified===true&&amount(l.executedPriceSar));
-}
-function researchTargets(metrics,within20Count){
- if(!metrics)return null;
- return {coverage:metrics.count>=90,mean:metrics.mapePct<=10,median:metrics.medianApePct<=7,
-  within10:metrics.within10Count*10>=8*metrics.count,within20:within20Count*10>=9*metrics.count};
 }
 function reviewCohort(input,witnessDigest,labels){
  check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100);

@@ -23,4 +23,9 @@ function intervalSummary(rows,total){
   hitPct:count?100*hits/count:null,hitWilson95:wilson95(hits,count),
   meanWidthPctOfActual:count?width/count:null};
 }
-module.exports={wilson95,intervalSummary};
+function researchTargets(metrics,within20Count){
+ if(!metrics)return null;
+ return {coverage:metrics.count>=90,mean:metrics.mapePct<=10,median:metrics.medianApePct<=7,
+  within10:metrics.within10Count*10>=8*metrics.count,within20:within20Count*10>=9*metrics.count};
+}
+module.exports={wilson95,intervalSummary,researchTargets};

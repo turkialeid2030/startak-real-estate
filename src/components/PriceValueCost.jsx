@@ -119,7 +119,7 @@ export function PriceValueCost({x,change,en,fmt}){
   <p>{t('موثقة التاريخ وحقوق الاستخدام حسب الإدخال','Dated and rights checked by user')} · {r.supported} / {r.count}</p>
   {r.supported<r.count&&<p>{t('المؤشر معلّق حتى توثيق حق الاستخدام وتوفر الدليل قبل القياس','Indication withheld pending rights and evidence available before valuation')}</p>}
   {r.sensitivity&&<p>{t('حدود الوسيط بالريال بعد استبعاد صفقة واحدة في كل مرة','Median bounds in SAR when omitting one sale at a time')} · {fmt(r.sensitivity.low)} – {fmt(r.sensitivity.high)}</p>}
-  <RangeReview {...{t,fmt,field,m,update}} review={r.range}/>
+  <RangeReview {...{t,fmt,field,m,update}} market={r} scopeKey={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.source,x.sourceDate,x.area,m.location,m.right])} review={r.range}/>
   {!!r.issues.length&&<p role="status">{t('يتطلب مراجعة','Review')} · {r.issues.map(label).join(' · ')}</p>}
  </details>;
 }
