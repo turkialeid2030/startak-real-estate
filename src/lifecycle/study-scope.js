@@ -17,4 +17,4 @@ function scope(x){
  if(!dated(x.asOf)||!dated(x.sourceDate)||x.sourceDate>x.asOf)issues.push('sourceDate');
  return issues;
 }
-module.exports={routes,key,ref,scope};
+module.exports={routes,key,ref,scope,dated};

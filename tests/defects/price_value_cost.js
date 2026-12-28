@@ -192,3 +192,35 @@ assert.equal(Arabic.date,asOf);
 assert.deepEqual(Arabic.net,[100,110]);
 assert.equal(Arabic.terminal,1000);
 console.log('Evidence eligibility, scope, affordability, stress, Arabic dates and RTL columns verified');
+
+{
+ const {saleInfluence}=require('../../src/lifecycle/sale-influence');
+ const sample=[...sales,{...sales[0],source:'transfer-6',propertyRef:'asset-6',amount:10000}].map(s=>({...s,knownOn:s.date,rightsConfirmed:true}));
+ const study={...x,market:{...market,sales:sample}};
+ const ref={source:'index-test',date:'2025-02-28',pct:'10'};
+ const test=values=>saleInfluence(study,{2:values});
+ const original=JSON.stringify(study);
+ assert.equal(saleInfluence(x).rows.length,0);
+ const audit=test({time:ref});
+ assert.equal(audit.base,1150);
+ assert.equal(audit.scenario,1205);
+ assert.equal(audit.rows[0].removalDelta,50);
+ assert.equal(audit.rows[5].removalDelta,-50);
+ assert.equal(audit.rows[5].unusual,true);
+ assert.equal(audit.rows[2].scenarioRemovalDelta,-5);
+ assert.equal(audit.transactionAuthorized,false);
+ assert.equal(audit.finalValue,null);
+ assert.equal(test({size:ref,time:{...ref,pct:'-10'}}).scenario,1150);
+ for(const patch of [{source:''},{source:'transfer-2'},{date:asOf},{pct:'12%'},{pct:'20.01'},{pct:'-100'}])
+  assert.equal(test({location:{...ref,...patch}}).scenario,null);
+ assert.equal(test({age:ref,use:ref,frontage:ref}).scenario,null);
+ assert.equal(test({time:{...ref,pct:20},location:{...ref,pct:-20},age:ref}).scenario,null);
+ const subset=saleInfluence({...study,market:{...market,sales:sample.slice(0,5)}});
+ assert.equal(subset.base,1100);
+ assert(subset.rows.every(r=>r.removalDelta===null));
+ assert.equal(JSON.stringify(study),original);
+ const ranked=saleInfluence({...study,market:{...market,sales:sample.map((s,i)=>i?s:{...s,area:90,date:'2025-02-01'})}});
+ assert.equal(ranked.rows.at(-1).index,0);
+ assert.equal(ranked.rows.at(-1).dominatedBy,5);
+ console.log('Dated sales ranking, omission, outlier and adjustment holds verified.');
+}
