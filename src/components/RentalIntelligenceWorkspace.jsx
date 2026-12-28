@@ -1,5 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {Quality} from './IndicatorQuality';
+const {commercialGap}=require('../reporting/commercial-rent-gap');
 const {qualityIndex}=require('../reporting/indicator-quality');
 import RentalComplianceScreen from './RentalComplianceScreen.jsx';
 import {useAppraisalReviewSession} from './AppraisalReviewSessionContext.jsx';
@@ -170,6 +171,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
     </div>)}
    </dl>
    <Quality value={quality(r)} t={t}/>
+   <CommercialGap row={r} history={history} segment={state.segments[Number(segmentIndex)]} asOf={state.valuationDate} t={t} amount={amount}/>
    <button type="button" className={button+' mt-3 w-full'} onClick={()=>chooseTrend(r)}>
     {t('تحليل الاتجاه التاريخي','Historical trend')}<span className="sr-only"> {r.kind}</span>
    </button>
@@ -207,4 +209,27 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  {historyError&&<p role="alert" data-testid="rental-history-error">{t('تعذر إكمال العملية: تحقق من السجل والنطاق والبصمة، أو امسح الأرشيف قبل الاستعادة.','Operation failed: check record, scope and hash, or clear archive before restoring.')}</p>}
  {historyView&&<div data-testid="rental-history-result" className="mt-2 text-xs"><p>{t('عدد الرصدات ضمن النطاق','Observations in scope')}: {historyView.observations.length}</p><ul>{historyView.observations.map((r,i)=><li key={i}>{localized(sourceNames,r.input.sourceId)} — {r.input.periodStart} / {r.input.periodEnd} — {r.input.observedDate} — {localized(metricNames,r.input.metric)} — {t('معلن','Declared')}: {amount(r.input.valueSar)} ({r.input.priceSource==='ASKING'?t('عرض','Asking'):r.input.priceSource==='REGISTERED'?t('مسجل وفق التصريح','Declared registered'):t('غير معلوم','Unknown')}) — {t('مرجع دون الضريبة','Ex-VAT reference')}: {amount(r.referenceMetricExVatSar)} — {r.flags.map(k=>localized(flagNames,k)).join(' / ')||t('غير مصادق عليه','Unauthenticated')}</li>)}</ul></div>}
  </section>;
+}
+
+function CommercialGap({row,history,segment,asOf,t,amount}){
+ const gap=useMemo(()=>commercialGap(row,history,segment,asOf),[row,history,segment,asOf]);
+ if(!gap)return null;
+ const labels={
+  SCOPE:t('اختر مكونًا مطابقًا وحدد نوعه الفرعي وتاريخ التقييم.','Select a matching segment, subtype and valuation date.'),
+  INVALID:t('تحقق من الأرشيف وتاريخ التقييم.','Check archive and valuation date.'),
+  CONFLICT:t('تعارض المرجع أو العدد أو المتوسط. عُلقت المقارنة.','Conflicting reference, count or mean. Comparison withheld.'),
+  ABSENT:t('لا يوجد متوسط مسجل مطابق.','No matching registered mean.'),
+  PARTIAL:t('تغطية جزئية','Partial coverage'),
+  CONTEXT:t('متوسطان للمراجعة فقط','Both means for review only')
+ };
+ return <details className="mt-2 text-xs break-words" data-commercial-gap={gap.status}>
+  <summary>{t('مطابقة أرشيف الإيجار التجاري','Commercial rent archive match')}</summary>
+  <p>{labels[gap.status]}</p>
+  <p>{t('يلزم متوسطان سنويان مسجلان للحي والنوع والربع نفسه بعد استبعاد الضريبة. لا تُستخدم العروض أو تُعدّل القيم المنشورة.','Requires both registered annual means for this district, type and quarter excluding VAT. Asking rents are excluded and published values stay unchanged.')}</p>
+  {gap.status!=='CONFLICT'&&gap.metrics.map((m,i)=>m.status==='DECLARED'&&<p key={i}>
+   {i?t('ريال للمتر سنويًا','SAR/m²/year'):t('ريال للوحدة سنويًا','SAR/unit/year')} <bdi>{amount(m.value)}</bdi> · <bdi translate="no" data-user-content="">{m.ref}</bdi> · <bdi>{m.observed}</bdi>
+  </p>)}
+  {gap.rejected>0&&<p>{t('سجلات مستبعدة','Excluded records')} {amount(gap.rejected)}</p>}
+  <p>{t('الأرشيف المحلي غير مصادق عليه ولا يرفع الثقة تلقائيًا.','Local records are unauthenticated and cannot raise confidence automatically.')}</p>
+ </details>;
 }

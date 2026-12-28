@@ -86,3 +86,30 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  const q=qualityIndex(rows)(rows.find(r=>r.kind==='محل'&&r.district==='العليا'));
  assert.equal(q.coverage[4].complete,0);
 }
+
+{
+ const {commercialGap}=require('../../src/reporting/commercial-rent-gap');
+ const {emptyHistory,appendIndicator}=require('../../src/reporting/saudi-rent-indicator-history');
+ const {VERSION,SOURCES}=require('../../src/reporting/saudi-rent-indicator-snapshot');
+ const r=rows.find(x=>x.kind==='محل'&&x.district==='العليا');
+ const segment={kind:'RETAIL_SHOP',subtype:'retail',areaBasis:'NLA'};
+ const x={...segment,version:VERSION,city:r.city,district:r.district,sourceId:'REGA',sourceUrl:SOURCES.REGA.url,
+  attribution:'test only',sourceRef:'fixture',periodStart:'2026-01-01',periodEnd:'2026-03-31',publishedDate:'2026-04-20',
+  observedDate:'2026-05-01',priceSource:'REGISTERED',metric:'MEAN_ANNUAL_SAR_PER_UNIT',valueSar:12000,
+  sampleCount:r.count,vatBasis:'EXCLUDED',declaredVatRate:null,vatRef:null};
+ const y={...x,metric:'MEAN_ANNUAL_SAR_PER_SQM',valueSar:240};
+ const gap=(...inputs)=>commercialGap(r,inputs.reduce(appendIndicator,emptyHistory()),segment,'2026-06-01');
+ assert.equal(gap().status,'ABSENT');
+ assert.equal(gap(x).status,'PARTIAL');
+ assert.equal(gap(x,y).status,'CONTEXT');
+ assert.equal(gap(y,x).transactionAuthorized,false);
+ assert.equal(gap(x,{...y,sourceRef:'other'}).status,'CONFLICT');
+ assert.equal(gap(x,{...x,valueSar:8000,observedDate:'2026-05-02'}).status,'CONFLICT');
+ assert.equal(gap({...x,sampleCount:4}).status,'CONFLICT');
+ for(const change of [{priceSource:'ASKING'},{sampleCount:1},{vatBasis:'UNKNOWN'},{periodStart:'2026-01-02'},
+  {district:'other'},{subtype:'other'},{areaBasis:'WHOLE_LEASE_AREA'},{observedDate:'2026-07-01'}])
+  assert.equal(gap({...x,...change}).status,'ABSENT');
+ assert.equal(commercialGap(r,{},segment,'2026-06-01').status,'INVALID');
+ assert.equal(r.reportedRentSar,null);
+ console.log('Commercial archive scope, conflicts, VAT, dated evidence and missing rent checks passed.');
+}
