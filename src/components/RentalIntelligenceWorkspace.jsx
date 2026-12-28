@@ -1,6 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {Quality} from './IndicatorQuality';
-const {commercialGap}=require('../reporting/commercial-rent-gap');
+const {commercialGap,commercialReview}=require('../reporting/commercial-rent-gap');
 const {qualityIndex}=require('../reporting/indicator-quality');
 import RentalComplianceScreen from './RentalComplianceScreen.jsx';
 import {useAppraisalReviewSession} from './AppraisalReviewSessionContext.jsx';
@@ -38,6 +38,11 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  const [history,setHistory]=useState(emptyHistory),[historyRaw,setHistoryRaw]=useState(''),[historyView,setHistoryView]=useState(null),[historyError,setHistoryError]=useState(false);
  const [offlineRaw,setOfflineRaw]=useState(''),[offlineDelimiter,setOfflineDelimiter]=useState(','),[offlineAuthorized,setOfflineAuthorized]=useState(false),[offlinePreview,setOfflinePreview]=useState(null),[offlineError,setOfflineError]=useState(false);
  const offlineReadSequence=useRef(0);
+ const [comparisonText,setComparisonText]=useState('');
+ const comparison=useMemo(()=>{
+  if(!comparisonText.trim())return null;
+  try{return commercialReview(comparisonText);}catch{return false;}
+ },[comparisonText]);
  const [publicRows,setPublicRows]=useState(null),[publicError,setPublicError]=useState(false);
  const [publicManifest,setPublicManifest]=useState(null),[publicPeriod,setPublicPeriod]=useState('');
  const publicRoot=import.meta.env.BASE_URL+'market-data/';
@@ -147,6 +152,15 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  <button type="button" className={button+' mt-2'} data-testid="rental-indicator-review" onClick={reviewIndicator}>{t('مراجعة المؤشر المرجعي','Review reference indicator')}</button>
  {indicatorError&&<p role="alert" data-testid="rental-indicator-error">{t('تعذر التحقق من بنية المؤشر أو نطاقه','Invalid indicator schema or scope')}</p>}
  {indicator&&<div data-testid="rental-indicator-result" className="mt-2 text-xs"><p>{t('المؤشر المرجعي دون الضريبة','Reference metric ex VAT')}: {amount(indicator.referenceMetricExVatSar)} — {localized(metricNames,indicator.input.metric)}</p><p>{t('العينة','Sample')}: {indicator.input.sampleCount} — {indicator.input.periodStart} / {indicator.input.periodEnd}</p><p>{t('القيمة المعلنة (دون اعتماد)','Declared value (unverified)')}: {amount(indicator.input.valueSar)} — {indicator.input.priceSource==='ASKING'?t('عرض إيجاري','Asking rent'):indicator.input.priceSource==='REGISTERED'?t('مسجل وفق التصريح','Declared registered'):t('غير معلوم','Unknown')} — {localized(vatNames,indicator.input.vatBasis)}</p><p>{indicator.input.attribution}</p><p>{indicator.flags.map(k=>localized(flagNames,k)).join(' / ')||t('لا ملاحظات على البنية؛ المصدر غير متحقق مستقلًا','No schema flags; source independently unverified')}</p><p>{t('لا يمثل هذا المؤشر قيمة إيجارية للعقار','Not a property rental estimate')}</p></div>}
+ <details className="mt-3 text-xs" data-testid="commercial-review">
+  <summary>{t('مقارنة مؤشرات الرياض التجارية حسب الحي','Compare Riyadh commercial indicators by district')}</summary>
+  <label>{t('ألصق ملف المقارنة المجمع دون بيانات خاصة','Paste aggregate review JSON without private information')}
+   <textarea rows={3} maxLength={131072} className={className} value={comparisonText} onChange={e=>setComparisonText(e.target.value)}/>
+  </label>
+  <button type="button" className={button} onClick={()=>setComparisonText('')}>{t('مسح المقارنة','Clear comparison')}</button>
+  {comparison===false&&<p role="alert">{t('تعذر التحقق من حقول الملف أو حساب المتوسط أو عدم التكرار.','Check file fields, mean calculation and duplicates.')}</p>}
+  {comparison&&<p>{t('تظهر المطابقات في بطاقات الحي والربع المحددين فقط.','Matches appear only in the selected district and quarter cards.')}</p>}
+ </details>
  <h4 className="mt-4 font-medium">{t('بيانات السوق المنشورة — تحميل تلقائي','Published market data — automatic loading')}</h4>
  <p className="text-xs">{t('نسخة مجتمعية من بيانات الهيئة العامة للعقار؛ الفترة المتاحة وفق فهرس الملفات. قيم المصدر كما نُشرت، أساس الضريبة غير معلوم. لا تمثل عقودًا فردية ولا تقديرًا للعقار.','Community mirror of REGA data, available period according to the file catalog. Source-reported values, VAT basis unknown. Not individual contracts or a property estimate.')}</p>
  <a className="underline text-xs" href="https://github.com/civillizard/Saudi-Real-Estate-Data/tree/main/rega/quarterlies/rental" target="_blank" rel="noopener noreferrer">{t('ملف البيانات المصدر','Source data file')}</a>
@@ -171,6 +185,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
     </div>)}
    </dl>
    <Quality value={quality(r)} t={t}/>
+   {comparison&&<CommercialComparison match={comparison(r)} amount={amount} t={t}/>}
    <CommercialGap row={r} history={history} segment={state.segments[Number(segmentIndex)]} asOf={state.valuationDate} t={t} amount={amount}/>
    <button type="button" className={button+' mt-3 w-full'} onClick={()=>chooseTrend(r)}>
     {t('تحليل الاتجاه التاريخي','Historical trend')}<span className="sr-only"> {r.kind}</span>
@@ -232,4 +247,15 @@ function CommercialGap({row,history,segment,asOf,t,amount}){
   {gap.rejected>0&&<p>{t('سجلات مستبعدة','Excluded records')} {amount(gap.rejected)}</p>}
   <p>{t('الأرشيف المحلي غير مصادق عليه ولا يرفع الثقة تلقائيًا.','Local records are unauthenticated and cannot raise confidence automatically.')}</p>
  </details>;
+}
+
+function CommercialComparison({match:m,amount,t}){
+ if(!m)return null;
+ return <div data-testid="commercial-match" className="mt-2 text-xs break-words">
+  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?t('عينة صغيرة','Small sample'):amount(m.displayedPerSqm)}</p>
+  <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
+  <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
+  <p>{t('للمراجعة فقط. لم يثبت أساس الضريبة أو التحويل السنوي أو أصالة الملف. لا يدخل في التقييم.','Review only. VAT, annual basis and authenticity unverified. Excluded from valuation.')}</p>
+  <bdi className="break-all" translate="no" data-user-content="">{m.reference}</bdi>
+ </div>;
 }

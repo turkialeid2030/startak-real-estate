@@ -40,3 +40,40 @@ function commercialGap(row,archive,segment,asOf){
   n===2?'CONTEXT':n?'PARTIAL':'ABSENT'};
 }
 module.exports={commercialGap};
+
+// Read-only comparison, separate from authenticated leases and valuation inputs.
+// The commercial table displays avg per m², while sumDeals counts all deals.
+// sumMaxCount is checked as an arithmetic denominator only.
+const units={shop:'محل',office_space:'مكتب',trade_exhibition:'معرض تجاري'};
+function commercialReview(raw){
+ if(typeof raw!=='string'||raw.length>131072)throw Error('REVIEW_SIZE');
+ const packet=JSON.parse(raw);
+ if(packet?.schema!=='REGA_COMMERCIAL_REVIEW_1'||!Array.isArray(packet.rows)||
+  !packet.rows.length||packet.rows.length>250)throw Error('REVIEW_SCHEMA');
+ const index=new Map(),districts=new Map(),ids=new Map(),sources=new Map(),periods=new Map();
+ const scope=(r,k)=>JSON.stringify([r.city,r.district,r.year,r.quarter,k]);
+ for(const r of packet.rows){
+  if(!r||r.city!=='الرياض'||typeof r.district!=='string'||!r.district.trim()||r.district.length>100||
+   !Number.isSafeInteger(r.districtId)||r.districtId<1||!Number.isInteger(r.year)||r.year<2019||r.year>2099||
+   ![1,2,3,4].includes(r.quarter)||typeof r.unitName!=='string'||!Object.hasOwn(units,r.unitName)||
+   typeof r.digest!=='string'||!/^[a-f0-9]{64}$/.test(r.digest)||
+   !Number.isSafeInteger(r.sumDeals)||!Number.isSafeInteger(r.sumMaxCount)||r.sumMaxCount<1||r.sumMaxCount>r.sumDeals||
+   ![r.avg,r.sumRent].every(v=>Number.isFinite(v)&&v>0&&v<=1e13)||
+   Math.abs(r.sumRent/r.sumMaxCount-r.avg)>0.005)throw Error('REVIEW_ROW');
+  const k=scope(r,units[r.unitName]);
+  if(index.has(k))throw Error('REVIEW_DUPLICATE');
+  for(const [map,a,b] of [[districts,r.district,r.districtId],[ids,r.districtId,r.district],[sources,r.digest,scope(r,null)],[periods,scope(r,null),r.digest]]){
+   if(map.has(a)&&map.get(a)!==b)throw Error('REVIEW_SCOPE');
+   map.set(a,b);
+  }
+  index.set(k,r);
+ }
+ return row=>{
+  const r=index.get(scope(row,row.kind));
+  if(!r||row.classification!=='تجاري'||row.region!=='الرياض')return null;
+  const delta=Number.isSafeInteger(row.count)&&row.count>0?r.sumDeals-row.count:null;
+  return {delta,deals:r.sumDeals,denominator:r.sumMaxCount,reference:r.digest,
+   displayedPerSqm:r.sumMaxCount>=3?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
+ };
+}
+module.exports.commercialReview=commercialReview;

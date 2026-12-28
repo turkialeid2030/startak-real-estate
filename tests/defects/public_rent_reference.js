@@ -113,3 +113,27 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  assert.equal(r.reportedRentSar,null);
  console.log('Commercial archive scope, conflicts, VAT, dated evidence and missing rent checks passed.');
 }
+
+{
+ const {commercialReview}=require('../../src/reporting/commercial-rent-gap');
+ const r=rows.find(x=>x.kind==='محل'&&x.district==='العليا');
+ const record={city:r.city,district:r.district,districtId:1,year:r.year,quarter:r.quarter,
+  unitName:'shop',digest:'a'.repeat(64),avg:50,sumRent:200,sumMaxCount:4,sumDeals:7};
+ const review=(...records)=>commercialReview(JSON.stringify({schema:'REGA_COMMERCIAL_REVIEW_1',rows:records}));
+ const pick=review(record),matched=pick(r);
+ assert.equal(matched.deals,7);
+ assert.equal(matched.denominator,4);
+ assert.equal(matched.delta,7-r.count);
+ assert.equal(matched.displayedPerSqm,50);
+ assert.equal(matched.transactionAuthorized,false);
+ assert.equal(matched.sourceAuthenticated,false);
+ assert.equal(review({...record,sumMaxCount:2,sumRent:100})(r).displayedPerSqm,null);
+ for(const change of [{quarter:2},{district:'other'},{city:'other'},{region:'other'},{classification:'سكني'},{kind:'مكتب'}])
+  assert.equal(pick({...r,...change}),null);
+ for(const change of [{sumDeals:3},{avg:51},{unitName:'floor'},{quarter:0},{digest:''},{sumMaxCount:0}])
+  assert.throws(()=>review({...record,...change}));
+ assert.throws(()=>review(record,record));
+ assert.throws(()=>review(record,{...record,unitName:'office_space',digest:'b'.repeat(64)}));
+ assert.throws(()=>review(record,{...record,district:'other',districtId:2}));
+ console.log('Commercial denominator, count delta, source scope and valuation exclusion verified.');
+}
