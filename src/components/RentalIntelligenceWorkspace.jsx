@@ -152,7 +152,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
   {publicMatches.slice(0,50).map(r=><li key={r.sourceFilename+':'+r.sourceRow}
     className="min-w-0 rounded-lg border border-slate-600 bg-slate-900 p-3 text-sm text-slate-100">
    <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
-    <strong>{r.kind}</strong><bdi className="text-xs text-slate-300">{publicPeriod}</bdi>
+    <strong>{r.kind}</strong><bdi className="text-xs text-slate-300">{t('الربع','Quarter')} {amount(r.quarter)} · {r.year}</bdi>
    </div>
    <dl className="space-y-2">
     {[
