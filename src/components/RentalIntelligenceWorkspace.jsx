@@ -1,5 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {Quality} from './IndicatorQuality';
+const {medianReview}=require('../reporting/rental-median-review');
 const {commercialGap,commercialReview}=require('../reporting/commercial-rent-gap');
 const {qualityIndex}=require('../reporting/indicator-quality');
 import RentalComplianceScreen from './RentalComplianceScreen.jsx';
@@ -142,7 +143,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  <div className="flex flex-wrap gap-2 mt-3"><button type="button" data-testid="rental-add-comparable" className={button} disabled={state.comparables.length>=100} onClick={()=>add('comparables',comparable())}>{t('إضافة مقارنة','Add comparable')}</button><button type="button" data-testid="rental-calculate" className={button} onClick={calculate}>{t('احتساب المؤشر الإيجاري','Calculate rental indication')}</button><button type="button" data-testid="rental-export" className={button} disabled={!prepared||gate.blocked} onClick={exportReport}>{t('تصدير التقرير البحثي','Export research report')}</button><button type="button" className={button} onClick={()=>{clear();setState(blank());setIndicatorRaw('');setSegmentIndex('0');}}>{t('مسح الدراسة','Clear study')}</button></div>
  {error&&<p role="alert" className="mt-2 text-xs" data-testid="rental-error">{t('المدخلات ناقصة أو غير صالحة. راجع الحقول والتواريخ والمقارنات.','Incomplete or invalid input. Review fields, dates and comparable records.')}</p>}
  {gate.blocked&&<p role="alert" className="mt-2 text-xs">{t('التصدير معلق وفق بوابة التقرير المرتبط','Export held by linked appraisal gate')}</p>}
- {prepared&&<div data-testid="rental-result" className="mt-3 border rounded p-3 text-sm"><p>{prepared.report.total?t('مؤشر بحثي غير متحقق مستقلًا','Independently unverified research indication'):t('معلق: أدلة غير كافية أو متعارضة','Held: insufficient or conflicting evidence')}</p><p>{t('الإيجار السنوي دون الضريبة','Annual rent ex VAT')}: {amount(prepared.report.total?.annualRentExVatSar)}</p><p>{t('ريال/م²/سنة','SAR/sqm/year')}: {amount(prepared.report.total?.rateSarPerSqmYear)}</p><p>{t('التحصيل المتوقع','Expected collections')}: {amount(prepared.report.total?.expectedCollectionsSar)}</p>{prepared.report.segments.map(s=><p key={s.id}>{s.id} — {amount(s.result?.annualRentExVatSar)} — {t('العقود','Leases')}: {s.executedCount} / {t('العروض','Offers')}: {s.askingCount}</p>)}<ul>{prepared.report.issues.map((a,i)=><li key={i}>{issueLabel(a.code,locale)} — {a.ref}</li>)}</ul></div>}
+ {prepared&&<div data-testid="rental-result" className="mt-3 border rounded p-3 text-sm"><p>{prepared.report.total?t('مؤشر بحثي غير متحقق مستقلًا','Independently unverified research indication'):t('معلق: أدلة غير كافية أو متعارضة','Held: insufficient or conflicting evidence')}</p><p>{t('الإيجار السنوي دون الضريبة','Annual rent ex VAT')}: {amount(prepared.report.total?.annualRentExVatSar)}</p><p>{t('ريال/م²/سنة','SAR/sqm/year')}: {amount(prepared.report.total?.rateSarPerSqmYear)}</p><p>{t('التحصيل المتوقع','Expected collections')}: {amount(prepared.report.total?.expectedCollectionsSar)}</p>{prepared.report.segments.map(s=><div key={s.id}><p>{s.id} — {amount(s.result?.annualRentExVatSar)} — {t('العقود','Leases')}: {s.executedCount} / {t('العروض','Offers')}: {s.askingCount}</p><MedianReview segment={s} t={t} amount={amount}/></div>)}<ul>{prepared.report.issues.map((a,i)=><li key={i}>{issueLabel(a.code,locale)} — {a.ref}</li>)}</ul></div>}
  <h4 className="mt-4 font-medium">{t('مؤشرات الحي الرسمية والتجارية — مرجع منفصل','Official and commercial neighborhood indicators — separate reference')}</h4>
  <p className="text-xs">{t('روابط مرجعية فقط. لا تُحوّل المؤشرات المجمعة إلى عقود فردية ولا تُستخدم لإنتاج قيمة عقار تلقائيًا.','Reference links only. Aggregate indicators never become individual leases or automatically estimate property rent.')}</p>
  <div className="flex flex-wrap gap-3 text-sm mt-2">{Object.entries(SOURCES).map(([k,v])=><a key={k} href={v.url} target="_blank" rel="noreferrer noopener" className="underline">{localized(sourceNames,k)}</a>)}</div>
@@ -153,7 +154,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  {indicatorError&&<p role="alert" data-testid="rental-indicator-error">{t('تعذر التحقق من بنية المؤشر أو نطاقه','Invalid indicator schema or scope')}</p>}
  {indicator&&<div data-testid="rental-indicator-result" className="mt-2 text-xs"><p>{t('المؤشر المرجعي دون الضريبة','Reference metric ex VAT')}: {amount(indicator.referenceMetricExVatSar)} — {localized(metricNames,indicator.input.metric)}</p><p>{t('العينة','Sample')}: {indicator.input.sampleCount} — {indicator.input.periodStart} / {indicator.input.periodEnd}</p><p>{t('القيمة المعلنة (دون اعتماد)','Declared value (unverified)')}: {amount(indicator.input.valueSar)} — {indicator.input.priceSource==='ASKING'?t('عرض إيجاري','Asking rent'):indicator.input.priceSource==='REGISTERED'?t('مسجل وفق التصريح','Declared registered'):t('غير معلوم','Unknown')} — {localized(vatNames,indicator.input.vatBasis)}</p><p>{indicator.input.attribution}</p><p>{indicator.flags.map(k=>localized(flagNames,k)).join(' / ')||t('لا ملاحظات على البنية؛ المصدر غير متحقق مستقلًا','No schema flags; source independently unverified')}</p><p>{t('لا يمثل هذا المؤشر قيمة إيجارية للعقار','Not a property rental estimate')}</p></div>}
  <details className="mt-3 text-xs" data-testid="commercial-review">
-  <summary>{t('مقارنة مؤشرات الرياض التجارية حسب الحي','Compare Riyadh commercial indicators by district')}</summary>
+  <summary>{t('مقارنة المؤشرات التجارية حسب المدينة والحي','Compare commercial indicators by city and district')}</summary>
   <label>{t('ألصق ملف المقارنة المجمع دون بيانات خاصة','Paste aggregate review JSON without private information')}
    <textarea rows={3} maxLength={131072} className={className} value={comparisonText} onChange={e=>setComparisonText(e.target.value)}/>
   </label>
@@ -255,7 +256,25 @@ function CommercialComparison({match:m,amount,t}){
   <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?t('عينة صغيرة','Small sample'):amount(m.displayedPerSqm)}</p>
   <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
   <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
+  {m.relativeDeltaPct!==null&&<p>{t('فرق العدد نسبة إلى الملف','Count difference relative to file')} <bdi>{amount(m.relativeDeltaPct)}%</bdi></p>}
+  <p>{t('نسبة المقام إلى عدد الصفقات','Denominator as share of deal count')} <bdi>{amount(m.denominatorPct)}%</bdi></p>
+  <p>{t('لا يكفي المتوسط المجمع لتحديد نطاق الثقة. تساوي الأعداد لا يثبت تطابق العقود.','An aggregate mean cannot establish a confidence interval. Equal counts do not establish matching leases.')}</p>
   <p>{t('للمراجعة فقط. لم يثبت أساس الضريبة أو التحويل السنوي أو أصالة الملف. لا يدخل في التقييم.','Review only. VAT, annual basis and authenticity unverified. Excluded from valuation.')}</p>
   <bdi className="break-all" translate="no" data-user-content="">{m.reference}</bdi>
  </div>;
+}
+
+function MedianReview({segment,t,amount}){
+ const review=medianReview(segment);
+ if(!review)return null;
+ const range=v=><bdi>{amount(v[0])} – {amount(v[1])}</bdi>;
+ return <details className="my-2 text-xs" data-testid="rental-median-review">
+  <summary>{t('حساسية وسيط إيجارات العقود المنفذة','Executed lease median sensitivity')}</summary>
+  <p>{t('ريال للمتر المربع سنويًا دون الضريبة','SAR per m² per year excluding VAT')}</p>
+  <p>{t('الوسيط قبل التسويات','Median before adjustments')} {amount(review.rawMedian)} · {t('بعدها','After adjustments')} {amount(review.adjustedMedian)}</p>
+  <p>{t('مدى الوسيط عند حذف عقد واحد','Median range when omitting one lease')} {range(review.sensitivity)}</p>
+  {review.interval?<p>{t('نطاق ثقة مشروط للوسيط بمستوى 95% على الأقل','Conditional median interval at 95% confidence or higher')} {range(review.interval)}</p>:
+   <p>{t('يتطلب نطاق 95% ستة عقود على الأقل.','A 95% interval requires at least six leases.')}</p>}
+  <p>{t('يفترض عينة مستقلة من سوق متجانس. لم يثبت هذا الافتراض، ولا يمتد النطاق إلى سعر عقار بعينه.','Assumes independent sampling from one distribution. This is unverified. The interval does not predict an individual property price.')}</p>
+ </details>;
 }

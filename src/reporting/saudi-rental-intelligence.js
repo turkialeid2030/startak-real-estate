@@ -8,6 +8,7 @@ const KINDS=Object.freeze(['APARTMENT','VILLA','RESIDENTIAL_BUILDING','RESIDENTI
 const ADJUSTMENTS=Object.freeze(['TIME','LOCATION','SIZE','CONDITION','QUALITY','FRONTAGE','ACCESS','PARKING','LEASE_TERMS','SERVICES','TECHNICAL_SPECIFICATION','USE_RIGHTS']);
 const exact=(v,ks)=>v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=200&&!/[\u0000-\u001f\u007f]/.test(v);
+const contractKey=v=>v.normalize('NFC').trim().replace(/\s+/g,' ').toLowerCase();
 const norm=v=>v.trim().replace(/\s+/g,' ').replace(/[أإآٱ]/g,'ا').toLowerCase();
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const money=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12&&P.money(v)===v;
@@ -26,7 +27,7 @@ function evaluateRentalIntelligence(x){
  for(const s of x.segments){
   if(!exact(s,['id','kind','subtype','areaBasis','areaPerUnitSqm','unitCount','propertyRight','occupancy','collection','contractAnnualExVatSar','contractRef'])||!text(s.id)||ids.has(s.id)||!KINDS.includes(s.kind)||!text(s.subtype)||!['NLA','LAND_AREA','WHOLE_LEASE_AREA'].includes(s.areaBasis)||(s.kind==='LAND')!==(s.areaBasis==='LAND_AREA')||!rate(s.areaPerUnitSqm,.01,1e8)||!Number.isInteger(s.unitCount)||s.unitCount<1||s.unitCount>100000||s.propertyRight!=='FREEHOLD_PROPERTY_LEASE'||!rate(s.occupancy,0,1)||!rate(s.collection,0,1)||!(s.contractAnnualExVatSar===null||money(s.contractAnnualExVatSar))||!(s.contractAnnualExVatSar===null?s.contractRef===null:text(s.contractRef)))fail('RENT_SEGMENT_INVALID');
   if(s.areaPerUnitSqm*s.unitCount>1e9)fail('RENT_AREA_RANGE');
-  if(s.contractRef!==null){if(currentContractRefs.has(s.contractRef))fail('RENT_CURRENT_CONTRACT_DUPLICATE');currentContractRefs.add(s.contractRef);}
+  if(s.contractRef!==null){if(currentContractRefs.has(contractKey(s.contractRef)))fail('RENT_CURRENT_CONTRACT_DUPLICATE');currentContractRefs.add(contractKey(s.contractRef));}
   ids.add(s.id);
  }
  const byRecord=new Map(),byContract=new Map(),conflicts=new Set(),unique=[];
@@ -49,6 +50,7 @@ function evaluateRentalIntelligence(x){
   const accepted=[],offers=[],excluded={};const reject=k=>{excluded[k]=(excluded[k]||0)+1;};
   for(const c of unique){
    if(c.kind!==s.kind||norm(c.subtype)!==norm(s.subtype)||c.areaBasis!==s.areaBasis){reject('TYPE_OR_AREA_BASIS');continue;}
+   if(currentContractRefs.has(contractKey(c.contractRef))){reject('SUBJECT_LEASE');continue;}
    if(conflicts.has(c.contractRef)){reject('CONFLICT');continue;}
    if(norm(c.city)!==norm(x.city)||norm(c.district)!==norm(x.district)){reject('LOCATION');continue;}
    if(x.location&&c.location&&distanceKm(x.location,c.location)>5){reject('DISTANCE');continue;}

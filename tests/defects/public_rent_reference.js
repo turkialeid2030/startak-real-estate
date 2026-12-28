@@ -137,3 +137,21 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  assert.throws(()=>review(record,{...record,district:'other',districtId:2}));
  console.log('Commercial denominator, count delta, source scope and valuation exclusion verified.');
 }
+{
+ const {commercialReview}=require('../../src/reporting/commercial-rent-gap');
+ const x={city:'جدة',cityId:18394,district:'العزيزية',districtId:1,year:2026,quarter:1,unitName:'shop',
+  digest:'a'.repeat(64),avg:100,sumRent:400,sumMaxCount:4,sumDeals:8};
+ const y={...x,city:'مكة المكرمة',cityId:15423,digest:'b'.repeat(64),sumDeals:6};
+ const parse=(...data)=>commercialReview(JSON.stringify({schema:'REGA_COMMERCIAL_REVIEW_1',rows:data}));
+ const pick=parse(x,y),row={...x,region:'مكة المكرمة',classification:'تجاري',kind:'محل',count:10};
+ assert.equal(pick(row).relativeDeltaPct,-20);
+ assert.equal(pick(row).denominatorPct,50);
+ assert.equal(pick({...row,city:y.city}).deals,6);
+ assert.equal(pick({...row,count:0}).relativeDeltaPct,null);
+ assert.equal(pick({...row,count:8}).agreement,'COUNT_ONLY');
+ assert.equal(pick(row).valuationEligible,false);
+ assert.equal(pick(row).confidenceInterval,null);
+ assert.equal(pick({...row,region:'الرياض'}),null);
+ assert.throws(()=>parse({...x,cityId:y.cityId}));
+ console.log('Commercial district and city separation verified.');
+}
