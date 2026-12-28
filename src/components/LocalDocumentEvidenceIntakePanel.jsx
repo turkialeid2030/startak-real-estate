@@ -74,9 +74,17 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   const [record, setRecord] = useState(null);
   const [error, setError] = useState(null);
   const [manual, setManual] = useState(emptyManual);
+  const [ocrStage,setOcrStage]=useState(null);
+  const ocrStages=isAr?{
+    page:'تجهيز الصفحة محليًا',load:'تحميل محرك القراءة المحلي',loadLanguage:'تحميل العربية والإنجليزية',
+    initialize:'تهيئة اللغات',setParameters:'تطبيق تنسيق الصفحة',recognize:'قراءة النص محليًا'
+  }:{
+    page:'Preparing the page locally',load:'Loading the local reader',loadLanguage:'Loading Arabic and English',
+    initialize:'Initializing languages',setParameters:'Applying page layout',recognize:'Reading text locally'
+  };
   const [ocrSource,setOcrSource]=useState(null),[ocrPage,setOcrPage]=useState('1'),[ocrPreview,setOcrPreview]=useState(null),[ocrLayout,setOcrLayout]=useState('AUTO');
   const requestRef = useRef({id:0,controller:null,ocrActive:false});
-  useLayoutEffect(() => { requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false; setBusy(false); setRecord(null); setError(null);setOcrSource(null);setOcrPage('1');setOcrLayout('AUTO');setOcrPreview(null);setManual(emptyManual()); if(fileInputRef.current)fileInputRef.current.value=''; publishRecord(null); return () => {requestRef.current.id++;requestRef.current.controller?.abort();}; }, [suppliedCaseId]);
+  useLayoutEffect(() => { requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false;setOcrStage(null); setBusy(false); setRecord(null); setError(null);setOcrSource(null);setOcrPage('1');setOcrLayout('AUTO');setOcrPreview(null);setManual(emptyManual()); if(fileInputRef.current)fileInputRef.current.value=''; publishRecord(null); return () => {requestRef.current.id++;requestRef.current.controller?.abort();}; }, [suppliedCaseId]);
 
   const publishRecord = (nextRecord, selectedAtomId = null) => {
     if (typeof onRecordChange === 'function') onRecordChange(nextRecord, selectedAtomId);
@@ -143,7 +151,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   }, [isAr]);
 
   const reset = () => {
-    requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false; setBusy(false);
+    requestRef.current.id++; requestRef.current.controller?.abort();requestRef.current.ocrActive=false;setOcrStage(null); setBusy(false);
     setRecord(null);
     setError(null);
     setOcrSource(null);setOcrPreview(null);setOcrPage('1');setOcrLayout('AUTO');setManual(emptyManual());
@@ -152,7 +160,7 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
   };
 
   const handleFile = async (file) => {
-    requestRef.current.id++;requestRef.current.controller?.abort();requestRef.current.ocrActive=false;setBusy(false);
+    requestRef.current.id++;requestRef.current.controller?.abort();requestRef.current.ocrActive=false;setOcrStage(null);setBusy(false);
     setOcrSource(null);setOcrPreview(null);setOcrPage('1');setOcrLayout('AUTO');setManual(emptyManual());
     setError(null);
     setRecord(null);
@@ -225,17 +233,24 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
     if(!parsedPage.ok||!Number.isInteger(parsedPage.value)){setError('OCR_PAGE_INVALID');return;}
     requestRef.current.ocrActive=true;
     requestRef.current.controller?.abort();const id=++requestRef.current.id,controller=new AbortController();requestRef.current.controller=controller;
+    setOcrStage('page');
+    const progress=stage=>{
+      if(id===requestRef.current.id&&!controller.signal.aborted&&Object.hasOwn(ocrStages,stage))setOcrStage(stage);
+    };
     setBusy(true);setRecord(null);setOcrPreview(null);setError(null);publishRecord(null);
     try{
-      const output=await runLocalOcr({record:ocrSource.record,content:ocrSource.buffer,page:parsedPage.value,layout:ocrLayout,signal:controller.signal,
+      const output=await runLocalOcr({record:ocrSource.record,content:ocrSource.buffer,page:parsedPage.value,layout:ocrLayout,signal:controller.signal,onProgress:progress,
         render:async(bytes,options)=>{
           const [{renderOcrPage},{loadPdfLibrary}]=await Promise.all([import('../document-intelligence/parsers/ocr-page-renderer.mjs'),import('../document-intelligence/parsers/pdf-browser-library.mjs')]);
           return renderOcrPage(bytes,{...options,loadPdfLibrary});
-        },recognize:(image,options)=>recognizeBrowserRaster(image,{...options,assetBase:__STARTAK_OCR_ASSET_BASE__})});
+        },recognize:(image,options)=>{
+          progress('load');
+          return recognizeBrowserRaster(image,{...options,assetBase:__STARTAK_OCR_ASSET_BASE__});
+        }});
       if(id!==requestRef.current.id||controller.signal.aborted)return;
       setRecord(output.record);setOcrPreview(output.previewUrl);publishRecord(output.record);
     }catch(error){if(id===requestRef.current.id&&!controller.signal.aborted)setError(error.code||'OCR_ENGINE_FAILED');}
-    finally{if(id===requestRef.current.id){requestRef.current.ocrActive=false;setBusy(false);}}
+    finally{if(id===requestRef.current.id){requestRef.current.ocrActive=false;setOcrStage(null);setBusy(false);}}
   };
 
   const previewAtoms = record?.result?.atoms?.slice(0, MAX_PREVIEW_ATOMS) || [];
@@ -283,10 +298,10 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
         </div>
 
         <div className="mt-3 text-[10px] text-slate-500">{l.accepted}</div>
-        {busy&&<p role="status" aria-live="polite" data-testid="local-ocr-busy" className="mt-3 text-xs text-amber-200">{l.parsing}</p>}
+        {busy&&<p role="status" aria-live="polite" data-testid="local-ocr-busy" data-ocr-stage={ocrStage||"intake"} className="mt-3 text-xs text-amber-200">{ocrStage?ocrStages[ocrStage]:l.parsing}</p>}
         {ocrSource&&<div data-testid="local-ocr-controls" className="mt-4 space-y-3 rounded border border-slate-600 p-3 text-xs text-slate-200">
           <p>{isAr?'قراءة ضوئية محلية لصفحة واحدة. تُحمّل ملفات المحرك واللغتين من الموقع نفسه عند الطلب، ولا يُرسل المستند إلى مزود خارجي. الحد: صورة معالجة من 6 ملايين بكسل و60 ثانية؛ قد تفشل الصور الكبيرة أو الرديئة.':'Local single-page OCR. Engine and language assets load from this site on demand; the document is not uploaded to a provider. Limit: 6 million processed pixels and 60 seconds; large or poor images may fail.'}</p>
-          <label className="block">{isAr?'رقم صفحة PDF للقراءة الضوئية':'PDF page number for OCR'}<input data-testid="local-ocr-page" className="ms-2 w-24 rounded bg-slate-950 p-2" inputMode="numeric" value={ocrPage} disabled={busy||ocrSource.record.result.format==='IMAGE'} onChange={e=>{setOcrPage(e.target.value);setOcrPreview(null);setRecord(null);publishRecord(null);}}/></label>
+          <label className="block">{isAr?'رقم صفحة PDF للقراءة الضوئية':'PDF page number for OCR'}<input data-testid="local-ocr-page" className="mt-1 block w-24 max-w-full rounded bg-slate-950 p-2" inputMode="numeric" value={ocrPage} disabled={busy||ocrSource.record.result.format==='IMAGE'} onChange={e=>{setOcrPage(e.target.value);setError(null);setOcrPreview(null);setRecord(null);publishRecord(null);}}/></label>
           <fieldset data-testid="local-ocr-layout" className="min-w-0" disabled={busy}>
             <legend className="mb-2">{isAr?'تنسيق النص في الصورة':'Text layout in the image'}</legend>
             <div className="flex flex-wrap gap-2">{[['AUTO',isAr?'تلقائي':'Automatic'],['SINGLE_BLOCK',isAr?'كتلة نص واحدة':'Single text block']].map(([value,label])=><label key={value} className={`inline-flex items-center gap-2 rounded border px-3 py-2 ${ocrLayout===value?'border-amber-500 text-amber-200':'border-slate-600 text-slate-200'}`}><input type="radio" name={ocrLayoutGroup} value={value} checked={ocrLayout===value} className="accent-amber-400" onChange={()=>{setOcrLayout(value);setOcrPreview(null);setRecord(null);setError(null);publishRecord(null);}}/>{label}</label>)}</div>
@@ -295,8 +310,8 @@ export default function LocalDocumentEvidenceIntakePanel({ onRecordChange = null
           <button data-testid="local-ocr-start" type="button" disabled={busy} onClick={startOcr} className="rounded border border-amber-500 px-3 py-2">{isAr?'قراءة الصفحة ضوئيًا':'Read page with local OCR'}</button>
           <p>{isAr?'النص والمواضع تقديرات آلية غير متحققة. درجة ثقة المحرك ليست نسبة دقة؛ يلزم فحص الأرقام والفواصل وترتيب الجداول أمام الأصل. لا يشمل هذا باقي صفحات الملف.':'Text and locations are unverified estimates. Engine confidence is not an accuracy rate. Check numbers, decimal separators and table order against the original. Other pages are not covered.'}</p>
         </div>}
-        {ocrPreview&&<figure data-testid="local-ocr-source-preview" className="mt-4 rounded border border-slate-600 p-3"><figcaption className="mb-2 text-xs text-slate-200">{isAr?'الصفحة المستخدمة في القراءة الضوئية — للمقارنة':'Page used for OCR — compare against this source'}</figcaption><img src={ocrPreview} alt={isAr?'معاينة صفحة المصدر المختارة':'Selected source page preview'} className="mx-auto block h-auto max-h-[36rem] max-w-full object-contain"/></figure>}
-        {record?.result?.adapterId==='LOCAL_OCR_PAGE_V1'&&record.result.status==='PARSED'&&<button data-testid="local-ocr-export" type="button" onClick={exportOcr} className="mt-3 rounded border border-sky-600 px-3 py-2 text-xs text-sky-200">{isAr?'تصدير كل النص المستخرج ومواضعه ومراجعه':'Export all extracted text, positions and source references'}</button>}
+        {ocrPreview&&<figure data-testid="local-ocr-source-preview" className="mt-4 min-w-0 max-w-full [contain:inline-size] rounded border border-slate-600 p-3"><figcaption className="mb-2 text-xs text-slate-200">{isAr?'الصفحة المستخدمة في القراءة الضوئية — للمقارنة':'Page used for OCR — compare against this source'}</figcaption><img src={ocrPreview} alt={isAr?'معاينة صفحة المصدر المختارة':'Selected source page preview'} className="mx-auto block h-auto min-w-0 max-h-[36rem] max-w-full object-contain"/></figure>}
+        {record?.result?.adapterId==='LOCAL_OCR_PAGE_V1'&&record.result.status==='PARSED'&&<button data-testid="local-ocr-export" type="button" onClick={exportOcr} className="mt-3 max-w-full whitespace-normal rounded border border-sky-600 px-3 py-2 text-xs text-sky-200">{isAr?'تصدير كل النص المستخرج ومواضعه ومراجعه':'Export all extracted text, positions and source references'}</button>}
 
         {error ? (
           <div role="alert" data-reason-code={typeof error==='string'?error:''} className="mt-4 rounded-lg border border-rose-800/60 bg-rose-950/20 p-3 text-xs text-rose-200">{error.labelKey?l[error.labelKey]:<DiagnosticText code={error} locale={locale} />}</div>
