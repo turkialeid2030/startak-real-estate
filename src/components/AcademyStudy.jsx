@@ -179,9 +179,26 @@ function UseScreen({report,plans,t,fmt}){
  </section>;
 }
 
+function Journey({review:r,t,fmt}){
+ const report=r.report==='MISSING'?t('تقرير القيمة غير مكتمل','Valuation report incomplete'):
+  r.report==='CONFLICT'?t('راجع التعارض في التقرير','Check the report conflict'):
+  t('تطابقت القراءة دون مصادقة مستقلة','Reading matched, independent verification pending');
+ return <section className="my-3 rounded border border-amber-700 p-3 break-words" data-testid="property-journey">
+  <h4 className="font-semibold text-amber-200">{t('القرار معلّق للمراجعة المستقلة','Decision held for independent review')}</h4>
+  <p data-report-state={r.report}>{report}</p>
+  <p>{t('صفقات مدعومة بالمرجع والتاريخ','Sales with reference and date')} · {fmt(r.supportedSales)}</p>
+  <p>{t('صفقات إضافية لبلوغ الحد العددي فقط','Additional sales to reach the count threshold only')} · {fmt(r.additionalSalesNeeded)}</p>
+  <p>{t('سنوات تقل فيها التغطية بعد الاحتياطي عن مرة واحدة','Years with coverage below 1 after reserves')} · {r.debtShortfallYears.map(fmt).join(' / ')||'—'}</p>
+  <p>{t('فرق مساهمات الشركاء عن المطلوب بالريال','Partner capital less initial equity in SAR')} · {fmt(r.partnerFundingDifference)}</p>
+  <p>{t('حالات البدائل المعلّقة من إجمالي الحالتين السعريتين','Held alternatives across both prices')} · <bdi>{r.alternativesHeld} / {r.alternativesTotal}</bdi></p>
+  <p>{t('بنود الأولوية الأولى في قائمة الأدلة','Top-priority evidence items')} · {fmt(r.priorityActions)}</p>
+ </section>;
+}
+
 function DecisionSummary({file,t,fmt,download}){
  const h=file.holding,m=file.market,c=file.contribution;
  return <div data-testid="property-decision-summary">
+  {file.journey&&!file.integration.issues.length&&<Journey review={file.journey} {...{t,fmt}}/>}
   <DecisionConsistency key={file.decisionFingerprint} file={file} t={t}/>
   <p><bdi data-user-content="" translate="no">{file.propertyRef}</bdi> · {file.asOf}</p>
   <p>{t('المساحة المشتراة والتأجيرية بالمتر المربع','Acquired and rentable area in m²')} · {fmt(file.acquisitionArea)} / {fmt(h.rentableArea)}</p>

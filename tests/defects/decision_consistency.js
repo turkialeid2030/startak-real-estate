@@ -111,6 +111,38 @@ altered.decisionFingerprint=digest(altered);
 assert.equal(compareDecision(altered,a),'invalid');
 const prior=structuredClone(a);
 delete prior.liquidityReview;
+assert(auditDecision(prior).issues.includes("JOURNEY"));
+delete prior.journey;
 prior.decisionFingerprint=digest(prior);
 assert.equal(compareDecision(prior,a),'different');
 console.log('Property decision liquidity, evidence boundaries and native metric checks verified.');
+
+const {changeMarketScope}=require('../../src/lifecycle/property-journey');
+const market={location:'city',right:'freehold',value:{kind:'market',source:'REPORT-X',amount:1100000,date:s.asOf,readback:1100000,checkRef:'review-X'}};
+const checked=build({market});
+assert.equal(a.journey.report,'MISSING');
+assert.equal(checked.journey.report,'READ_BACK');
+assert.equal(build({market:{...market,value:{...market.value,readback:1}}}).journey.report,'CONFLICT');
+assert.equal(checked.journey.transactionAuthorized,false);
+assert.equal(compareDecision(checked,checked),'same');
+for(const edit of [
+ f=>f.journey.supportedSales++,
+ f=>f.market.evidenceActions.transactionAuthorized=true,
+ f=>f.sources.value.date='2020-01-01',
+ f=>f.market.audit.readback++,
+ f=>f.journey.report='MISSING'
+]){
+ const copy=structuredClone(checked);
+ edit(copy);
+ copy.decisionFingerprint=digest(copy);
+ assert.equal(compareDecision(copy,checked),'invalid');
+}
+for(const patch of [{location:'another city'},{right:'leasehold'}]){
+ const next=changeMarketScope(market,{...market,...patch,accessState:'yes',sales:[{matched:true,rightsConfirmed:true}]});
+ assert.equal(next.value.amount,market.value.amount);
+ assert.equal(next.value.readback,undefined);
+ assert.equal(next.value.source,'');
+ assert.equal(next.accessState,'');
+ assert.equal(next.sales[0].rightsConfirmed,false);
+ assert.equal(market.value.readback,1100000);
+}

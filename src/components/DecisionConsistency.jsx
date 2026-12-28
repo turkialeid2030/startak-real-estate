@@ -1,6 +1,7 @@
 import React,{useRef,useState} from 'react';
 const {compareDecision}=require('../lifecycle/decision-consistency');
 const labels={
+ JOURNEY:['تسلسل الأدلة وربطها بالعقار','Evidence and property binding'],
  LIQUIDITY:['فجوة السيولة','Liquidity gap'],
  IRR:['العائد الداخلي السنوي','Annual IRR'],
  ROUTING:['ربط المهام بالمحركات','Task to engine mapping'],

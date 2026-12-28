@@ -53,11 +53,17 @@ function auditDecision(file){
   if(equity)verify(Number.isFinite(v.loan)&&v.loan>=0&&near(add(project.cash[0],v.loan),equity.cash[0]),'DEBT');
  }
  try{
+  if(Object.hasOwn(file,'journey')){
+   try{
+    const summary=require('./property-journey').journey(file);
+    verify(fingerprint(summary)===fingerprint(file.journey)&&Object.hasOwn(file,'liquidityReview'),'JOURNEY');
+   }catch{issues.add('JOURNEY');}
+  }
   const routes=new Map(file.specialists.map(s=>[s.id,s]));
   verify(specialists.every(s=>routes.get(s.id)?.engine===s.engine),'ROUTING');
   verify(routes.size===16&&file.specialists.length===16&&file.specialists.every(s=>s.topic&&s.engine)&&
    file.market.evidenceActions.items.every(a=>a.agents.length&&a.agents.every(id=>routes.has(id))),'ROUTING');
-  verify(file.schema==='PROPERTY_DECISION_1'&&file.currency==='SAR'&&file.finalValue===null&&
+  verify(file.decision==='HOLD_NOT_AUTHORIZED'&&file.schema==='PROPERTY_DECISION_1'&&file.currency==='SAR'&&file.finalValue===null&&
     [file.transactionAuthorized,file.productionAuthorized,file.externalProviderCallAuthorized,file.sourceAuthenticated].every(v=>v===false),'AUTHORITY');
   const h=file.holding,years=h.annualCoverage.length;
   // Legacy exports predate the liquidity section. Verify it whenever present.

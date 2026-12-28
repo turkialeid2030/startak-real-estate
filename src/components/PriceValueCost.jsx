@@ -61,9 +61,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
      <input {...props} autoComplete="off" type={type} step="any" maxLength={160}/>}</label>;
   };
  }
- const field=row('subject',m,v=>change(
-  v.location===m.location&&v.right===m.right?v:{...v,...Object.fromEntries(['access','services','zoning'].flatMap(k=>['State','Source','Date'].map(s=>[k+s,'']))),value:v.value?.table?{...v.value,table:null,otherTable:null,readback:null,checkRef:null,cells:{}}:v.value,sales:sales.map(a=>({...a,matched:false,rightsConfirmed:false}))}
- ));
+ const field=row('subject',m,v=>change(require('../lifecycle/property-journey').changeMarketScope(m,v)));
  function amounts(f){
   return <>{f('amount',t('الإجمالي بالريال','Total SAR'),'number')}{f('source',t('مرجع الدليل','Evidence ID'))}
    {f('date',t('تاريخ القياس أو الصفقة','Effective or sale date'),'date')}</>;
@@ -73,6 +71,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   <p>{t('أدخل مبالغ الأصل لنفس الحق ويوم القياس. الفروق ليست أرباحًا. التكلفة المرجعية لا تُضاف إلى التدفقات.','Same subject rights and date. Differences are not profits. Reference cost stays outside cash flows.')}</p>
   <div className={grid}>{field('location',t('المدينة والحي','City and district'))}{field('right',t('الحق المقيم','Interest valued'))}
    {field('safety',t('خصم أمان من ميزانية الشراء % ضمن فروض الدراسة','Study purchase budget haircut %'),'number')}</div>
+  <p>{t('تغيير الموقع أو الحق يُبقي المبالغ مسودات ويلغي التواريخ والمراجع وقراءات التقرير. أعد توثيقها قبل المقارنة.','Changing location or interest retains draft amounts but clears their dates, references and report readings. Verify them again before comparison.')}</p>
   {['price','value','cost'].map(k=>{
    const item=m[k]||{};
    const set=v=>{
@@ -85,7 +84,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
     {k!=='value'&&f('kind',t('التصنيف','Category'),k==='price'?['offer','bid','sale']:['construction','replacement','total'])}
     {amounts(f)}</div>
     {k==='value'&&<section data-review-value="" className="rounded border border-teal-700 p-3">
-     <ReportAudit item={item} save={v=>update({value:{...v,kind:"market"}})} audit={r.audit} t={t} fmt={fmt}/>
+     <ReportAudit key={JSON.stringify([m.location,m.right,item.date])} item={item} save={v=>update({value:{...v,kind:"market"}})} audit={r.audit} t={t} fmt={fmt}/>
      <h5>{t('مطابقة التقييم قبل ترتيب البدائل','Reconcile valuation before ranking')}</h5>
      <p>{t('أعد القراءة من موضع مستقل كصورة الخلية مقابل النص. التعديل على القيمة أو مرجعها أو تاريخها يمسح المطابقة.','Read independently, e.g. cell image versus text. Editing value, source or date clears the check.')}</p>
      <div className={grid}>{f('readback',t('القراءة الثانية بالريال','Second reading in SAR'),'number')}{f('checkRef',t('مرجع القراءة الثانية','Second reading reference'))}</div>
