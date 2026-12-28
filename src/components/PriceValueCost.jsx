@@ -39,6 +39,9 @@ const text={
  notSale:['ليست صفقة منفذة','Not an executed sale'],date:['خارج الفترة السابقة','Outside prior window'],
  land:['أرض','Land'],commercial:['تجاري','Commercial'],complex:['مجمع','Complex'],warehouse:['مستودع','Warehouse'],
  hotel:['فندق','Hotel'],station:['محطة','Station'],
+ linked:['مجموعة صفقات مرتبطة مستبعدة','Linked transaction group excluded'],
+ linkInvalid:['راجع مرجع الارتباط','Check group reference'],
+ sameEvent:['تطابق التاريخ والمساحة والمبلغ. تحقق من استقلال الصفقتين','Same date, area and amount. Check independence'],
  saleLocation:['راجع موقع المقارنة','Check comparable location'],saleClass:['راجع فئة العقار','Check property class'],
  saleUse:['راجع الاستخدام','Check use'],saleRight:['راجع الحق العقاري','Check legal interest'],
  rightsRef:['أدخل مرجع مراجعة مستقلًا','Provide a distinct review reference'],
@@ -127,15 +130,23 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
      {f('saleUse',t('الاستخدام الموثق','Documented use'))}
      {f('saleRight',t('الحق العقاري للمقارنة','Comparable legal interest'))}
      {f('rightsRef',t('مرجع مراجعة الحقوق والخصائص','Rights and attributes review reference'))}
+     {f('linkRef',t('مرجع المجموعة المشتركة إن ثبت الارتباط','Shared group reference if linked'))}
      {f('rightsOn',t('تاريخ المراجعة','Review date'),'date')}
     </div>}
     <label className="block"><input type="checkbox" checked={!!s.rightsConfirmed} onChange={e=>set({...s,rightsConfirmed:e.target.checked})}/>
      {t('راجعت حق إعادة استخدام بيانات الصفقة','Reviewed rights to reuse this transaction')}</label>
     <label><input type="checkbox" checked={!!s.matched} onChange={e=>set({...s,matched:e.target.checked})}/>
      {t('راجعت تطابق الحي والنوع والاستخدام والحق','District, class, use and rights checked')}</label>
+    {r.proximity?.[i]&&<p data-proximity={i}>
+     {t('عمر البيع بالأيام','Days since sale')} {r.proximity[i].days} · {t('فرق المساحة','Area gap')} <bdi>{fmt(r.proximity[i].gapPct)}%</bdi> ·
+     {r.proximity[i].recent&&r.proximity[i].near?t('تقارب زمني ومساحي','Close in time and area'):
+      r.proximity[i].recent?t('تقارب زمني فقط','Close in time only'):r.proximity[i].near?t('تقارب مساحي فقط','Close in area only'):t('ضمن الحدود العامة فقط','Broad limits only')}
+    </p>}
     <button className="mx-3 underline" type="button" onClick={()=>update({sales:sales.filter((_,j)=>i!==j)})}>{t('إزالة','Remove')}</button>
    </fieldset>;
   })}
+  {r.detailed&&<p data-close-days="">{t('أيام بيع مختلفة خلال 180 يومًا وبفرق مساحة حتى 10%','Distinct sale dates within 180 days and 10% area gap')} · <bdi>{r.closeDays}</bdi>
+   {' '}{t('مقياس وصفي لا يغيّر الأوزان. تُستبعد المجموعة ذات المرجع المشترك والبيوع المتطابقة في التاريخ والمساحة والمبلغ احترازيًا.','Descriptive only. Weights stay unchanged. Shared group references and identical date, area and amount combinations are excluded pending review.')}</p>}
   <button type="button" data-add-sale="" className="underline" disabled={sales.length>=100} onClick={()=>update({sales:[...sales,{}]})}>{t('إضافة مقارنة','Add comparable')}</button>
   {metrics([['count',t('عدد المؤهلة','Eligible'),r.count],['q1',t('الربيع الأول ريال/م²','Q1 SAR/m²'),r.low],['q3',t('الربيع الثالث ريال/م²','Q3 SAR/m²'),r.high],
    ['ratio','Q3 / Q1',r.spread],['indic',t('وسيط سعر المتر × المساحة','Median rate × area'),r.datedIndication],['diff',t('القيمة ناقص المؤشر','Value less indication'),r.datedGap]],fmt)}

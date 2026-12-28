@@ -292,5 +292,20 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  }
  for(const rightsOn of ['','2025-02-27','2025-02-29'])assert.equal(assess({rightsOn}).count,4);
  assert.equal(assess({kind:'offer'}).checks[0],'notSale');
+ assert.equal(assess().closeDays,1);
+ assert.equal(assess({area:110,date:'2024-09-02'}).closeDays,2);
+ assert.deepEqual(assess({area:110,date:'2024-09-02'}).proximity[0],{days:180,gapPct:10,near:true,recent:true});
+ const far=assess({area:111,date:'2024-09-01'}).proximity[0];
+ assert(!far.near&&!far.recent);
+ assert.equal(assess({linkRef:'unknown'}).checks[0],'linkInvalid');
+ const linked=rows.map((s,i)=>({...s,linkRef:i===0?'Group-١':i===1?' group-1 ':''}));
+ assert.deepEqual(review({sales:linked}).checks.slice(0,2),['linked','linked']);
+ const same=assess({amount:rows[1].amount});
+ assert.deepEqual(same.checks.slice(0,2),['sameEvent','sameEvent']);
+ assert.equal(same.count,3);
+ assert.equal(same.proximity[0],null);
+ assert.equal(assess({amount:rows[1].amount,kind:'offer'}).checks[1],'eligible');
+ assert.equal(assess({amount:rows[1].amount,date:'2025-02-27'}).checks[1],'eligible');
+ assert.equal(review({sales:sourced}).proximity,null);
  console.log('Detailed sale scope, independent evidence reference and review chronology checked.');
 }

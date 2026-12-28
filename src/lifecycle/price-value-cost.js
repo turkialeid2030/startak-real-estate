@@ -41,7 +41,7 @@ function marketReview(x){
  // Keep old manual studies readable. Once detail is supplied, apply one
  // standard to the entire pool, including rows added after the review began.
  const dimensions={saleLocation:m.location,saleClass:x.kind,saleUse:x.use,saleRight:m.right};
- const fields=[...Object.keys(dimensions),'rightsRef','rightsOn'];
+ const fields=[...Object.keys(dimensions),'rightsRef','rightsOn','linkRef'];
  const detailed=m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
  const reserved=new Set([...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,
   m.value?.source,m.cost?.source,m.capRef,m.independenceRef].map(norm)]);
@@ -54,6 +54,19 @@ function marketReview(x){
   if(!(date(r.rightsOn)>=date(r.knownOn)&&date(r.knownOn)>=date(r.date)&&date(r.rightsOn)<asOf))return 'rightsOn';
   if(r.rightsConfirmed!==true)return 'rightsReview';
   return null;
+ }
+ // A declared group is not independent evidence. Matching economics
+ // are a review signal only, never proof that the parcels are identical.
+ const links=new Map(),events=new Map();
+ const event=r=>JSON.stringify([r.date,r.area,r.amount]);
+ if(detailed)for(const sale of list){
+  if(sale?.kind!=='sale')continue;
+  const group=norm(sale.linkRef);
+  if(group)links.set(group,(links.get(group)||0)+1);
+  if(positive(sale.area)&&positive(sale.amount)&&Number.isFinite(date(sale.date))){
+   const k=event(sale);
+   events.set(k,(events.get(k)||0)+1);
+  }
  }
  const rates=[];
  const checks=list.map(r=>{
@@ -69,6 +82,12 @@ function marketReview(x){
   const mismatch=discrepancy(r);
   if(mismatch)return mismatch;
   if(r.matched!==true||r.area/x.area<.75||r.area/x.area>1.25)return 'match';
+  if(detailed){
+   const group=norm(r.linkRef);
+   if(r.linkRef!=null&&(typeof r.linkRef!=='string'||(group&&!reference(group))))return 'linkInvalid';
+   if(links.get(group)>1)return 'linked';
+   if(events.get(event(r))>1)return 'sameEvent';
+  }
   const rate=r.amount/r.area;
   if(!positive(rate))return 'missing';
   rates.push(rate);
@@ -93,7 +112,16 @@ function marketReview(x){
   low:money(median(rates.slice(0,-1))*x.area),high:money(median(rates.slice(1))*x.area)
  };
  const gap=same?null:delta(price,value);
- const review={...boundary,detailed,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+ // A stricter diagnostic slice does not rescale the valuation weights.
+ const proximity=detailed?checks.map((status,i)=>{
+  if(status!=='eligible')return null;
+  const sale=list[i],days=(asOf-date(sale.date))/86400000;
+  const gapPct=Math.abs(sale.area-x.area)*100/x.area;
+  const near=gapPct<=10+1e-9,recent=days<=180;
+  return {days,gapPct,near,recent};
+ }):null;
+ const closeDays=new Set(proximity?.flatMap((v,i)=>v?.near&&v.recent?[list[i].date]:[]));
+ const review={...boundary,detailed,proximity,closeDays:detailed?closeDays.size:null,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
  return {...review,range:rangeReview(x,review)};
