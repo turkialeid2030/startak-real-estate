@@ -8,8 +8,21 @@ export function SaleInfluence({x,t,fmt}){
  if(!review.rows.length)return null;
  const number=v=>v==null?'—':fmt(v);
  const delta=v=>v===null?t('غير متاح بعد الاستبعاد','Unavailable after omission'):(v>0?'+':'')+number(v);
+ const {groups}=review;
+ const impact=(g,title)=><p data-omission="" key={g.indices.join('-')}>
+  {title} · {t('أرقام الصفقات','Sale numbers')} <bdi>{g.indices.map(i=>i+1).join(', ')}</bdi>
+  {' · '}{t('المتبقي','Remaining')} {g.remaining} · {g.reason==='thin'?t('أقل من خمس صفقات','Under five sales'):
+   g.reason==='wide'?t('تشتت مرتفع','High dispersion'):<bdi>{delta(g.delta)} {t('ريال','SAR')}</bdi>}
+ </p>;
  return <details data-testid="sale-influence" className="my-3 rounded-lg border border-teal-700 p-3 text-sm">
   <summary>{t('أثر كل صفقة وتسويات المقارنات','Sale influence and adjustments')}</summary>
+  <details data-group-impact="" className="my-2 rounded border border-teal-700 p-2">
+   <summary>{t('حساسية المؤشر للشواذ والمشروعات','Sensitivity to outliers and projects')}</summary>
+   <p>{t('التغير عن وسيط جميع المقارنات المؤهلة قبل التسويات. نختبر حذف الشواذ معًا ثم حذف كل مشروع أكبر على حدة عند التعادل. لا تتغير المدخلات أو القيمة الأساسية.','Change from the full eligible median before adjustments. Omit all outliers together, then each tied largest project separately. Inputs and baseline stay unchanged.')}</p>
+   <div data-outliers="">{groups.outliers?impact(groups.outliers,t('استبعاد الشواذ','Omit outliers')):t('لم تُرصد شواذ بقاعدة المدى الربيعي','No outliers under the interquartile rule')}</div>
+   <div data-projects="">{groups.missing>0?<p>{t('تعلّق اختبار المشروع. مراجع ناقصة أو غير صالحة','Project test withheld. Missing or invalid references')} · {groups.missing}</p>:
+    groups.projects.length?groups.projects.map(g=>impact(g,t('استبعاد مشروع','Omit project'))):t('لا يوجد مشروع متكرر','No repeated project')}</div>
+  </details>
   <p>{t('تتقدم الصفقة إذا قل عدد الصفقات التي تتفوق عليها في الحداثة وقرب المساحة معًا. الترتيب لا يغيّر وزن الوسيط.','Fewer sales that are at least as recent and as close in size, with one strict advantage, rank first. Median weights stay unchanged.')}</p>
   <p>{t('الأثر بالريال هو المؤشر بعد حذف الصفقة ناقص المؤشر قبل حذفها. يلزم بقاء خمس صفقات واجتياز فحص التشتت.','Impact in SAR is the indication after omission minus the original. Five remaining sales and acceptable dispersion are required.')}</p>
   <p>{t('سيناريو مؤقت للمراجعة فقط. أدخل نسبًا موقعة من سعر المتر الأصلي ومرجعًا مستقلًا وتاريخ إتاحة قبل القياس. لا ينتقل إلى القرار أو التصدير. تعديل بيانات المقارنة أو النطاق يمسحه.','Temporary review only. Enter signed percentages of the original rate with independent references available before valuation. Excluded from decisions and exports. Changes to sales or scope clear the scenario.')}</p>

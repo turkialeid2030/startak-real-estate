@@ -203,6 +203,8 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(saleInfluence(x).rows.length,0);
  const audit=test({time:ref});
  assert.equal(audit.base,1150);
+ assert.equal(audit.groups.outliers.delta,-50);
+ assert.equal(audit.groups.missing,6);
  assert.equal(audit.scenario,1205);
  assert.equal(audit.rows[0].removalDelta,50);
  assert.equal(audit.rows[5].removalDelta,-50);
@@ -324,4 +326,26 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(review({sales:sourced}).cluster,null);
  assert.equal(review({location:'City/ أخرى',sales:rows.map(r=>({...r,saleLocation:'City/ أخرى'}))}).count,0);
  console.log('Detailed sale scope, independent evidence reference and review chronology checked.');
+}
+
+{
+ const {saleInfluence}=require('../../src/lifecycle/sale-influence');
+ const salesByProject=[90,95,98,100,102,105,110,160,170].map((amount,i)=>({...sourced[0],
+  amount,propertyRef:'asset-'+i,source:'trade-'+i,projectRef:['AA','aa','CC','DD','EE','FF','GG','BB','bb'][i],
+  saleLocation:market.location,saleClass:x.kind,saleUse:x.use,saleRight:market.right,rightsRef:'record-'+i,rightsOn:'2025-02-28'}));
+ const run=list=>saleInfluence({...x,market:{...market,sales:list}});
+ const a=run(salesByProject),b=run(salesByProject.slice().reverse());
+ assert.deepEqual(a.groups.outliers,{indices:[7,8],remaining:7,reason:null,delta:-2});
+ assert.equal(a.groups.projects.length,2);
+ assert.deepEqual(a.groups.projects.map(g=>g.delta),[3,-2]);
+ assert.deepEqual(b.groups.projects.map(g=>g.delta),[-2,3]);
+ const partial=run(salesByProject.map((r,i)=>i?r:{...r,projectRef:'unknown'}));
+ assert.equal(partial.groups.missing,1);
+ assert.equal(partial.groups.projects.length,0);
+ assert.equal(partial.base,a.base);
+ assert.equal(run(salesByProject.slice(0,6)).groups.projects[0].reason,'thin');
+ const wide=run(salesByProject.map((r,i)=>({...r,amount:[10,11,80,90,95,96,98,100,101][i],projectRef:i>=7?'ZZ':'single-'+i})));
+ assert.equal(wide.groups.projects[0].reason,'wide');
+ assert.equal(wide.groups.projects[0].delta,null);
+ console.log('Joint outliers, tied project omissions, missing coverage and dispersion verified.');
 }

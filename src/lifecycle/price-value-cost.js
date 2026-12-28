@@ -171,4 +171,4 @@ function decision(x,p,r,market){
   exitBreakEven,
   holds:[...holds,'review']};
 }
-module.exports={marketReview,decision};
+module.exports={marketReview,decision,validProjectRef:reference};

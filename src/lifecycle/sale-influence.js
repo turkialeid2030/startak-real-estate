@@ -1,5 +1,5 @@
 'use strict';
-const {marketReview}=require('./price-value-cost');
+const {marketReview,validProjectRef}=require('./price-value-cost');
 const {median}=require('../market/instant-market-study');
 const {key,dated,ref}=require('./study-scope');
 const {money,moneyAdd}=require('../engines/financial/precision');
@@ -28,6 +28,30 @@ function distribution(rows,field,area){
  const fence=1.5*(high-low);
  return {value:high/low>=2?null:money(median(rates)*area),
   unusual:v=>v<low-fence||v>high+fence};
+}
+// Use the original eligible pool and its fixed fences. Each scenario starts
+// from that pool; never trim iteratively or choose one project to break a tie.
+function groupImpact(x,rows,review){
+ const omit=group=>{
+  const rest=rows.filter(row=>!group.includes(row));
+  const result=rest.length>=5?distribution(rest,'rate',x.area).value:null;
+  return {indices:group.map(r=>r.index),remaining:rest.length,
+   reason:rest.length<5?'thin':result===null?'wide':null,
+   delta:result===null?null:moneyAdd(result,-review.datedIndication)};
+ };
+ const unusual=rows.filter(row=>row.unusual);
+ const groups=new Map();
+ let missing=0;
+ for(const row of rows){
+  const project=x.market.sales[row.index].projectRef;
+  if(!validProjectRef(project)){missing++;continue;}
+  const id=key(project);
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(row);
+ }
+ const largest=Math.max(0,...Array.from(groups.values(),g=>g.length));
+ const projects=missing||largest<2?[]:Array.from(groups.values()).filter(g=>g.length===largest).map(omit);
+ return {outliers:unusual.length?omit(unusual):null,missing,projects};
 }
 function saleInfluence(x,edits={}){
  const review=marketReview(x);
@@ -58,8 +82,9 @@ function saleInfluence(x,edits={}){
   row.removalDelta=impact('rate',review.datedIndication);
   row.scenarioRemovalDelta=impact('adjusted',candidate?.value);
  }
+ const groups=groupImpact(x,rows,review);
  rows.sort((a,b)=>a.dominatedBy-b.dominatedBy||a.sizeGap-b.sizeGap||a.days-b.days||a.index-b.index);
- return {...boundary,rows,base:review.datedIndication,scenario:candidate?.value??null,
+ return {...boundary,rows,groups,base:review.datedIndication,scenario:candidate?.value??null,
   wide:candidate?.value===null};
 }
 module.exports={saleInfluence,factors};
