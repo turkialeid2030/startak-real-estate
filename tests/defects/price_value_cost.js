@@ -239,6 +239,8 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(v.methods.cost.valueSar,1000);
  assert.deepEqual(v.methods.bounds,{low:1000,high:1010});
  assert.equal(v.finalValue,null);assert.equal(v.transactionAuthorized,false);
+ for(const to of ['0','5',5])assert(Math.abs(calibrated({factor:'age',from:'10',to}).pairs.coefficient-1)<1e-8);
+ for(const to of ['','10','010','-1','501',null,'1.5'])assert.equal(calibrated({factor:'age',from:'10',to}).pairs.coefficient,null);
  assert.equal(calibrated({confirmed:false}).pairs.coefficient,null);
  for(const patch of [{source:'SALE-٠'},{a:1},{date:asOf},{source:'pair-2'},{b:2}])
   assert.equal(calibrated({pairs:[{...p.pairs[0],...patch},...p.pairs.slice(1)]}).pairs.coefficient,null);

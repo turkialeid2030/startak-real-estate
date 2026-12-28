@@ -25,7 +25,14 @@ function weighted(rows,area){
 function paired(x,rows,p){
  const held=reason=>({reason,coefficient:null});
  if(!p||!factors.includes(p.factor)||p.confirmed!==true||!Array.isArray(p.pairs)||p.pairs.length<3||
-  p.pairs.length>50||!ref(p.from)||!ref(p.to)||key(p.from)===key(p.to))return held('scope');
+  p.pairs.length>50)return held('scope');
+ const levels=[p.from,p.to];
+ if(p.factor==='age'||p.factor==='size'){
+  const valid=v=>(typeof v==='string'||typeof v==='number')&&(p.factor==='age'?
+   /^\d{1,3}$/.test(String(v))&&Number(v)<=500:
+   /^\d+(?:\.\d+)?$/.test(String(v))&&Number(v)>0&&Number(v)<=1e12);
+  if(!levels.every(valid)||Number(p.from)===Number(p.to))return held('scope');
+ }else if(!levels.every(v=>key(v)&&/[\p{L}\p{N}]/u.test(key(v)))||key(p.from)===key(p.to))return held('scope');
  const rates=new Map(rows.map(r=>[r.index,r]));
  const used=new Set(),references=new Set(x.market.sales.map(s=>key(s?.source))),changes=[];
  for(const pair of p.pairs){
@@ -39,8 +46,6 @@ function paired(x,rows,p){
   if(a.unusual||b.unusual)return held('outlier');
   if(p.factor==='time'?(first.date!==p.from||second.date!==p.to||first.date>=second.date):first.date!==second.date)return held('date');
   if(p.factor==='size'?(first.area!==Number(p.from)||second.area!==Number(p.to)||first.area===second.area):first.area!==second.area)return held('size');
-  if(p.factor==='age'&&![p.from,p.to].every(v=>/^\d{1,3}$/.test(v)&&Number(v)<=500))return held('scope');
-  if(p.factor==='age'&&Number(p.from)===Number(p.to))return held('scope');
   const change=100*(b.rate/a.rate-1);
   if(Math.abs(change)>20+1e-9)return held('material');
   changes.push(change);
