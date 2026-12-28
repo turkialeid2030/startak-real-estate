@@ -16,16 +16,19 @@ function benchmark(id,reference,responses){
  assertPlainJson(reference);assertPlainJson(responses);
  const {agent,models}=catalog(id);
  const token=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(x);
+ // Keep answer keys out of response rows and provider output out of labels.
+ const fields=(row,keys)=>row&&Object.keys(row).every(k=>keys.includes(k));
+ check(fields(reference,['agent','task','referenceId','dataClass','cases']));
  check(reference.agent===id&&reference.task===agent.task&&token(reference.referenceId)&&
    reference.dataClass===DATA_CLASS.PUBLIC_SYNTHETIC&&Array.isArray(reference.cases)&&
-   reference.cases.length>0&&reference.cases.length<=2000&&reference.cases.every(c=>token(c.id))&&
+   reference.cases.length>0&&reference.cases.length<=2000&&reference.cases.every(c=>fields(c,['id','expected'])&&token(c.id))&&
    new Set(reference.cases.map(c=>c.id.toLowerCase())).size===reference.cases.length);
  check(Array.isArray(responses)&&responses.length>=2&&responses.length<=models.length);
  const runs=responses.map(r=>{
   const m=models.find(x=>x.id===r.modelId&&x.matched);
   check(m&&r.referenceId===reference.referenceId&&r.agent===id&&
-    (!m.revision||r.revision===m.revision)&&Array.isArray(r.outputs)&&
-    r.outputs.every(o=>o.costMicros===0)&&Object.keys(r).every(k=>
+    (m.revision?r.revision===m.revision:!Object.hasOwn(r,'revision'))&&Array.isArray(r.outputs)&&
+    r.outputs.every(o=>fields(o,['id','answer','confidence','costMicros'])&&o.costMicros===0)&&Object.keys(r).every(k=>
      ['agent','referenceId','modelId','revision','outputs'].includes(k)));
   return {...r,task:agent.task,cases:reference.cases,dataClass:reference.dataClass};
  });

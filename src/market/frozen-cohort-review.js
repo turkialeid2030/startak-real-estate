@@ -4,6 +4,7 @@
 const {propertyKey,errorAt,summarize}=require('./paired-errors');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {wilson95,intervalSummary,researchTargets}=require('./field-intervals');
+const {isPlainJson}=require('../validation/plain-json-boundary');
 const {createHash}=require('node:crypto');
 const check=ok=>{if(!ok)throw Error('COHORT_EVIDENCE_INCOMPLETE');};
 function ref(s){
@@ -14,11 +15,16 @@ function ref(s){
 }
 const amount=n=>Number.isFinite(n)&&n>0&&n<=1e13&&Math.round(n*100)/100===n;
 const day=s=>typeof s==='string'&&s.length===10&&Number.isFinite(strictCalendarDateMs(s));
-function freezeCohort({revision,rows,trainingRefs,closedRefs}){
+function freezeCohort(input){
+ // Prevent labels hidden alongside predictions or omitted by serialization.
+ check(input&&isPlainJson(input)&&Object.keys(input).sort().join(',')==='closedRefs,revision,rows,trainingRefs');
+ const {revision,rows,trainingRefs,closedRefs}=input;
  check(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision));
  check(Array.isArray(rows)&&rows.length===100&&Array.isArray(trainingRefs)&&trainingRefs.length>0);
  check(Array.isArray(closedRefs)&&closedRefs.length>=100&&new Set(closedRefs.map(ref)).size===closedRefs.length);
- const occupied=new Set([...trainingRefs,...closedRefs].map(ref)),transactions=new Set();
+ const training=trainingRefs.map(ref),closed=closedRefs.map(ref);
+ const occupied=new Set([...training,...closed]),transactions=new Set();
+ check(occupied.size===training.length+closed.length);
  let category;
  const normalized=Array.from(rows,r=>{
   check(r&&Object.keys(r).every(k=>['propertyRef','transactionRef','assetType','rightType','city','district',
@@ -42,7 +48,7 @@ function freezeCohort({revision,rows,trainingRefs,closedRefs}){
   }
   return slot;
  });
- const manifest=[revision,normalized,trainingRefs.map(ref).sort(),closedRefs.map(ref).sort()];
+ const manifest=[revision,normalized,training.sort(),closed.sort()];
  return createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
 }
 // Validate the independently held outcome against the frozen segment.
@@ -55,7 +61,7 @@ function outcomeMatches(r,l){
   l.reuseRightsVerified===true&&amount(l.executedPriceSar));
 }
 function reviewCohort(input,witnessDigest,labels){
- check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100);
+ check(freezeCohort(input)===witnessDigest&&Array.isArray(labels)&&labels.length===100&&isPlainJson(labels));
  const keyed=new Map(labels.map(l=>[ref(l.transactionRef),l]));
  check(keyed.size===100);
  const errors=[],exclusions={},intervals=[];

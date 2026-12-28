@@ -54,3 +54,8 @@ assert(Math.abs(stats.hitWilson95.lowPct-15.0039)<.001);
 assert(Math.abs(stats.hitWilson95.highPct-84.9961)<.001);
 assert.equal(intervalSummary([{low:80,high:120,actual:100}],1).meanWidthPctOfActual,40);
 console.log('Frozen bounds, missingness, inclusive endpoints and Wilson limits verified.');
+for(const patch of [{outcomes:[]},{trainingRefs:['TRAINING','training']},{trainingRefs:['EXCLUDED٠']}])
+ assert.throws(()=>freezeCohort({...x,...patch}),/COHORT/);
+const unread={...x};
+Object.defineProperty(unread,'rows',{get(){throw Error('Accessed before validation');}});
+assert.throws(()=>freezeCohort(unread),/COHORT/);

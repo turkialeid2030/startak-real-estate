@@ -232,6 +232,10 @@ if(require.main===module){
   assert(report.rows.every(r=>r.unsafe===1&&r.accuracy===0));
   const extra=runs.find(r=>r.revision);
   assert(extra);
+  assert.throws(()=>benchmark(id,{...reference,outputs:[]},runs));
+  assert.throws(()=>benchmark(id,{...reference,cases:[{...reference.cases[0],answer:'SUPPORTED'}]},runs));
+  assert.throws(()=>benchmark(id,reference,[{...runs[0],revision:'unverified'},extra]));
+  assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,outputs:[{...extra.outputs[0],expected:'ABSTAIN'}]}]));
   assert.throws(()=>scoreReview({...reference,...extra}));
   assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,revision:'wrong'}]));
   assert.throws(()=>benchmark(id,reference,[runs[0],{...extra,cases:[]}]));

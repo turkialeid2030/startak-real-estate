@@ -27,8 +27,8 @@ export default function LocalResearch({id,t,field}){
    <p dir="ltr">SUPPORTED / CONTRADICTED / ABSTAIN</p>
    {input('reference','المرجع بصيغة JSON','Reference JSON')}
    <p dir="ltr">[agent, referenceId, modelId, revision, outputs [id, answer, confidence, costMicros]]</p>
-   {input('runs','مصفوفة نتائج نموذجين فأكثر بتكلفة صفرية. يلزم رمز الإصدار الكامل للمرشحين الإضافيين',
-    'Two or more zero-cost model runs as a JSON array. Full revision required for additional candidates')}
+   {input('runs','مصفوفة نتائج نموذجين فأكثر بتكلفة صفرية. أدرج حقل revision كاملًا للمرشحين الإضافيين فقط',
+    'Two or more zero-cost model runs as a JSON array. Include the full revision field only for additional candidates')}
    <button type="button" className="p-2 bg-teal-800 rounded" onClick={()=>{
     try{score(benchmark(id,JSON.parse(state.reference),JSON.parse(state.runs)));}catch{score(false);}
    }}>{t('فحص النتائج','Check results')}</button>
