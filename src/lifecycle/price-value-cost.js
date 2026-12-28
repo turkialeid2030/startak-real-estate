@@ -38,15 +38,36 @@ function marketReview(x){
   for(const [map,k] of [[refs,norm(r?.source)],[parcels,norm(r?.propertyRef)]])
    map.set(k,(map.get(k)||0)+1);
  }
+ // Keep old manual studies readable. Once detail is supplied, apply one
+ // standard to the entire pool, including rows added after the review began.
+ const dimensions={saleLocation:m.location,saleClass:x.kind,saleUse:x.use,saleRight:m.right};
+ const fields=[...Object.keys(dimensions),'rightsRef','rightsOn'];
+ const detailed=m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
+ const reserved=new Set([...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,
+  m.value?.source,m.cost?.source,m.capRef,m.independenceRef].map(norm)]);
+ function discrepancy(r){
+  if(!detailed)return null;
+  for(const [field,expected] of Object.entries(dimensions)){
+   if(!reference(r[field])||norm(r[field])!==norm(expected))return field;
+  }
+  if(!reference(r.rightsRef)||reserved.has(norm(r.rightsRef)))return 'rightsRef';
+  if(!(date(r.rightsOn)>=date(r.knownOn)&&date(r.knownOn)>=date(r.date)&&date(r.rightsOn)<asOf))return 'rightsOn';
+  if(r.rightsConfirmed!==true)return 'rightsReview';
+  return null;
+ }
  const rates=[];
  const checks=list.map(r=>{
   if(!scope||!positive(x.area))return 'scope';
   if(r?.kind!=='sale')return 'notSale';
   if(!reference(r.source)||!reference(r.propertyRef)||!positive(r.amount)||!positive(r.area))return 'missing';
   if(norm(r.propertyRef)===norm(x.propertyRef)||norm(r.source)===norm(m.price?.source))return 'self';
+  if(detailed&&(norm(r.source)===norm(x.propertyRef)||norm(r.propertyRef)===norm(m.price?.source)))return 'self';
+  if(detailed&&(parcels.has(norm(r.source))||refs.has(norm(r.propertyRef))))return 'duplicate';
   if(refs.get(norm(r.source))!==1||parcels.get(norm(r.propertyRef))!==1)return 'duplicate';
   const age=(asOf-date(r.date))/86400000;
   if(!(age>0&&age<=365))return 'date';
+  const mismatch=discrepancy(r);
+  if(mismatch)return mismatch;
   if(r.matched!==true||r.area/x.area<.75||r.area/x.area>1.25)return 'match';
   const rate=r.amount/r.area;
   if(!positive(rate))return 'missing';
@@ -72,7 +93,7 @@ function marketReview(x){
   low:money(median(rates.slice(0,-1))*x.area),high:money(median(rates.slice(1))*x.area)
  };
  const gap=same?null:delta(price,value);
- const review={...boundary,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+ const review={...boundary,detailed,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
  return {...review,range:rangeReview(x,review)};

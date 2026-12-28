@@ -37,6 +37,13 @@ const text={
  duplicate:['تكرار العقار أو الصفقة','Duplicate property or trade'],missing:['بيانات ناقصة أو غير صالحة','Missing or invalid data'],
  self:['الأصل أو الصفقة محل الدراسة','Subject or own transaction'],size:['راجع القائمة بحد ١٠٠ صف','Check list, maximum 100 rows'],
  notSale:['ليست صفقة منفذة','Not an executed sale'],date:['خارج الفترة السابقة','Outside prior window'],
+ land:['أرض','Land'],commercial:['تجاري','Commercial'],complex:['مجمع','Complex'],warehouse:['مستودع','Warehouse'],
+ hotel:['فندق','Hotel'],station:['محطة','Station'],
+ saleLocation:['راجع موقع المقارنة','Check comparable location'],saleClass:['راجع فئة العقار','Check property class'],
+ saleUse:['راجع الاستخدام','Check use'],saleRight:['راجع الحق العقاري','Check legal interest'],
+ rightsRef:['أدخل مرجع مراجعة مستقلًا','Provide a distinct review reference'],
+ rightsOn:['وثّق المراجعة من تاريخ إتاحة الصفقة وقبل القياس','Review on or after availability and before valuation'],
+ rightsReview:['أكد حق الاستخدام بعد المراجعة','Confirm reuse rights after review'],
  match:['المطابقة أو المساحة غير مقبولة','Mismatch or area outside range'],eligible:['مؤهلة حسابيًا','Eligible for calculation'],
  safety:['راجع نسبة الأمان','Check safety haircut'],limit:['ينقص سقف التفاوض','Negotiation limit missing'],
  hurdle:['العائد المطلوب غير متحقق بسعر موجب مفترض','Hurdle not met at positive assumed price'],
@@ -105,12 +112,23 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   {metrics([['gap',t('السعر ناقص القيمة','Price less value'),r.priceGap],['premium',t('الفرق من القيمة %','Gap / value %'),r.premiumPct],
    ['vc',t('القيمة ناقص التكلفة','Value less cost'),r.valueCost],['pc',t('السعر ناقص التكلفة','Price less cost'),r.priceCost]],fmt)}
   <p>{t('مؤشر بحثي فقط. يلزم خمس صفقات فريدة خلال ٣٦٥ يومًا قبل القياس بمساحة ضمن ±٢٥٪. يُحجب عند التكرار أو بلوغ نسبة الربيع الأعلى للأدنى ضعفين.','Research only. Five unique sales in prior 365 days, area ±25%. Suppressed on duplicates or Q3/Q1 ≥ 2.')}</p>
+  {r.detailed?<p data-detailed-sales="">{t('تدقيق تفصيلي لكل المبيعات. تُستبعد الصفقة عند نقص الحقول أو اختلافها. المطابقة نصية ولا تصادق على المستند.','Detailed review of all sales. Missing or conflicting fields exclude a sale. Text matching does not authenticate documents.')}</p>:
+   <div><p>{t('مطابقة يدوية فقط. تفعيل التدقيق يتطلب إعادة التأكيد لكل صفقة في الدراسة.','Manual matching only. Enabling detailed review requires reconfirming every sale in this study.')}</p>
+    <button type="button" className="underline" data-detail-sales="" onClick={()=>update({detailedSales:true,sales:sales.map(s=>({...s,matched:false,rightsConfirmed:false}))})}>{t('تفعيل تدقيق الخصائص والحقوق','Enable attribute and rights review')}</button></div>}
   {sales.map((s,i)=>{
    const set=v=>update({sales:sales.map((a,j)=>i===j?v:a)});
    const f=row(i,s,v=>set({...v,matched:false,rightsConfirmed:false}));
    return <fieldset key={i} className="border-t py-2"><legend>{i+1} · {label(r.checks[i])}</legend>
     <div className={grid}>{f('kind',t('النوع','Type'),['sale','offer'])}{f('propertyRef',t('مرجع العقار','Property ID'))}
      {f('area',t('المساحة م²','Area m²'),'number')} {amounts(f)}{f('knownOn',t('تاريخ إتاحة الدليل','Evidence available on'),'date')}</div>
+    {r.detailed&&s.kind==='sale'&&<div className={grid}>
+     {f('saleLocation',t('موقع المقارنة كما في الدليل','Documented location'))}
+     {f('saleClass',t('فئة المقارنة','Comparable class'),['land','warehouse','hotel','station','complex','commercial'])}
+     {f('saleUse',t('الاستخدام الموثق','Documented use'))}
+     {f('saleRight',t('الحق العقاري للمقارنة','Comparable legal interest'))}
+     {f('rightsRef',t('مرجع مراجعة الحقوق والخصائص','Rights and attributes review reference'))}
+     {f('rightsOn',t('تاريخ المراجعة','Review date'),'date')}
+    </div>}
     <label className="block"><input type="checkbox" checked={!!s.rightsConfirmed} onChange={e=>set({...s,rightsConfirmed:e.target.checked})}/>
      {t('راجعت حق إعادة استخدام بيانات الصفقة','Reviewed rights to reuse this transaction')}</label>
     <label><input type="checkbox" checked={!!s.matched} onChange={e=>set({...s,matched:e.target.checked})}/>

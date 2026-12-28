@@ -271,3 +271,26 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(JSON.stringify(study),before);
  console.log('Pair isolation, weighted median and three-method cost reconciliation verified.');
 }
+
+{
+ const rows=sourced.map((s,i)=>({...s,saleLocation:' DISTRICT ',saleClass:'land',saleUse:x.use,
+  saleRight:market.right,rightsRef:'review-'+i,rightsOn:s.knownOn}));
+ const assess=(patch={},extra={})=>review({sales:[{...rows[0],...patch},...rows.slice(1)],...extra});
+ assert.equal(assess().datedIndication,1000);
+ assert.equal(assess().detailed,true);
+ assert.equal(review({sales:sourced}).detailed,false);
+ assert.equal(review({sales:sourced,detailedSales:true}).count,0);
+ assert.equal(assess({}, {sales:[rows[0],...sourced.slice(1)]}).count,1);
+ for(const [reason,patch] of Object.entries({
+  saleLocation:{saleLocation:'elsewhere'},saleClass:{saleClass:'warehouse'},saleUse:{saleUse:'other'},
+  saleRight:{saleRight:'lease'},rightsRef:{rightsRef:'TRANSFER-٠'},rightsOn:{rightsOn:asOf},
+  rightsReview:{rightsConfirmed:false},duplicate:{source:'asset-١'},self:{source:x.propertyRef}
+ })){
+  const result=assess(patch);
+  assert.equal(result.checks[0],reason);
+  assert.equal(result.datedIndication,null);
+ }
+ for(const rightsOn of ['','2025-02-27','2025-02-29'])assert.equal(assess({rightsOn}).count,4);
+ assert.equal(assess({kind:'offer'}).checks[0],'notSale');
+ console.log('Detailed sale scope, independent evidence reference and review chronology checked.');
+}
