@@ -1,3 +1,4 @@
+import {Confidence,Quality} from './IndicatorQuality';
 import DecisionConsistency from './DecisionConsistency';
 import React,{useState} from 'react';
 import {PriceValueCost,Decision} from './PriceValueCost';
@@ -151,6 +152,7 @@ function Results({r,x,p,t,fmt,irr,record}){
 
 function UseScreen({report,plans,t,fmt}){
  const labels={
+  incomeQuality:t('بيانات مؤشر الإيجار المرتبط غير كافية','Insufficient linked rent evidence'),
   salesHold:t('راجع أهلية الصفقات وحق الاستخدام والتواريخ','Review sale eligibility, reuse and dates'),
   siteHold:t('تحقق من قيد الموقع أو الاستعمال','Resolve site or use restriction'),
   rangeHold:t('راجع سقف الشراء وأدلة النطاق','Review the acquisition ceiling and evidence'),
@@ -199,6 +201,11 @@ function DecisionSummary({file,t,fmt,download}){
  const h=file.holding,m=file.market,c=file.contribution;
  return <div data-testid="property-decision-summary">
   {file.journey&&!file.integration.issues.length&&<Journey review={file.journey} {...{t,fmt}}/>}
+  {m.confidence&&!file.integration.issues.length&&<>
+   <Confidence value={m.confidence} t={t}/>
+   {m.indicator&&<><p>{m.indicator.segment.join(' · ')} · {m.indicator.period.replace('-Q',' / ')}</p>
+    <Quality value={m.indicator} t={t}/></>}
+  </>}
   <DecisionConsistency key={file.decisionFingerprint} file={file} t={t}/>
   <p><bdi data-user-content="" translate="no">{file.propertyRef}</bdi> · {file.asOf}</p>
   <p>{t('المساحة المشتراة والتأجيرية بالمتر المربع','Acquired and rentable area in m²')} · {fmt(file.acquisitionArea)} / {fmt(h.rentableArea)}</p>

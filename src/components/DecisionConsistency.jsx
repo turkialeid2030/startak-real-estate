@@ -1,6 +1,7 @@
 import React,{useRef,useState} from 'react';
 const {compareDecision}=require('../lifecycle/decision-consistency');
 const labels={
+ QUALITY:['جودة مؤشرات السوق','Market indicator quality'],
  JOURNEY:['تسلسل الأدلة وربطها بالعقار','Evidence and property binding'],
  LIQUIDITY:['فجوة السيولة','Liquidity gap'],
  IRR:['العائد الداخلي السنوي','Annual IRR'],

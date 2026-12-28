@@ -1,4 +1,6 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
+import {Quality} from './IndicatorQuality';
+const {qualityIndex}=require('../reporting/indicator-quality');
 import RentalComplianceScreen from './RentalComplianceScreen.jsx';
 import {useAppraisalReviewSession} from './AppraisalReviewSessionContext.jsx';
 const {evaluatePersonalReportExport,assertPersonalReportExportAllowed}=require('../market/appraisal-report-export-gate');
@@ -43,13 +45,14 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  useEffect(()=>{if(!publicManifest||!publicPeriod)return;const controller=new AbortController();setPublicRows(null);setPublicError(false);
  const files=publicManifest.files.filter(f=>f.year+'-Q'+f.quarter===publicPeriod);
  Promise.all(files.map(async f=>{const response=await fetch(publicRoot+f.filename,{signal:controller.signal,credentials:'same-origin'});if(!response.ok)throw Error('PUBLIC_DATA');const rows=parsePublicRentCsv(await response.text());if(rows.length!==f.rows||rows.some(r=>r.year!==f.year||r.quarter!==f.quarter))throw Error('PUBLIC_SCOPE');return rows.map(r=>({...r,sourceFilename:f.filename,sourcePath:f.sourcePath}));})).then(batches=>{if(!controller.signal.aborted)setPublicRows(batches.flat());}).catch(()=>{if(!controller.signal.aborted)setPublicError(true);});return ()=>controller.abort();},[publicRoot,publicManifest,publicPeriod]);
+ const quality=useMemo(()=>publicRows&&qualityIndex(publicRows),[publicRows]);
  const publicMatches=useMemo(()=>selectPublicRents(publicRows||[],state.city,state.district),[publicRows,state.city,state.district]);
  const [trendScope,setTrendScope]=useState(null),[trendResult,setTrendResult]=useState(null),[trendError,setTrendError]=useState(false),[aggregateForecast,setAggregateForecast]=useState(null);
- const trendActive=trendScope&&trendScope.inputCity===state.city&&trendScope.inputDistrict===state.district;
+ const trendActive=publicRows&&trendScope&&trendScope.period===publicPeriod&&trendScope.inputCity===state.city&&trendScope.inputDistrict===state.district;
  useEffect(()=>{if(!trendActive||!publicManifest)return;const controller=new AbortController();
  setTrendResult(null);setTrendError(false);setAggregateForecast(null);
- const files=publicManifest.files.filter(f=>f.region.toLowerCase()===trendScope.regionId);
- Promise.all(files.map(async f=>{const r=await fetch(publicRoot+f.filename,{signal:controller.signal,credentials:'same-origin'});if(!r.ok)throw Error('TREND_FILE');const rows=parsePublicRentCsv(await r.text());if(rows.length!==f.rows||rows.some(x=>x.year!==f.year||x.quarter!==f.quarter))throw Error('TREND_SCOPE');return rows;})).then(batches=>{if(!controller.signal.aborted){const data=batches.flat(),series=buildRentalTrend(data,trendScope);setTrendResult(series);const last=series.at(-1);if(last){const [y,q]=last.period.split('-Q').map(Number);const year=q===4?y+1:y,quarter=q===4?1:q+1;setAggregateForecast(forecastAggregate(data,trendScope,{year,quarter,metric:'reportedRentPerSqmSar'}));}}}).catch(()=>{if(!controller.signal.aborted)setTrendError(true);});return ()=>controller.abort();},[publicRoot,publicManifest,trendScope,trendActive]);
+ const files=publicManifest.files.filter(f=>f.region.toLowerCase()===trendScope.regionId&&f.year+'-Q'+f.quarter<=publicPeriod);
+ Promise.all(files.map(async f=>{const r=await fetch(publicRoot+f.filename,{signal:controller.signal,credentials:'same-origin'});if(!r.ok)throw Error('TREND_FILE');const rows=parsePublicRentCsv(await r.text());if(rows.length!==f.rows||rows.some(x=>x.year!==f.year||x.quarter!==f.quarter))throw Error('TREND_SCOPE');return rows;})).then(batches=>{if(!controller.signal.aborted){const data=batches.flat(),series=buildRentalTrend(data,trendScope);setTrendResult(series);const last=series.at(-1);if(last){const [y,q]=last.period.split('-Q').map(Number);const year=q===4?y+1:y,quarter=q===4?1:q+1;setAggregateForecast(forecastAggregate(data,trendScope,{year,quarter,metric:'reportedRentPerSqmSar'}));}}}).catch(()=>{if(!controller.signal.aborted)setTrendError(true);});return ()=>controller.abort();},[publicRoot,publicManifest,trendScope,trendActive,publicPeriod]);
  const districtMatrix=useMemo(()=>{if(!trendActive||!publicRows||!publicPeriod||!['region','city','kind','classification'].every(k=>typeof trendScope[k]==='string'&&trendScope[k].trim()))return null;const [year,q]=publicPeriod.split('-Q');return buildDistrictRentMatrix(publicRows,{region:trendScope.region,city:trendScope.city,kind:trendScope.kind,classification:trendScope.classification,year:Number(year),quarter:Number(q)});},[trendActive,publicRows,publicPeriod,trendScope]);
  const [geoBundle,setGeoBundle]=useState(null),[geoUnavailable,setGeoUnavailable]=useState(false);
  const geoRiyadh=!!districtMatrix&&districtMatrix.scope.region==='الرياض'&&districtMatrix.scope.city==='الرياض';
@@ -57,12 +60,12 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  (async()=>{const r=await fetch(publicRoot+'geography/riyadh-approved-manifest.json',{signal:controller.signal,credentials:'same-origin'});if(!r.ok)throw Error('GEO_APPROVAL');const m=await r.json();if(m.version!==1||m.status!=='APPROVED'||m.sourceRightsVerified!==true||typeof m.approvalRef!=='string'||!m.approvalRef.trim()||typeof m.attribution!=='string'||!m.attribution.trim()||!/^[a-f0-9]{64}$/.test(m.sha256))throw Error('GEO_APPROVAL');
  const file=await fetch(publicRoot+'geography/riyadh-districts.geojson',{signal:controller.signal,credentials:'same-origin'});if(!file.ok)throw Error('GEO_FILE');const bytes=await file.arrayBuffer();if(bytes.byteLength>4*1024*1024)throw Error('GEO_SIZE');const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(b=>b.toString(16).padStart(2,'0')).join('');if(digest!==m.sha256)throw Error('GEO_DIGEST');const doc=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));if(!controller.signal.aborted)setGeoBundle({doc,attribution:m.attribution});})().catch(()=>{if(!controller.signal.aborted)setGeoUnavailable(true);});return ()=>controller.abort();},[publicRoot,geoRiyadh]);
  const geoView=useMemo(()=>{if(!geoRiyadh||!geoBundle||!districtMatrix)return null;try{const joined=joinDistrictGeometry(geoBundle.doc,districtMatrix);return {...joined,paths:svgDistrictPaths(joined.items),attribution:geoBundle.attribution};}catch{return null;}},[geoRiyadh,geoBundle,districtMatrix]);
- const chooseTrend=r=>{const f=publicManifest.files.find(x=>x.filename===r.sourceFilename);if(!f)return;setTrendResult(null);setTrendError(false);setTrendScope({region:r.region,city:r.city,district:r.district,kind:r.kind,classification:r.classification,regionId:f.region.toLowerCase(),inputCity:state.city,inputDistrict:state.district});};
+ const chooseTrend=r=>{const f=publicManifest.files.find(x=>x.filename===r.sourceFilename);if(!f)return;setTrendResult(null);setTrendError(false);setTrendScope({period:publicPeriod,region:r.region,city:r.city,district:r.district,kind:r.kind,classification:r.classification,regionId:f.region.toLowerCase(),inputCity:state.city,inputDistrict:state.district});};
  const {subject,link}=useAppraisalReviewSession(),gate=evaluatePersonalReportExport({subject,link});
  const localized=(dict,k)=>dict[k]?.[ar?0:1]||t('تصنيف غير معروف','Unknown classification');
  const clear=()=>{setPrepared(null);setError(false);setIndicator(null);setIndicatorError(false);setHistoryView(null);setHistoryError(false);};
  const change=(fn)=>{clear();setState(fn);};
- const top=(k,v)=>change(s=>({...s,[k]:v}));
+ const top=(k,v)=>{if(k==="city"||k==="district")setTrendScope(null);change(s=>({...s,[k]:v}));};
  const row=(key,i,k,v)=>change(s=>({...s,[key]:s[key].map((a,j)=>i===j?{...a,[k]:v}:a)}));
  const add=(key,newRow)=>change(s=>({...s,[key]:[...s[key],newRow]}));
  const remove=(key,i)=>{change(s=>({...s,[key]:s[key].filter((_,j)=>j!==i)}));setSegmentIndex('0');};
@@ -146,7 +149,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  <h4 className="mt-4 font-medium">{t('بيانات السوق المنشورة — تحميل تلقائي','Published market data — automatic loading')}</h4>
  <p className="text-xs">{t('نسخة مجتمعية من بيانات الهيئة العامة للعقار؛ الفترة المتاحة وفق فهرس الملفات. قيم المصدر كما نُشرت، أساس الضريبة غير معلوم. لا تمثل عقودًا فردية ولا تقديرًا للعقار.','Community mirror of REGA data, available period according to the file catalog. Source-reported values, VAT basis unknown. Not individual contracts or a property estimate.')}</p>
  <a className="underline text-xs" href="https://github.com/civillizard/Saudi-Real-Estate-Data/tree/main/rega/quarterlies/rental" target="_blank" rel="noopener noreferrer">{t('ملف البيانات المصدر','Source data file')}</a>
- {publicManifest&&<><Field label={t('الفترة الإيجارية','Rental period')} value={publicPeriod} onChange={v=>{if(v!==publicPeriod){setPublicRows(null);setPublicPeriod(v);}}} options={[...new Set(publicManifest.files.map(f=>f.year+'-Q'+f.quarter))].sort().reverse().map(v=>[v,v.slice(0,4)+' — '+t('الربع','Quarter')+' '+v.slice(-1)])}/><p className="text-xs">{t('المناطق المتاحة للفترة','Regions available for period')}: {publicManifest.files.filter(f=>f.year+'-Q'+f.quarter===publicPeriod).length} / 13 — {t('تاريخ رصد الفهرس','Catalog observation date')}: {publicManifest.observedDate}</p></>}
+ {publicManifest&&<><Field label={t('الفترة الإيجارية','Rental period')} value={publicPeriod} onChange={v=>{if(v!==publicPeriod){setPublicRows(null);setTrendScope(null);setTrendResult(null);setAggregateForecast(null);setPublicPeriod(v);}}} options={[...new Set(publicManifest.files.map(f=>f.year+'-Q'+f.quarter))].sort().reverse().map(v=>[v,v.slice(0,4)+' — '+t('الربع','Quarter')+' '+v.slice(-1)])}/><p className="text-xs">{t('المناطق المتاحة للفترة','Regions available for period')}: {publicManifest.files.filter(f=>f.year+'-Q'+f.quarter===publicPeriod).length} / 13 — {t('تاريخ رصد الفهرس','Catalog observation date')}: {publicManifest.observedDate}</p></>}
  {publicError?<p role="alert">{t('تعذر تحميل البيانات المنشورة','Published data unavailable')}</p>:publicRows===null?<p>{t('جاري قراءة الملف المنشور','Loading published file')}</p>:<div data-testid="rental-public-reference" className="text-xs"><p>{t('عدد سجلات الملف','File records')}: {amount(publicRows.length)} — {t('مطابقات المدينة والحي','City and district matches')}: {amount(publicMatches.length)}</p>{!publicMatches.length&&<p>{t('أدخل المدينة والحي بالاسم العربي المطابق للملف؛ عدم وجود نتيجة لا يعني انعدام الإيجارات.','Enter matching Arabic city and district names; no match does not mean no rentals.')}</p>}
  <ul className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
   {publicMatches.slice(0,50).map(r=><li key={r.sourceFilename+':'+r.sourceRow}
@@ -166,6 +169,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
      </dd>
     </div>)}
    </dl>
+   <Quality value={quality(r)} t={t}/>
    <button type="button" className={button+' mt-3 w-full'} onClick={()=>chooseTrend(r)}>
     {t('تحليل الاتجاه التاريخي','Historical trend')}<span className="sr-only"> {r.kind}</span>
    </button>

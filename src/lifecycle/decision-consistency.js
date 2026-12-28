@@ -59,6 +59,17 @@ function auditDecision(file){
     verify(fingerprint(summary)===fingerprint(file.journey)&&Object.hasOwn(file,'liquidityReview'),'JOURNEY');
    }catch{issues.add('JOURNEY');}
   }
+  if(Object.hasOwn(file.market,'confidence')||Object.hasOwn(file.market,'indicator')){
+   const {indicator,confidence:q}=file.market;
+   const rent=indicator?.status??'UNLINKED';
+   const held=indicator!==null&&rent!=='COMPLETE';
+   verify(require('../reporting/indicator-quality').consistent(indicator,file.asOf)&&
+    q.rent===rent&&q.leaseHold===held&&q.transactionAuthorized===false&&q.sourceAuthenticated===false&&
+    q.income===(rent==='COMPLETE'?'CONTEXT_ONLY':'INSUFFICIENT')&&
+    q.valuation===(Number.isFinite(file.market.datedIndication)&&file.market.datedIndication>0&&file.market.supportedSales>=5?'INDICATIVE':'INSUFFICIENT')&&
+    file.cases.every(c=>c.alternatives.every(a=>a.holds.includes('incomeQuality')===
+      (held&&['lease','unit'].includes(a.method)))),'QUALITY');
+  }
   const routes=new Map(file.specialists.map(s=>[s.id,s]));
   verify(specialists.every(s=>routes.get(s.id)?.engine===s.engine),'ROUTING');
   verify(routes.size===16&&file.specialists.length===16&&file.specialists.every(s=>s.topic&&s.engine)&&

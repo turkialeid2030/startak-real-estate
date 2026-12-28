@@ -30,12 +30,14 @@ function screenUses(x,plans){
  const rows=compare(x,plans);
  const evidence=marketReview(x);
  const {supported,datedIndication}=evidence;
+ const quality=require('../reporting/indicator-quality').confidence(x,evidence);
  const salesHold=(evidence.checks.length>0||evidence.issues.includes('size'))&&datedIndication===null;
  const siteHold=['access','services','zoning'].some(k=>x.market?.[k+'State']==='restricted');
  const cases=[x.first,x.second].map((price,j)=>{
   const alternatives=rows.map((row,i)=>{
    const p=plans[i],r=row.results[j],holds=[];
    if(!ref(p.name)&&!p.method)return null;
+   if(quality.leaseHold&&['lease','unit'].includes(p.method))holds.push('incomeQuality');
    if(salesHold)holds.push('salesHold');
    if(siteHold)holds.push('siteHold');
    if(!ref(p.legalRef)||!ref(p.physicalRef)||key(p.legalRef)===key(p.physicalRef))holds.push('documents');
@@ -59,6 +61,6 @@ function screenUses(x,plans){
   return {price,alternatives,comparable,sameHorizon,leaders:comparable?
    feasible.filter(a=>a.npv===best).map(a=>a.index):[],best};
  });
- return {rows,cases,supported,datedIndication,transactionAuthorized:false,finalValue:null,sourceAuthenticated:false};
+ return {quality,rows,cases,supported,datedIndication,transactionAuthorized:false,finalValue:null,sourceAuthenticated:false};
 }
 module.exports={screenUses,reconcile};

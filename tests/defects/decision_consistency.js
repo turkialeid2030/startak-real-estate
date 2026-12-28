@@ -146,3 +146,35 @@ for(const patch of [{location:'another city'},{right:'leasehold'}]){
  assert.equal(next.sales[0].rightsConfirmed,false);
  assert.equal(market.value.readback,1100000);
 }
+
+{
+ const {qualityIndex,bindIndicator,confidence}=require('../../src/reporting/indicator-quality');
+ const scope={...s,market:{...market,location:'city district'}};
+ const point={year:2025,quarter:3,region:'region',city:'city',district:'district',kind:'shop',
+  classification:'commercial',sourceFilename:'region.csv',sourceRow:2,count:611,reportedRentSar:null,reportedRentPerSqmSar:null};
+ const link=bindIndicator(scope,point,qualityIndex([point])(point),'2025-11-01');
+ assert.throws(()=>bindIndicator({...s,market},point,qualityIndex([point])(point),'2025-11-01'));
+ assert.throws(()=>bindIndicator(scope,point,qualityIndex([point])(point),'2026-02-01'));
+ const lease={...p,method:'lease',rate:200,capacity:900,remaining:24,occupancy:80};
+ const file=build({market:{...scope.market,indicator:link}},x,[p,lease]);
+ assert.deepEqual(file.integration.issues,[]);
+ assert.equal(file.market.confidence.rent,'MISSING');
+ assert.equal(file.market.confidence.valuation,'INSUFFICIENT');
+ assert.equal(compareDecision(file,file),'same');
+ for(const c of file.cases){
+  assert(!c.alternatives[0].holds.includes('incomeQuality'));
+  assert(c.alternatives[1].holds.includes('incomeQuality'));
+  assert.equal(c.alternatives[1].analysis,null);
+ }
+ for(const mutate of [m=>m.indicator.coverage[3].missing++,m=>m.confidence.leaseHold=false,m=>m.indicator.status='COMPLETE']){
+  const copy=structuredClone(file);mutate(copy.market);copy.decisionFingerprint=digest(copy);
+  assert.equal(compareDecision(copy,file),'invalid');
+ }
+ const complete={...point,reportedRentSar:100,reportedRentPerSqmSar:10};
+ const attached=bindIndicator(scope,complete,qualityIndex([complete])(complete),'2025-11-01');
+ const apply=patch=>confidence({...scope,market:{...scope.market,indicator:attached},...patch},{datedIndication:null});
+ assert.equal(apply({}).income,'CONTEXT_ONLY');
+ assert.equal(apply({}).valuation,'INSUFFICIENT');
+ assert.equal(apply({propertyRef:'other'}).rent,'STALE');
+ assert.equal(apply({}).transactionAuthorized,false);
+}

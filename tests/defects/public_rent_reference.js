@@ -61,3 +61,21 @@ assert.equal(buildDistrictRentMatrix([row,row],matrixScope).districts[0].status,
 assert.equal(buildDistrictRentMatrix([{...row,count:1}],matrixScope).districts[0].relativeBand,null);
 assert.equal(buildDistrictRentMatrix([row],{...matrixScope,quarter:2}).districts.length,0);
 console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guarded bands');
+
+{
+ const {qualityIndex}=require('../../src/reporting/indicator-quality');
+ const olaya=selectPublicRents(rows,'الرياض','العليا');
+ const shop=olaya.find(r=>r.kind==='محل'),flat=olaya.find(r=>r.kind==='شقة');
+ const classify=qualityIndex(rows);
+ assert.equal(classify(shop).status,'MISSING');
+ assert.equal(classify(flat).status,'COMPLETE');
+ assert.equal(classify(flat).coverage[2].total,8);
+ assert.equal(classify(flat).coverage[2].complete,5);
+ assert.equal(qualityIndex([flat,{...flat,district:' '+flat.district}])(flat).status,'DUPLICATE');
+ for(const [change,status] of [[{count:2},'THIN'],[{count:null},'THIN'],[{reportedRentPerSqmSar:null},'PARTIAL'],[{district:''},'SCOPE']]){
+  const one={...flat,...change};
+  assert.equal(qualityIndex([one])(one).status,status);
+ }
+ const distinct=qualityIndex([flat,{...flat,region:'another'},{...flat,quarter:2}]);
+ assert.equal(distinct(flat).coverage[0].total,1);
+}

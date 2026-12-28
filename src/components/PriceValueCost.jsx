@@ -1,3 +1,4 @@
+import {IndicatorPicker} from './IndicatorQuality';
 import {EvidenceActions} from './EvidenceActions';
 import {RangeReview,Ceiling} from './RangeReview';
 import React from 'react';
@@ -72,6 +73,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   <div className={grid}>{field('location',t('المدينة والحي','City and district'))}{field('right',t('الحق المقيم','Interest valued'))}
    {field('safety',t('خصم أمان من ميزانية الشراء % ضمن فروض الدراسة','Study purchase budget haircut %'),'number')}</div>
   <p>{t('تغيير الموقع أو الحق يُبقي المبالغ مسودات ويلغي التواريخ والمراجع وقراءات التقرير. أعد توثيقها قبل المقارنة.','Changing location or interest retains draft amounts but clears their dates, references and report readings. Verify them again before comparison.')}</p>
+  <IndicatorPicker key={JSON.stringify([m.location,m.right])} x={x} review={r} t={t} update={update}/>
   {['price','value','cost'].map(k=>{
    const item=m[k]||{};
    const set=v=>{

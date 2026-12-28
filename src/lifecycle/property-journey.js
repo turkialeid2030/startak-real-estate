@@ -7,7 +7,7 @@ const dated=v=>typeof v==='string'&&v.length===10&&Number.isFinite(strictCalenda
 // and reference before reusing any evidence for another location or interest.
 function changeMarketScope(previous,next){
  if(previous.location===next.location&&previous.right===next.right)return next;
- const draft={...next,capDate:'',capRef:'',compareIncome:false};
+ const draft={...next,indicator:null,capDate:'',capRef:'',compareIncome:false};
  for(const key of ['price','value','cost']){
   const item=next[key];
   if(item)draft[key]={kind:item.kind,amount:item.amount,source:'',date:''};

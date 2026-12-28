@@ -83,6 +83,13 @@ function decisionFile(record,x,plans,caseId){
    availableForPartners:partnership.available},
   contribution,acquisitionArea:x.area??null,scenarioDiscountPct:x.discount??null,cases};
  // Bind the full set of scenario inputs without exporting raw sale rows.
+ file.market.confidence=screen.quality;
+ const indicator=x.market?.indicator;
+ if(screen.quality.rent==='STALE')throw Error('INDICATOR_SCOPE');
+ file.market.indicator=indicator?{
+  segment:indicator.segment,source:indicator.source,row:indicator.row,observed:indicator.observed,
+  period:indicator.period,status:indicator.status,coverage:indicator.coverage
+ }:null;
  file.inputFingerprint=inputsDigest([x,plans]);
  file.liquidityReview=require('./liquidity-review').liquidityReview(file.holding);
  file.journey=require('./property-journey').journey(file);
