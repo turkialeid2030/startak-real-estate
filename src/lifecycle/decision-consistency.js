@@ -64,6 +64,7 @@ function auditDecision(file){
    const rent=indicator?.status??'UNLINKED';
    const held=indicator!==null&&rent!=='COMPLETE';
    verify(require('../reporting/indicator-quality').consistent(indicator,file.asOf)&&
+    (!indicator||require('../reporting/indicator-quality').matchesUse({kind:file.assetKind,use:file.use},indicator.segment[3],indicator.segment[4]))&&
     q.rent===rent&&q.leaseHold===held&&q.transactionAuthorized===false&&q.sourceAuthenticated===false&&
     q.income===(rent==='COMPLETE'?'CONTEXT_ONLY':'INSUFFICIENT')&&
     q.valuation===(Number.isFinite(file.market.datedIndication)&&file.market.datedIndication>0&&file.market.supportedSales>=5?'INDICATIVE':'INSUFFICIENT')&&

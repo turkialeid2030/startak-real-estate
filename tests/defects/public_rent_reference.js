@@ -79,3 +79,10 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  const distinct=qualityIndex([flat,{...flat,region:'another'},{...flat,quarter:2}]);
  assert.equal(distinct(flat).coverage[0].total,1);
 }
+{
+ const {matchesUse,qualityIndex}=require('../../src/reporting/indicator-quality');
+ assert(!matchesUse({kind:'commercial',use:'apartment'},'شقة','سكني'));
+ assert(matchesUse({kind:'complex',use:'apartment'},'شقة','سكني'));
+ const q=qualityIndex(rows)(rows.find(r=>r.kind==='محل'&&r.district==='العليا'));
+ assert.equal(q.coverage[4].complete,0);
+}

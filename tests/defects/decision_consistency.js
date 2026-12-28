@@ -149,14 +149,15 @@ for(const patch of [{location:'another city'},{right:'leasehold'}]){
 
 {
  const {qualityIndex,bindIndicator,confidence}=require('../../src/reporting/indicator-quality');
- const scope={...s,market:{...market,location:'city district'}};
+ const scope={...s,use:'shop',market:{...market,location:'city district'}};
  const point={year:2025,quarter:3,region:'region',city:'city',district:'district',kind:'shop',
   classification:'commercial',sourceFilename:'region.csv',sourceRow:2,count:611,reportedRentSar:null,reportedRentPerSqmSar:null};
  const link=bindIndicator(scope,point,qualityIndex([point])(point),'2025-11-01');
- assert.throws(()=>bindIndicator({...s,market},point,qualityIndex([point])(point),'2025-11-01'));
+ assert.throws(()=>bindIndicator({...scope,use:'office'},point,qualityIndex([point])(point),'2025-11-01'));
+ assert.throws(()=>bindIndicator({...scope,market},point,qualityIndex([point])(point),'2025-11-01'));
  assert.throws(()=>bindIndicator(scope,point,qualityIndex([point])(point),'2026-02-01'));
  const lease={...p,method:'lease',rate:200,capacity:900,remaining:24,occupancy:80};
- const file=build({market:{...scope.market,indicator:link}},x,[p,lease]);
+ const file=build({use:scope.use,market:{...scope.market,indicator:link}},x,[p,lease]);
  assert.deepEqual(file.integration.issues,[]);
  assert.equal(file.market.confidence.rent,'MISSING');
  assert.equal(file.market.confidence.valuation,'INSUFFICIENT');

@@ -18,7 +18,8 @@ function qualityIndex(rows){
  }
  const keys=r=>{
   const path=[period(r),...dims.map(k=>key(r[k]))];
-  return [2,3,4,6].map(n=>JSON.stringify(path.slice(0,n)));
+  return [...[2,3,4,6].map(n=>JSON.stringify(path.slice(0,n))),
+   JSON.stringify(['type',path[0],path[1],path[4],path[5]])];
  };
  for(const {r,copies} of groups.values()){
   const rent=positive(r.reportedRentSar),unit=positive(r.reportedRentPerSqmSar);
@@ -42,9 +43,16 @@ function matchesPlace(location,city,district){
  const words=v=>' '+key(v).replace(/[^\p{L}\p{N}]+/gu,' ').trim()+' ';
  return [city,district].every(v=>ref(v)&&words(location).includes(words(v)));
 }
+function matchesUse(x,kind,classification){
+ const translations={'محل':'shop','شقة':'apartment','دور':'floor','فيلا':'villa','دوبلاكس':'duplex',
+  'مكتب':'office','معرض تجاري':'showroom','استديو':'studio'};
+ if(x.kind==='commercial'&&key(classification)!=='تجاري')return false;
+ if(!['commercial','complex','land'].includes(x.kind))return false;
+ return [key(kind),translations[key(kind)]].includes(key(x.use));
+}
 function bindIndicator(x,r,quality,observed){
  const m=x.market;
- if(!matchesPlace(m?.location,r.city,r.district)||!ref(m?.location)||!ref(m.right)||!ref(x.propertyRef)||!day(x.asOf)||!day(observed)||
+ if(!matchesUse(x,r.kind,r.classification)||!matchesPlace(m?.location,r.city,r.district)||!ref(m?.location)||!ref(m.right)||!ref(x.propertyRef)||!day(x.asOf)||!day(observed)||
    observed>x.asOf||!Number.isInteger(r.year)||![1,2,3,4].includes(r.quarter)||
    Date.UTC(r.year,r.quarter*3,0)>strictCalendarDateMs(observed))throw Error('INDICATOR_DATE');
  return {propertyRef:x.propertyRef,caseId:x.caseId,asOf:x.asOf,location:m.location,right:m.right,
@@ -53,7 +61,7 @@ function bindIndicator(x,r,quality,observed){
 }
 function confidence(x,sales){
  const a=x.market?.indicator;
- const valid=a&&consistent(a,x.asOf)&&matchesPlace(a.location,a.segment[1],a.segment[2])&&['caseId','propertyRef','asOf','kind','use'].every(k=>x[k]===a[k])&&
+ const valid=a&&consistent(a,x.asOf)&&matchesUse(x,a.segment[3],a.segment[4])&&matchesPlace(a.location,a.segment[1],a.segment[2])&&['caseId','propertyRef','asOf','kind','use'].every(k=>x[k]===a[k])&&
   a.location===x.market.location&&a.right===x.market.right&&day(a.observed)&&a.observed<=x.asOf;
  const rent=!a?'UNLINKED':!valid?'STALE':a.status;
  const valuation=positive(sales.datedIndication)&&sales.supported>=5?'INDICATIVE':'INSUFFICIENT';
@@ -61,7 +69,7 @@ function confidence(x,sales){
   income:rent==='COMPLETE'?'CONTEXT_ONLY':'INSUFFICIENT',
   transactionAuthorized:false,sourceAuthenticated:false};
 }
-module.exports={qualityIndex,bindIndicator,confidence};
+
 
 // Validate exported group arithmetic without exporting rows or property coordinates.
 function consistent(a,asOf){
@@ -70,10 +78,10 @@ function consistent(a,asOf){
  if(!m||!day(a.observed)||a.observed>asOf||Date.UTC(+m[1],+m[2]*3,0)>strictCalendarDateMs(a.observed)||
    !Number.isSafeInteger(a.row)||a.row<2||!(/^[A-Za-z0-9-]+\.csv$/).test(a.source)||
    !Array.isArray(a.segment)||a.segment.length!==5||!a.segment.every(ref)||
-   !Array.isArray(a.coverage)||a.coverage.length!==4)return false;
+   !Array.isArray(a.coverage)||a.coverage.length!==5)return false;
  const fields=['complete','partial','missing','thin','duplicate','scope'];
- return a.coverage.every((v,i)=>v.total>0&&fields.every(k=>Number.isSafeInteger(v[k])&&v[k]>=0&&(!i||v[k]<=a.coverage[i-1][k]))&&
+ return a.coverage.every((v,i)=>v.total>0&&fields.every(k=>Number.isSafeInteger(v[k])&&v[k]>=0&&(!i||v[k]<=a.coverage[i===4?0:i-1][k]))&&
   fields.reduce((n,k)=>n+v[k],0)===v.total)&&a.coverage[3].total===1&&
-  fields.some(k=>a.status===k.toUpperCase()&&a.coverage[3][k]===1);
+  fields.some(k=>a.status===k.toUpperCase()&&a.coverage[3][k]===1&&a.coverage[4][k]>0);
 }
-module.exports.consistent=consistent;
+module.exports={qualityIndex,bindIndicator,confidence,consistent,matchesUse};

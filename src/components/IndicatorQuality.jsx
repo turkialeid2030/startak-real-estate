@@ -13,11 +13,12 @@ const reasons={
  UNLINKED:['لا مؤشر مرتبط','No linked indicator']
 };
 export function Quality({value:q,t}){
- const labels=[t('المنطقة','Region'),t('المدينة','City'),t('الحي','District'),t('النوع والتصنيف','Type and class')];
+ const labels=[t('المنطقة','Region'),t('المدينة','City'),t('الحي','District'),t('النوع والتصنيف في الحي','Type and class in district'),t('النوع والتصنيف في المنطقة','Type and class in region')];
  return <details className="mt-2 text-xs" data-quality={q.status}>
   <summary>{t('جودة المؤشر','Indicator quality')} · {t(...reasons[q.status])}</summary>
   <p className="my-2">{t('المجموعات المكتملة من المنشور في الربع نفسه. يلزم نطاق واضح و٣ عقود على الأقل ومتوسطان موجبان دون تكرار.','Complete groups among published groups in this quarter. Requires clear scope, at least three contracts, both averages positive and no duplicate.')}</p>
   {q.coverage.map((r,i)=><p key={i}>{labels[i]} · <bdi>{r.complete} / {r.total}</bdi> · {r.complete===0?t('دون بيانات مكتملة','No complete groups'):r.complete===r.total?t('كاملة','Full'):t('جزئية','Partial')}</p>)}
+  {!q.coverage[4].complete&&<p className="mt-2 text-amber-200">{t('لا توجد مجموعة مكتملة لهذا النوع والتصنيف في المنطقة خلال هذا الربع. اطلب عقودًا مماثلة موثقة.','No complete groups for this type and class in the region this quarter. Request verified comparable leases.')}</p>}
   <p>{t('هذه تغطية للبيانات المنشورة وليست نسبة دقة أو تغطية للسوق.','Published data coverage only. Not market coverage or predictive accuracy.')}</p>
  </details>;
 }
@@ -84,7 +85,7 @@ export function IndicatorPicker({x,review,t,update}){
    {error&&<p role="alert">{t('تعذر التحقق من الملف','File verification failed')}</p>}
    {rows&&<><p>{rows[0].region}</p>{controls}</>}
    {row&&<Quality value={index(row)} t={t}/>}
-   {row&&!candidate&&<p>{t('تحقق من هوية العقار والموقع والحق وتاريخ إتاحة الفهرس قبل القياس.','Check property identity, location, interest and catalog availability by valuation date.')}</p>}
+   {row&&!candidate&&<p>{t('طابق الاستخدام مع نوع العقار حرفيًا وتحقق من المدينة والحي والحق وتاريخ توفر الفهرس.','Match use to the exact property type and check city, district, interest and catalog date.')}</p>}
    {candidate&&<button type="button" className="my-2 rounded bg-teal-800 p-2" data-link-indicator="" onClick={()=>update({indicator:candidate})}>{t('أؤكد تطابق النطاق وأربط المؤشر','Confirm matching scope and link')}</button>}
   </details>
   {linked&&<div><p>{linked.segment.join(' · ')} · {linked.period.replace('-Q',' / ')}</p>
