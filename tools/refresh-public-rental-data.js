@@ -9,9 +9,21 @@ const LIMIT=4*1024*1024;
 const REGION='(?:AlBaha|AlJawf|AlQassim|Aseer|EP|Hail|Jazan|Madinah|Makkah|NB|Najran|Riyadh|Tabuk)';
 const FILE_PATTERN='rega/quarterlies/rental/Rental-indicators-in-('+REGION+')(?:-region)?-([1-4])(?:st|nd|rd|th)-?Q-(20[0-9]{2})(?:E)?\\.csv';
 const allowed=new RegExp('^'+FILE_PATTERN+'$');
-async function get(relative){
+async function get(relative,request=fetch,wait=require('node:timers/promises').setTimeout){
  if(relative!=='data/registry_files.csv'&&!allowed.test(relative))throw Error('UNAPPROVED_PATH');
- const url=ROOT+relative,r=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(30000)});
+ const url=ROOT+relative;
+ let r;
+ // Retry only transient upstream responses. Never reuse a stale local file.
+ for(let attempt=0;attempt<=6;attempt++){
+  r=await request(url,{redirect:'error',signal:AbortSignal.timeout(30000)});
+  if(![502,503,504].includes(r.status))break;
+  await r.body?.cancel();
+  if(attempt===6)throw Error('HTTP_'+r.status);
+  const hint=r.headers.get('retry-after');
+  const delay=hint===null?0:/^\d+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now();
+  if(!Number.isFinite(delay)||delay>30000)throw Error('HTTP_'+r.status);
+  await wait(Math.max(delay,Math.min(16000,1000*2**attempt)+Math.floor(Math.random()*500)));
+ }
  if(!r.ok||!r.body)throw Error('HTTP_'+r.status);
  let bytes=0;const chunks=[];
  for await(const chunk of r.body){bytes+=chunk.length;if(bytes>LIMIT)throw Error('SIZE_LIMIT');chunks.push(Buffer.from(chunk));}
@@ -56,4 +68,5 @@ async function main(){
  for(const error of manifest.errors)console.error('PUBLIC_RENT_FILE_FAILED',JSON.stringify(error));
  if(!manifest.files.length||manifest.errors.length)process.exitCode=1;
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={get};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
