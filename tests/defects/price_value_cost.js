@@ -224,3 +224,31 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(ranked.rows.at(-1).dominatedBy,5);
  console.log('Dated sales ranking, omission, outlier and adjustment holds verified.');
 }
+
+{
+ const {calibrationReview}=require('../../src/lifecycle/calibration-review');
+ const six=[980,990,1000,1010,1020,1030].map((amount,i)=>({...sourced[0],amount,source:'sale-'+i,propertyRef:'unit-'+i}));
+ const study={...x,kind:'commercial',market:{...evidence,sales:six,cost:item('replacement',500)},recordBasis};
+ const p={factor:'location',confirmed:true,from:'district A',to:'district B',
+  pairs:[0,2,4].map(i=>({a:i,b:i+1,source:'pair-'+i,date:'2025-02-28'}))};
+ const c={landArea:100,landRate:6,buildingArea:100,buildingRate:5,depreciation:20,confirmed:true,date:asOf,landRef:'land-1',depreciationRef:'loss-1'};
+ const calibrated=(a={},b={},y=study)=>calibrationReview(y,{...p,...a},{...c,...b});
+ const before=JSON.stringify(study),v=calibrated();
+ assert.equal(v.weighted.value,1005);
+ assert(Math.abs(v.pairs.coefficient-1)<1e-8);
+ assert.equal(v.methods.cost.valueSar,1000);
+ assert.deepEqual(v.methods.bounds,{low:1000,high:1010});
+ assert.equal(v.finalValue,null);assert.equal(v.transactionAuthorized,false);
+ assert.equal(calibrated({confirmed:false}).pairs.coefficient,null);
+ for(const patch of [{source:'SALE-٠'},{a:1},{date:asOf},{source:'pair-2'},{b:2}])
+  assert.equal(calibrated({pairs:[{...p.pairs[0],...patch},...p.pairs.slice(1)]}).pairs.coefficient,null);
+ for(const patch of [{landRef:'sale-0'},{buildingRate:6},{date:'2025-02-20'},{landRate:11},{depreciation:60},{confirmed:false},{depreciation:''}])
+  assert.equal(calibrated({},patch).methods.bounds,null);
+ assert.equal(calibrated({}, {},{...study,kind:'land'}).methods.bounds,null);
+ const changed=calibrated({},{},{...study,market:{...study.market,sales:six.map((s,i)=>i===0?{...s,date:'2024-06-15'}:s)}});
+ assert.equal(changed.pairs.reason,'date');
+ assert(changed.weighted.entries.find(r=>r.index===0).weight<1/6);
+ assert.equal(changed.weighted.value,1010);
+ assert.equal(JSON.stringify(study),before);
+ console.log('Pair isolation, weighted median and three-method cost reconciliation verified.');
+}
