@@ -307,5 +307,21 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(assess({amount:rows[1].amount,kind:'offer'}).checks[1],'eligible');
  assert.equal(assess({amount:rows[1].amount,date:'2025-02-27'}).checks[1],'eligible');
  assert.equal(review({sales:sourced}).proximity,null);
+ const base=assess().cluster;
+ assert.deepEqual(base.day,{distinct:1,largest:5,remaining:0});
+ assert.equal(base.project,null);
+ assert.equal(base.unknown,5);
+ const mix=rows.map((r,i)=>({...r,projectRef:['Block-١',' block-1 ','block-2','unknown',''][i]}));
+ const checked=review({sales:mix});
+ assert.deepEqual(checked.cluster.project,{distinct:2,largest:2,remaining:1});
+ assert.equal(checked.cluster.unknown,2);
+ assert.equal(checked.datedIndication,assess().datedIndication);
+ assert.deepEqual(checked.cluster,review({sales:mix.slice().reverse()}).cluster);
+ assert.equal(assess({area:111}).cluster.count,4);
+ assert.equal(assess({area:110}).cluster.area.remaining,1);
+ assert.equal(assess({date:'2024-09-01'}).cluster.count,4);
+ assert.equal(same.cluster.count,3);
+ assert.equal(review({sales:sourced}).cluster,null);
+ assert.equal(review({location:'City/ أخرى',sales:rows.map(r=>({...r,saleLocation:'City/ أخرى'}))}).count,0);
  console.log('Detailed sale scope, independent evidence reference and review chronology checked.');
 }

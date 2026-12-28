@@ -40,6 +40,7 @@ const text={
  land:['أرض','Land'],commercial:['تجاري','Commercial'],complex:['مجمع','Complex'],warehouse:['مستودع','Warehouse'],
  hotel:['فندق','Hotel'],station:['محطة','Station'],
  linked:['مجموعة صفقات مرتبطة مستبعدة','Linked transaction group excluded'],
+ districtUnknown:['يلزم اسم حي محدد','A named district is required'],
  linkInvalid:['راجع مرجع الارتباط','Check group reference'],
  sameEvent:['تطابق التاريخ والمساحة والمبلغ. تحقق من استقلال الصفقتين','Same date, area and amount. Check independence'],
  saleLocation:['راجع موقع المقارنة','Check comparable location'],saleClass:['راجع فئة العقار','Check property class'],
@@ -130,6 +131,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
      {f('saleUse',t('الاستخدام الموثق','Documented use'))}
      {f('saleRight',t('الحق العقاري للمقارنة','Comparable legal interest'))}
      {f('rightsRef',t('مرجع مراجعة الحقوق والخصائص','Rights and attributes review reference'))}
+     {f('projectRef',t('مرجع المشروع إن توفر، لقياس التركّز فقط','Project reference if known, for concentration only'))}
      {f('linkRef',t('مرجع المجموعة المشتركة إن ثبت الارتباط','Shared group reference if linked'))}
      {f('rightsOn',t('تاريخ المراجعة','Review date'),'date')}
     </div>}
@@ -147,6 +149,18 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   })}
   {r.detailed&&<p data-close-days="">{t('أيام بيع مختلفة خلال 180 يومًا وبفرق مساحة حتى 10%','Distinct sale dates within 180 days and 10% area gap')} · <bdi>{r.closeDays}</bdi>
    {' '}{t('مقياس وصفي لا يغيّر الأوزان. تُستبعد المجموعة ذات المرجع المشترك والبيوع المتطابقة في التاريخ والمساحة والمبلغ احترازيًا.','Descriptive only. Weights stay unchanged. Shared group references and identical date, area and amount combinations are excluded pending review.')}</p>}
+  {r.cluster?.count>0&&<details data-concentration="" className="my-2 rounded border border-teal-700 p-3">
+   <summary>{t('تركيز المبيعات المتقاربة','Concentration of comparable sales')} · {r.cluster.count}</summary>
+   <p>{t('ضمن 180 يومًا وفرق مساحة حتى 10%. كل سطر يستبعد المجموعة الأكبر وحدها لقياس حساسية العدد. لا يتغير التقييم بسبب هذا العرض.','Within 180 days and 10% area gap. Each row omits its largest group separately to test the count. This display does not change the valuation.')}</p>
+   {['day','area','project'].map(k=>{
+    const group=r.cluster[k];
+    if(!group)return null;
+    const name=k==='day'?t('يوم البيع','Sale day'):k==='area'?t('المساحة المطابقة','Exact area'):t('المشروع المعلوم','Known project');
+    return <p key={k} data-cluster={k}>{name} · {t('الأكبر','Largest')} <bdi>{group.largest}</bdi> · {t('المتبقي','Remaining')} <bdi>{group.remaining}</bdi></p>;
+   })}
+   <p>{t('مبيعات بلا مرجع مشروع صالح','Sales without a usable project reference')} · {r.cluster.unknown}</p>
+   <p>{t('صف المشروع يحسب المبيعات ذات المراجع فقط. الاشتراك في المشروع لا يثبت ارتباط الصفقات.','Only referenced sales enter the project row. A shared project does not establish related transactions.')}</p>
+  </details>}
   <button type="button" data-add-sale="" className="underline" disabled={sales.length>=100} onClick={()=>update({sales:[...sales,{}]})}>{t('إضافة مقارنة','Add comparable')}</button>
   {metrics([['count',t('عدد المؤهلة','Eligible'),r.count],['q1',t('الربيع الأول ريال/م²','Q1 SAR/m²'),r.low],['q3',t('الربيع الثالث ريال/م²','Q3 SAR/m²'),r.high],
    ['ratio','Q3 / Q1',r.spread],['indic',t('وسيط سعر المتر × المساحة','Median rate × area'),r.datedIndication],['diff',t('القيمة ناقص المؤشر','Value less indication'),r.datedGap]],fmt)}

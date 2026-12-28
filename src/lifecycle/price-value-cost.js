@@ -12,6 +12,20 @@ const delta=(a,b)=>a===null||b===null?null:add(a,-b);
 const pct=(a,b)=>a===null||!b?null:100*a/b;
 const boundary={transactionAuthorized:false,finalValue:null,sourceAuthenticated:false};
 
+// Count sensitivity only. Repeated dimensions do not prove linked ownership.
+// Missing project identifiers must never be grouped as one project.
+function concentration(sales){
+ const peak=values=>{
+  const counts=new Map();
+  for(const value of values)counts.set(value,(counts.get(value)||0)+1);
+  const largest=Math.max(0,...counts.values());
+  return {distinct:counts.size,largest,remaining:values.length-largest};
+ };
+ const projects=sales.map(r=>norm(r.projectRef)).filter(reference);
+ return {count:sales.length,day:peak(sales.map(r=>r.date)),area:peak(sales.map(r=>r.area)),
+  project:projects.length?peak(projects):null,unknown:sales.length-projects.length};
+}
+
 // Independently entered amounts always refer to the whole subject, in SAR.
 // A date difference is not implicitly a time adjustment.
 function marketReview(x){
@@ -41,7 +55,7 @@ function marketReview(x){
  // Keep old manual studies readable. Once detail is supplied, apply one
  // standard to the entire pool, including rows added after the review began.
  const dimensions={saleLocation:m.location,saleClass:x.kind,saleUse:x.use,saleRight:m.right};
- const fields=[...Object.keys(dimensions),'rightsRef','rightsOn','linkRef'];
+ const fields=[...Object.keys(dimensions),'rightsRef','rightsOn','linkRef','projectRef'];
  const detailed=m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
  const reserved=new Set([...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,
   m.value?.source,m.cost?.source,m.capRef,m.independenceRef].map(norm)]);
@@ -50,6 +64,8 @@ function marketReview(x){
   for(const [field,expected] of Object.entries(dimensions)){
    if(!reference(r[field])||norm(r[field])!==norm(expected))return field;
   }
+  const district=norm(r.saleLocation).split('/').pop().trim();
+  if(['','أخرى','اخرى','خارج حدود الاحياء','خارج حدود الأحياء','غير محدد','other','unknown'].includes(district))return 'districtUnknown';
   if(!reference(r.rightsRef)||reserved.has(norm(r.rightsRef)))return 'rightsRef';
   if(!(date(r.rightsOn)>=date(r.knownOn)&&date(r.knownOn)>=date(r.date)&&date(r.rightsOn)<asOf))return 'rightsOn';
   if(r.rightsConfirmed!==true)return 'rightsReview';
@@ -120,8 +136,8 @@ function marketReview(x){
   const near=gapPct<=10+1e-9,recent=days<=180;
   return {days,gapPct,near,recent};
  }):null;
- const closeDays=new Set(proximity?.flatMap((v,i)=>v?.near&&v.recent?[list[i].date]:[]));
- const review={...boundary,detailed,proximity,closeDays:detailed?closeDays.size:null,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
+ const cluster=detailed?concentration(list.filter((_,i)=>proximity[i]?.near&&proximity[i].recent)):null;
+ const review={...boundary,detailed,proximity,cluster,closeDays:cluster?.day.distinct??null,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
  return {...review,range:rangeReview(x,review)};
