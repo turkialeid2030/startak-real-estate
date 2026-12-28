@@ -235,6 +235,20 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  const calibrated=(a={},b={},y=study)=>calibrationReview(y,{...p,...a},{...c,...b});
  const before=JSON.stringify(study),v=calibrated();
  assert.equal(v.weighted.value,1005);
+ assert.equal(v.stability.maxOrdinary,5);
+ assert.equal(v.stability.maxWeighted,5);
+ assert.equal(v.stability.held,0);
+ assert.equal(v.pairs.windowEnd,'2026-02-28');
+ assert.equal(v.pairs.id,calibrated({from:' DISTRICT   A '}).pairs.id);
+ assert.notEqual(v.pairs.id,calibrated({from:p.to,to:p.from}).pairs.id);
+ assert.equal(v.pairs.proofs[1].a.source,'sale-2');
+ assert.equal(v.methods.bridge.noi,100.5);
+ assert.equal(v.methods.bridge.landRate,6.05);
+ assert.equal(v.methods.bridge.cap,10000/1005);
+ const five=calibrated({},{},{...study,market:{...study.market,sales:six.slice(1)}});
+ assert.equal(five.stability.held,5);
+ assert.equal(five.stability.maxWeighted,null);
+ assert(five.stability.omissions.every(o=>o.weighted===null&&o.ordinary===null));
  assert(Math.abs(v.pairs.coefficient-1)<1e-8);
  assert.equal(v.methods.cost.valueSar,1000);
  assert.deepEqual(v.methods.bounds,{low:1000,high:1010});
@@ -251,6 +265,9 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(changed.pairs.reason,'date');
  assert(changed.weighted.entries.find(r=>r.index===0).weight<1/6);
  assert.equal(changed.weighted.value,1010);
+ assert.equal(changed.stability.difference,5);
+ assert.equal(changed.stability.maxWeighted,10);
+ assert.equal(changed.stability.omissions.find(o=>o.index===0).weighted,0);
  assert.equal(JSON.stringify(study),before);
  console.log('Pair isolation, weighted median and three-method cost reconciliation verified.');
 }

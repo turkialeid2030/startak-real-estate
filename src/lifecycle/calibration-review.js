@@ -2,7 +2,7 @@
 const {saleInfluence,factors}=require('./sale-influence');
 const {marketReview}=require('./price-value-cost');
 const {key,ref,dated}=require('./study-scope');
-const {money}=require('../engines/financial/precision');
+const {money,moneyAdd}=require('../engines/financial/precision');
 const {median}=require('../market/instant-market-study');
 const {detailedReplacementCost,reconcileValuationMethods}=require('../market/value-reconciliation-audit');
 const evidence=v=>ref(v)&&!['n/a','بدون','غير متاح'].includes(key(v))&&/[\p{L}\p{N}]/u.test(key(v));
@@ -21,6 +21,16 @@ function weighted(rows,area){
   const rate=Math.abs(sum-.5)<=1e-12?(item.rate+sorted[i+1].rate)/2:item.rate;
   return {entries,value:money(rate*area)};
  }
+}
+function stability(rows,area,base,w){
+ const omissions=rows.map(row=>({
+  index:row.index,ordinary:row.removalDelta,
+  weighted:row.removalDelta===null?null:moneyAdd(weighted(rows.filter(r=>r!==row),area).value,-w.value)
+ }));
+ const valid=omissions.filter(o=>o.ordinary!==null);
+ const maximum=k=>valid.length?Math.max(...valid.map(o=>Math.abs(o[k]))):null;
+ return {base,difference:moneyAdd(w.value,-base),omissions,held:rows.length-valid.length,
+  maxOrdinary:maximum('ordinary'),maxWeighted:maximum('weighted')};
 }
 function paired(x,rows,p){
  const held=reason=>({reason,coefficient:null});
@@ -51,7 +61,17 @@ function paired(x,rows,p){
   changes.push(change);
  }
  if(Math.min(...changes)<0&&Math.max(...changes)>0)return held('direction');
- return {changes,coefficient:median(changes),reason:null};
+ const normalize=v=>['age','size'].includes(p.factor)?Number(v):key(v);
+ const id=JSON.stringify([p.factor,...levels.map(normalize)]);
+ const sale=i=>{
+  const {source,date,knownOn}=x.market.sales[i];
+  return {index:i,source,date,knownOn};
+ };
+ const proofs=p.pairs.map(({a,b,source,date},i)=>({a:sale(a),b:sale(b),source,date,change:changes[i]}));
+ const oldest=Math.min(...Array.from(used,i=>Date.parse(x.market.sales[i].date)));
+ const windowEnd=new Date(oldest+365*86400000).toISOString().split('T')[0];
+ return {changes,coefficient:median(changes),reason:null,id,proofs,windowEnd,asOf:x.asOf,
+  factor:p.factor,from:p.from,to:p.to};
 }
 function reconcile(x,r,c){
  const m=x.market,b=r.range;
@@ -70,13 +90,18 @@ function reconcile(x,r,c){
  const low=Math.min(b.bounds.low,cost.valueSar),high=Math.max(b.bounds.high,cost.valueSar);
  const gap=100*(high-low)/high;
  const hold=gap>=20||review.status==='RECONCILIATION_HOLD';
- return {reason:hold?'dispersion':null,cost,methods:review.methodsSar,differences:review.differences,gap,
+ // Change one input at a time. Keep the building net of depreciation fixed.
+ const market=r.datedIndication;
+ const bridge={noi:money(market*x.recordBasis.cap/100),cap:100*x.recordBasis.noi/market,
+  landRate:market<cost.netBuildingValueSar?null:money((market-cost.netBuildingValueSar)/Number(c.landArea))};
+ return {bridge,reason:hold?'dispersion':null,cost,methods:review.methodsSar,differences:review.differences,gap,
   bounds:hold?null:{low,high}};
 }
 function calibrationReview(x,p,c){
  const r=marketReview(x);
- if(r.datedIndication===null)return {...boundary,weighted:null,pairs:null,methods:null};
+ if(r.datedIndication===null)return {...boundary,weighted:null,stability:null,pairs:null,methods:null};
  const {rows}=saleInfluence(x);
- return {...boundary,weighted:weighted(rows,x.area),pairs:paired(x,rows,p),methods:reconcile(x,r,c)};
+ const w=weighted(rows,x.area);
+ return {...boundary,weighted:w,stability:stability(rows,x.area,r.datedIndication,w),pairs:paired(x,rows,p),methods:reconcile(x,r,c)};
 }
 module.exports={calibrationReview};

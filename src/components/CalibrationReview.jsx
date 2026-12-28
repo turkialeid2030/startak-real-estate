@@ -20,9 +20,14 @@ const titles={
 const style='block w-full min-w-0 rounded bg-slate-900 p-2 text-white';
 export function CalibrationReview({x,t,fmt}){
  const [p,setP]=useState({factor:'location',pairs:[{},{},{}]}),[c,setC]=useState({});
+ const [records,setRecords]=useState([]);
  const review=calibrationReview(x,p,c);
  if(!review.weighted)return null;
  const label=k=>t(...titles[k]),w=review.weighted,m=review.methods;
+ const {stability:s,pairs:entry}=review;
+ const duplicate=records.some(r=>r.id===entry.id);
+ const amount=v=>v===null?'—':fmt(v);
+ const raw=v=><bdi translate="no" data-user-content="">{v}</bdi>;
  const method=k=>label(k==='market'?k:k+'Name');
  const field=(obj,set,k,title,type='text')=><label className="block">{title}
   <input data-cal={k} className={style} type={type} autoComplete="off" maxLength={140} step="any" value={obj[k]??''}
@@ -33,6 +38,13 @@ export function CalibrationReview({x,t,fmt}){
   <summary>{t('معايرة المقارنات ومراجعة المناهج','Comparable calibration and method review')}</summary>
   <p>{t('تجربة محلية مؤقتة. لا تُعتمد المراجع تلقائيًا ولا تنتقل النتائج إلى القرار أو التصدير.','Temporary local review. References are unverified. Results do not feed the decision or export.')}</p>
   <p>{t('الوسيط المرجح بالريال','Weighted median in SAR')} <bdi data-weighted="">{fmt(w.value)}</bdi></p>
+  <p>{t('الوسيط التقليدي بالريال','Ordinary median in SAR')} <bdi>{fmt(s.base)}</bdi> · {t('المرجح ناقص التقليدي','Weighted minus ordinary')} <bdi>{fmt(s.difference)}</bdi></p>
+  <details data-stability=""><summary>{t('استقرار التقدير عند استبعاد صفقة','Stability when omitting one sale')}</summary>
+   <p>{t('التغير بالريال عن كل وسيط بعد إعادة الترجيح. الترتيب تقليدي ثم مرجح. الشرطة تعني نقص العدد أو اتساع التشتت. الاستقرار لا يثبت الدقة.','Change in SAR from each baseline after reweighting, ordinary then weighted. Dashes indicate insufficient count or excessive spread. Stability does not establish accuracy.')}</p>
+   <p>{t('أكبر تغير مطلق','Largest absolute change')} <bdi dir="ltr">{amount(s.maxOrdinary)} / {amount(s.maxWeighted)}</bdi></p>
+   <p>{t('حالات محجوبة','Withheld cases')} {s.held}</p>
+   {s.omissions.map(o=><p data-omit={o.index} key={o.index}>{t('استبعاد الصفقة','Omit sale')} {o.index+1} · <bdi dir="ltr">{amount(o.ordinary)} / {amount(o.weighted)}</bdi></p>)}
+  </details>
   <details><summary>{t('أوزان الحداثة وقرب المساحة','Recency and area weights')}</summary>
    <p>{t('وزن نسبي تجريبي يساوي مقلوب مجموع واحد وعمر الصفقة بالأيام على 365 وفرق المساحة المطلق بالنسبة المئوية على 25.','Relative research weight = 1 / (1 + days / 365 + absolute area gap in percent / 25).')}</p>
    {w.entries.map(e=><p key={e.index}>{t('صفقة','Sale')} {e.index+1} · <bdi>{fmt(e.weight*100)}%</bdi></p>)}
@@ -54,6 +66,21 @@ export function CalibrationReview({x,t,fmt}){
    {confirm(p,setP,t('راجعت الحقوق والتجانس وعزل العامل المحدد لكل زوج.','I checked rights, comparability and isolation of the chosen factor for each pair.'))}
    {review.pairs.reason?<p>{label(review.pairs.reason==='size'?'sizeHold':review.pairs.reason)}</p>:
     <p>{t('الفروق النسبية','Pair changes')} <bdi>{review.pairs.changes.map(v=>fmt(v)+'%').join(' / ')}</bdi> · {t('الوسيط التجريبي','Research median')} <bdi data-coefficient="">{fmt(review.pairs.coefficient)}%</bdi></p>}
+   {entry.id&&<button className={style} type="button" data-register="" disabled={duplicate} onClick={()=>setRecords([...records,entry])}>
+    {duplicate?t('الانتقال مسجل. احذفه أولًا لاستبداله.','Already recorded. Remove before replacing.'):t('إضافة لسجل الجلسة','Add to session register')}
+   </button>}
+  </details>
+  <details data-ledger="" style={{overflowWrap:'anywhere'}}><summary>{t('سجل معاملات الجلسة','Session coefficient register')} ({records.length})</summary>
+   <p>{t('يمسح السجل عند تغيير نطاق الدراسة أو المقارنات أو مغادرة اللوحة. نهاية نافذة الصفقات لا تثبت صلاحية الأدلة.','Changing study scope or comparables or leaving the panel clears records. The sales cutoff does not establish evidence validity.')}</p>
+   {records.map(r=><article data-record="" key={r.id} className="my-2">
+    <strong>{label(r.factor)} · {raw(r.from)} {t('إلى','to')} {raw(r.to)} · <bdi>{fmt(r.coefficient)}%</bdi></strong>
+    <p>{t('القياس','As of')} {r.asOf} · {t('آخر يوم ضمن 365 يومًا','Last day within 365 days')} {r.windowEnd}</p>
+    {r.proofs.map((proof,i)=><details key={i}><summary>{t('الزوج','Pair')} {i+1} · <bdi>{fmt(proof.change)}%</bdi></summary>
+     <p>{t('مرجع التجانس','Matching evidence')} {raw(proof.source)} · {proof.date}</p>
+     {[proof.a,proof.b].map(a=><p key={a.index}>{t('صفقة','Sale')} {a.index+1} · {raw(a.source)} · {a.date} · {t('متاحة','Known on')} {a.knownOn}</p>)}
+    </details>)}
+    <button type="button" className={style} onClick={()=>setRecords(records.filter(v=>v.id!==r.id))}>{t('حذف من السجل','Remove from register')}</button>
+   </article>)}
   </details>
   <details data-methods=""><summary>{t('السوق والدخل والتكلفة','Market, income and cost')}</summary>
    <p>{t('أدخل تكلفة إحلال المبنى دون الأرض في لوحة التكلفة أولًا. أدخل هنا بيانات المبنى والأرض في تاريخ القياس.','Enter building replacement cost excluding land above. Use same-date land and building evidence here.')}</p>
@@ -67,6 +94,12 @@ export function CalibrationReview({x,t,fmt}){
    {confirm(c,setC,t('راجعت تطابق الأصل والحقوق واستقلال المراجع وعدم تكرار الأرض.','I checked asset scope, rights, independent sources and no double counting of land.'))}
    {m.methods&&Object.entries(m.methods).map(([k,v])=><p key={k}>{method(k)} <bdi>{fmt(v)}</bdi></p>)}
    {m.differences?.map(d=><p key={d.first+d.second}>{method(d.first)} / {method(d.second)} · <bdi>{fmt(d.absoluteGapSar)} {t('ريال','SAR')} · {fmt(d.gapPctOfHigher)}%</bdi></p>)}
+   {m.bridge&&<details><summary>{t('ما الذي يساوي مؤشر السوق؟','What would match the market indication?')}</summary>
+    <p>{t('تغيير افتراضي لعامل واحد مع تثبيت البقية دون تعديل المدخلات.','Hypothetical one-input changes holding other inputs constant. Inputs remain unchanged.')}</p>
+    <p>{t('صافي الدخل السنوي بالريال عند الرسملة الحالية','Annual NOI in SAR at current cap rate')} <bdi>{fmt(m.bridge.noi)}</bdi></p>
+    <p>{t('الرسملة عند الدخل الحالي','Cap rate at current NOI')} <bdi>{fmt(m.bridge.cap)}%</bdi></p>
+    <p>{t('ريال لمتر الأرض بعد طرح صافي المبنى','Land SAR/m² after deducting net building value')} {m.bridge.landRate===null?t('صافي المبنى يتجاوز السوق','Net building value exceeds market'):fmt(m.bridge.landRate)}</p>
+   </details>}
    {m.gap!=null&&<p>{t('تباعد النطاق مع الحساسية','Spread including sensitivity')} <bdi>{fmt(m.gap)}%</bdi></p>}
    {m.bounds&&<p>{m.gap>=10?t('ثقة محدودة بسبب التباعد','Limited confidence due to spread'):t('تقارب حسابي يحتاج تحققًا مستقلًا','Numerical agreement requires independent verification')}</p>}
    {m.reason?<p>{label(m.reason)}</p>:<p>{t('نطاق مراجعة بالريال دون قيمة نهائية','Diagnostic range in SAR without a final value')} <bdi>{fmt(m.bounds.low)} – {fmt(m.bounds.high)}</bdi></p>}
