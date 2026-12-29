@@ -1,3 +1,4 @@
+import LeaseReview from './LeaseReview.jsx';
 import React,{useState,useRef,useLayoutEffect,useEffect} from 'react';
 import {usePersonalCaseSession} from './PersonalCaseSessionContext.jsx';
 const {useLocale}=require('../i18n/LocaleContext.js');
@@ -73,6 +74,7 @@ export default function LocalIncomeAssetReviewPanel(){
  <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr>{[t('مرجع المستأجر','Tenant reference'),t('الإيجار السنوي','Annual rent'),t('الحصة من الإيجارات','Rent share'),t('المساحة المشغولة','Occupied area'),t('تصنيف الملاءة المدخل','Supplied strength band')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.tenants.map(x=><tr key={x.tenantRef} className="border-t border-slate-800"><td data-user-content className="p-2">{x.tenantRef}</td><td className="p-2">{sar(x.annualContractRentSar)}</td><td className="p-2">{pct(x.rentShare)}</td><td className="p-2">{n(x.occupiedAreaSqm)}</td><td data-user-content className="p-2">{x.strengthBand}</td></tr>)}</tbody></table></div>
  <h4 className="mt-3 text-xs font-semibold">{t('تركز انتهاء العقود','Lease expiry concentration')}</h4>
  <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-xs"><thead><tr>{[t('الأشهر','Months'),t('الإيجار السنوي المعرض للانتهاء','Annual rent expiring'),t('الحصة','Share'),t('الحد المراجع','Reviewed threshold')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.expiryConcentration.map(x=><tr key={x.horizonMonths} className="border-t border-slate-800"><td className="p-2">{n(x.horizonMonths)}</td><td className="p-2">{sar(x.expiringAnnualRentSar)}</td><td className="p-2">{pct(x.rentShare)}</td><td className="p-2">{pct(x.maximumRentShare)}</td></tr>)}</tbody></table></div>
+ <LeaseReview text={source} result={result} asOf={date} en={en}/>
  <ul data-testid="income-review-risks" className="mt-2 text-xs text-amber-200">{result.riskFlags.map(x=><li key={x}><code className="break-all">{x}</code></li>)}</ul>
  <button type="button" data-testid="income-review-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
