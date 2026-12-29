@@ -167,7 +167,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA',onDistrictMo
    <textarea rows={3} maxLength={131072} className={className} value={comparisonText} onChange={e=>setComparisonText(e.target.value)}/>
   </label>
   <p>{t('للمراجعة بتاريخ محدد، أضف لكل صف توثيق الفترة بحدود ميلادية شاملة وتاريخ النشر والرصد ومرجع المصدر. لا تستنتج التواريخ من اسم الربع.','For dated review, supply inclusive calendar dates, publication, observation and a source reference per row. Do not infer dates from the quarter label.')}</p>
-  <p>{t('للمقارنة الشهرية أضف ثلاثة سجلات مرتبة في monthly لكل نوع. أدخل الشهر وبصمة الاستجابة وحدهما للصف المفقود.','For monthly review add three ordered monthly entries per type. For a missing row provide only the month and response digest.')}</p>
+  <p>{t('للمقارنة الشهرية أضف لكل نوع ثلاثة سجلات مرتبة بحسب أشهر الربع. أدخل الشهر وبصمة الاستجابة وحدهما للصف المفقود.','For monthly review add three ordered monthly entries per type. For a missing row provide only the month and response digest.')}</p>
   <code dir="ltr" className="block break-words" translate="no">monthly · month · source · sumDeals · sumMaxCount · sumRent</code>
   <code dir="ltr" className="block break-words" translate="no">periodEvidence · periodStart · periodEnd · publishedDate · observedDate · sourceRef</code>
   <button type="button" className={button} onClick={()=>setComparisonText('')}>{t('مسح المقارنة','Clear comparison')}</button>
