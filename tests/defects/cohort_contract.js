@@ -59,3 +59,34 @@ for(const patch of [{outcomes:[]},{trainingRefs:['TRAINING','training']},{traini
 const unread={...x};
 Object.defineProperty(unread,'rows',{get(){throw Error('Accessed before validation');}});
 assert.throws(()=>freezeCohort(unread),/COHORT/);
+
+// Pure in-memory arithmetic fixtures, not transaction evidence. No custody files.
+const {prepareRangeTrial,reviewRangeTrial}=require('../../src/market/frozen-cohort-review');
+const prior={...x,rows:x.rows.map(r=>({...r,...band}))};
+const later={...x,rows:x.rows.map((r,i)=>({...r,propertyRef:'new'+i,transactionRef:'next'+i,
+ predictedAsOf:'2025-05-01',...(i?band:{})}))};
+const labelsFor=(set,date)=>set.rows.map((r,i)=>({...label,propertyRef:r.propertyRef,
+ transactionRef:r.transactionRef,executionDate:date,executedPriceSar:i<90?100:150}));
+const earlier=labelsFor(prior,'2025-04-30'),w=freezeCohort(prior);
+const trial=prepareRangeTrial(prior,w,earlier,later);
+assert.equal(trial.rank,91);
+assert.equal(trial.factor,1.25);
+assert.equal(trial.adjusted.rows[1].lowerSar,64);
+assert.equal(trial.adjusted.rows[1].upperSar,150);
+assert(!('lowerSar' in trial.adjusted.rows[0]));
+const outcome=labelsFor(later,'2025-06-01').reverse();
+const comparison=reviewRangeTrial(prior,w,earlier,later,trial.digest,outcome);
+assert.equal(comparison.trial.additionalHits,10);
+assert.equal(comparison.trial.fullCoverageOfSample,false);
+assert.equal(comparison.trial.calibratedScoreSar,86);
+assert.equal(comparison.trial.originalScoreSar,40+6000/99);
+assert.equal(comparison.metrics,null);
+assert.equal(comparison.publishableAccuracyClaim,false);
+for(const patch of [{transactionRef:'SLOT٠'},{propertyRef:'ＴＸ１'}])
+ assert.throws(()=>prepareRangeTrial(prior,w,earlier,{...later,rows:[{...later.rows[0],...patch},...later.rows.slice(1)]}),/COHORT/);
+for(const patch of [{executionDate:'2025-05-01'},{reuseRightsVerified:false},{executedPriceSar:101}])
+ assert.throws(()=>reviewRangeTrial(prior,w,[{...earlier[0],...patch},...earlier.slice(1)],later,trial.digest,outcome),/COHORT/);
+assert.throws(()=>prepareRangeTrial(prior,w,earlier,{...later,revision:'b'.repeat(40)}),/COHORT/);
+assert.throws(()=>prepareRangeTrial(prior,w,earlier,{...later,trainingRefs:['other']}),/COHORT/);
+assert.throws(()=>reviewRangeTrial(prior,w,earlier,later,w,outcome),/COHORT/);
+console.log('Synthetic arithmetic only. Paired range score, order statistic, missingness, time and separation controls verified.');
