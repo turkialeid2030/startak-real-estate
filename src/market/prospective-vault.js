@@ -47,7 +47,9 @@ async function unpack(scope,text,pass,previous,local=false){
  check(e.cipher.length%2===0);
  const key=await derive(pass,salt);
  const plain=await globalThis.crypto.subtle.decrypt(cipherParams(scope,iv,local),key,cipher);
- const {data,witness}=JSON.parse(dec.decode(plain));
+ const textValue=dec.decode(plain);
+ const {data,witness}=JSON.parse(textValue);
+ check(JSON.stringify({data,witness})===textValue);
  return {data,witness,view:readDashboard(data,witness,scope,previous)};
 }
 async function importTransfer(scope,text,pass,witness,previous){
