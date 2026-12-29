@@ -203,7 +203,13 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  }
  assert.equal(test('2027-03-31').period.days,365);
  assert.equal(test('2027-03-31').period.status,'ALIGNED');
- assert.equal(test('2026-04-03').displayedPerSqm,50);
+ const datedReview=(count,deals)=>parse({...item,sumDeals:deals,periodEvidence:dates})({...row,count},{asOf:'2026-04-03',fileObserved:'2026-04-03'});
+ for(const [count,deals,checks] of [[4,4,[]],[7,7,['DENOMINATOR']],[5,4,['POPULATION']],[null,7,['POPULATION','DENOMINATOR']]]){
+  const reviewed=datedReview(count,deals);
+  assert.deepEqual(reviewed.checks,checks);
+  assert.equal(reviewed.displayedPerSqm,checks.length?null:50);
+  assert.equal(reviewed.valuationEligible,false);
+ }
  assert.throws(()=>parse(item,{...item,unitName:'office_space',periodEvidence:dates}),/REVIEW_PERIOD_CONFLICT/);
  assert.equal(parse({...item,quarter:4})( {...row,quarter:4}).period.end,'2026-12-31');
  console.log('Quarter scope, chronology, observation cutoff, expiry and legacy review verified.');

@@ -735,6 +735,26 @@ export default function PropertyMarketLocationPanel({
       appraisalBinding.status==='LINKED_REVIEW_REQUIRED'?L('تم الربط بإقرار المستخدم — مراجعة غير معتمدة'):
       L('HOLD — تعارض تدقيق أو تغيير بيانات الهوية؛ تمنع القيمة الموحدة والتصدير البحثي حتى التسوية')}.
     </div>
+    <section data-testid="study-quality-control" className="mt-4 rounded-xl border border-slate-600 bg-slate-950/40 p-4 text-sm">
+      <h3 className="font-bold text-amber-100">{english?'Study quality control':'مركز الرقابة وجودة الدراسة'}</h3>
+      <p className="my-2">{english?'For review only. Confidence has not been independently measured.':'للمراجعة فقط. لم تُقَس الثقة بصورة مستقلة.'}</p>
+      <ul className="list-disc space-y-1 ps-5">
+        {!ownerIdentityGate.allow&&<li>{english?'Review name, purpose, date and property right.':'راجع اسم العقار والغرض والتاريخ والحق العقاري.'}</li>}
+        {evidenceScopeHold&&<li>{english?'Reconfirm evidence for the changed property.':'أعد مطابقة الأدلة مع هوية العقار بعد التعديل.'}</li>}
+        {appraisalBinding.blockExport&&<li>{english?'Resolve the linked appraisal before export.':'عالج تعارض التقرير المرتبط قبل التصدير.'}</li>}
+        {!presentationScopeHold&&<>
+          <li>{english?'Eligible sales / leases':'مقارنات البيع والإيجار المؤهلة'} <bdi>{report.eligibleSalesCount} / {report.eligibleRentalsCount}</bdi></li>
+          <li>{english?'Excluded sales / leases':'مقارنات البيع والإيجار المستبعدة'} <bdi>{report.excludedSalesCount} / {report.excludedRentalsCount}</bdi></li>
+          <li>{english?'Missing or unverified / external review':'ناقص أو غير متحقق منه / يتطلب مراجعة خارجية'} <bdi>{appraisalQuality.missingOrUnverified} / {appraisalQuality.requiresExternalReview}</bdi></li>
+          <li data-method-review={appraisalQuality.comparison}>{({
+            INCOMPLETE:english?'Market and income indications are both needed to compare methods.':'تحتاج مقارنة المنهجين إلى مؤشري السوق والدخل معًا.',
+            CONFLICT:english?'Review inconsistent method inputs.':'راجع تناقض مدخلات المقارنة بين المنهجين.',
+            MATERIAL:english?'Explain the material difference before combining methods.':'فسّر الفرق الجوهري قبل الجمع بين المنهجين.',
+            WITHIN_LIMIT:english?'The spread is below the materiality threshold.':'الفارق بين المنهجين دون حد الاختلاف الجوهري.'
+          })[appraisalQuality.comparison]}</li>
+        </>}
+      </ul>
+    </section>
     {!presentationScopeHold&&<ValuationQualityPanel readiness={valuationReadiness} quality={appraisalQuality} studyAsOf={studyAsOf}/>}
     {!presentationScopeHold&&!studyAsOf.issues.length&&<BuildingComparison en={english} subject={subject} sales={allSales} date={studyAsOf.userSelected?studyAsOf.date:null}/>}
     {subject.assetType==="LAND"&&!presentationScopeHold&&!studyAsOf.issues.length&&<SpatialLandReview key={evidenceSubjectKey+studyAsOf.date} en={english} subject={subject} sales={allSales} date={studyAsOf.date}/> }

@@ -122,11 +122,18 @@ function commercialReview(raw){
   const delta=Number.isSafeInteger(row.count)&&row.count>0?r.sumDeals-row.count:null;
   const reconciliation=reconcileCounts(row.count,r.sumDeals,r.sumMaxCount);
   const period=timing(r,context);
-  return {period,reconciliation,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
+  // Equal counts cannot establish contract identity. In a dated review
+  // even a timely source must explain differences before showing its mean.
+  const checks=[];
+  if(period.status!=='ALIGNED')checks.push('PERIOD');
+  if(delta!==0)checks.push('POPULATION');
+  if(r.sumMaxCount!==r.sumDeals)checks.push('DENOMINATOR');
+  if(r.sumMaxCount<3)checks.push('SAMPLE');
+  return {period,reconciliation,checks,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
    denominatorPct:100*r.sumMaxCount/r.sumDeals,
    agreement:delta===null?'UNKNOWN':delta===0?'COUNT_ONLY':'DISAGREE',
    confidenceInterval:null,valuationEligible:false,deals:r.sumDeals,denominator:r.sumMaxCount,reference:r.digest,
-   displayedPerSqm:r.sumMaxCount>=3&&['UNDATED','ALIGNED'].includes(period.status)?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
+   displayedPerSqm:r.sumMaxCount>=3&&(period.status==='UNDATED'||checks.length===0)?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
  };
 }
 module.exports.commercialReview=commercialReview;

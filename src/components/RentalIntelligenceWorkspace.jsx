@@ -279,8 +279,10 @@ function CommercialComparison({match:m,amount,t}){
    <p>{t('الربع الميلادي المتوقع','Expected calendar quarter')} · <bdi>{m.period.start} – {m.period.end}</bdi></p>
    {m.period.days!==null&&<p>{t('أيام منذ نهاية الربع','Days since quarter end')} · {amount(m.period.days)}</p>}
    <p>{t(...periodLabels[m.period.status])}</p>
+   {m.checks.includes('POPULATION')&&<p>{t('طابق نطاق العقود وتاريخ الاستخراج في الملف والخدمة.','Match contract populations and extraction dates across both sources.')}</p>}
+   {m.checks.includes('DENOMINATOR')&&<p>{t('اطلب تعريف مقام المتوسط وشروط إدراج العقود من الناشر.','Obtain the mean denominator definition and inclusion rules from the publisher.')}</p>}
   </div>
-  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?(m.denominator<3?t('عينة صغيرة','Small sample'):t('محجوب زمنيًا','Withheld by date check')):amount(m.displayedPerSqm)}</p>
+  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?(m.denominator<3?t('عينة صغيرة','Small sample'):m.period.status==='ALIGNED'?t('محجوب لاختلاف الأعداد','Withheld pending count reconciliation'):t('محجوب زمنيًا','Withheld by date check')):amount(m.displayedPerSqm)}</p>
   <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
   <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
   {m.relativeDeltaPct!==null&&<p>{t('فرق العدد نسبة إلى الملف','Count difference relative to file')} <bdi>{amount(m.relativeDeltaPct)}%</bdi></p>}
