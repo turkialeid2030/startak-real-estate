@@ -38,7 +38,7 @@ const {encodeSupplementalStudyRegister,decodeSupplementalStudyRegister}=require(
 const {createInitialMarketSubject}=require('../market/initial-market-subject');
 const {marketIdentityGate}=require('../market/owner-market-identity-gate');
 const {ownerMarketEvidenceGuidance}=require('../market/owner-market-evidence-guidance');
-const {marketEvidenceSubjectKey,hasResearchComparables,hasCapturedOwnerResearch}=require('../market/owner-market-evidence-scope');
+const {marketEvidenceSubjectKey,hasEnteredComparable,hasResearchComparables,hasCapturedOwnerResearch}=require('../market/owner-market-evidence-scope');
 
 const INPUT = 'w-full rounded-lg border border-slate-600 bg-[#101c30] px-3 py-2 text-sm text-slate-100';
 const createRow = () => ({ assetType:'',landSubtype:'',sourceRecordId:'', status:'ASKING', price:'', annualRent:'', builtArea:'', landArea:'',
@@ -223,6 +223,10 @@ export default function PropertyMarketLocationPanel({
   const asOfMs=studyAsOf.asOf.getTime();
   const allSales=useMemo(()=>[...sales,...importedSales],[sales,importedSales]);
   const allRentals=useMemo(()=>[...rentals,...importedRentals],[rentals,importedRentals]);
+  // Editor defaults are not rejected transactions. Keep all original
+  // inputs in the calculator and count only entered records for display.
+  const enteredSales=allSales.filter(hasEnteredComparable).length;
+  const enteredRentals=allRentals.filter(hasEnteredComparable).length;
   const evidenceSubjectKey=useMemo(()=>marketEvidenceSubjectKey(subject),[subject]);
   // Subject binding covers supplementary owner-entered research, not only
   // the canonical sale/rental table. No empty editor defaults count as evidence.
@@ -719,7 +723,7 @@ export default function PropertyMarketLocationPanel({
       {!presentationScopeHold&&report.saleDispersion&&<p className="mt-1 text-xs text-slate-300">
         {L("مدى أسعار بيع المتر المقبولة:")} {money(report.saleDispersion.min)} {L("إلى")} {money(report.saleDispersion.max)}{L(". الاتساع النسبي للمدى:")} {(report.saleDispersion.spreadToMedian*100).toFixed(1)}{L("% — لا يمثل حد ثقة إحصائيًا.")}
       </p>}
-      <p className="text-xs text-slate-300 mt-3">{L("مقارنات البيع المقبولة:")} {report.eligibleSalesCount} {L("من")} {allSales.length} {L("(مستبعد")} {report.excludedSalesCount}{L(") | عقود الإيجار المقبولة:")} {report.eligibleRentalsCount} {L("من")} {allRentals.length} {L("(مستبعد")} {report.excludedRentalsCount}{L(") | مشروعات قريبة بمصدر معلن:")} {report.nearbyProjects.length}</p>
+      <p className="text-xs text-slate-300 mt-3">{L("مقارنات البيع المقبولة:")} {report.eligibleSalesCount} {L("من")} {enteredSales} {L("(مستبعد")} {enteredSales-report.eligibleSalesCount}{L(") | عقود الإيجار المقبولة:")} {report.eligibleRentalsCount} {L("من")} {enteredRentals} {L("(مستبعد")} {enteredRentals-report.eligibleRentalsCount}{L(") | مشروعات قريبة بمصدر معلن:")} {report.nearbyProjects.length}</p>
       <p data-testid="market-evidence-district-only" className="text-xs text-slate-300 mt-2">{L("مقارنات بلا إحداثيات للقطعة، قُبلت فقط على أساس تطابق الحي والمدينة: بيع")} {report.districtOnlySalesCount}{L("، إيجار")} {report.districtOnlyRentalsCount}{L(". تقريبي ولا يثبت البعد الحقيقي عن العقار.")}</p>
       <p className="text-xs text-amber-200 mt-2">{L("الأثر الافتراضي للمشروعات على القيمة، منفصل عن الأساس:")} {money(presentationScopeHold?null:report.projectScenarioSar)}{L(". يتطلب إثباتًا مستقلًا لعلاقة التأثير وليس مجرد قرب المشروع.")}</p>
       <p className="text-xs text-rose-200 mt-2">
@@ -744,7 +748,7 @@ export default function PropertyMarketLocationPanel({
         {appraisalBinding.blockExport&&<li>{english?'Resolve the linked appraisal before export.':'عالج تعارض التقرير المرتبط قبل التصدير.'}</li>}
         {!presentationScopeHold&&<>
           <li>{english?'Eligible sales / leases':'مقارنات البيع والإيجار المؤهلة'} <bdi>{report.eligibleSalesCount} / {report.eligibleRentalsCount}</bdi></li>
-          <li>{english?'Excluded sales / leases':'مقارنات البيع والإيجار المستبعدة'} <bdi>{report.excludedSalesCount} / {report.excludedRentalsCount}</bdi></li>
+          <li>{english?'Excluded sales / leases':'مقارنات البيع والإيجار المستبعدة'} <bdi>{enteredSales-report.eligibleSalesCount} / {enteredRentals-report.eligibleRentalsCount}</bdi></li>
           <li>{english?'Missing or unverified / external review':'ناقص أو غير متحقق منه / يتطلب مراجعة خارجية'} <bdi>{appraisalQuality.missingOrUnverified} / {appraisalQuality.requiresExternalReview}</bdi></li>
           <li data-method-review={appraisalQuality.comparison}>{({
             INCOMPLETE:english?'Market and income indications are both needed to compare methods.':'تحتاج مقارنة المنهجين إلى مؤشري السوق والدخل معًا.',

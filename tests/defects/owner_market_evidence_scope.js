@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const {marketEvidenceSubjectKey:subjectKey,hasResearchComparables:entered,hasCapturedOwnerResearch}=require('../../src/market/owner-market-evidence-scope');
 let count=0;const check=(value,why)=>{assert.ok(value,why);count++};
+check(entered([], [{rentableArea:'200'}])&&!entered([], [{rentableArea:' ', status:'ASKING'}]),'count entered rental area only');
 const original={name:'SYNTHETIC A',assetType:'RESIDENTIAL_COMPOUND',city:'الرياض',district:'افتراضي',
  location:'24.7136,46.6753',propertyRight:'FULL_OWNERSHIP',valuationDate:'2026-10-15'};
 const key=subjectKey(original);

@@ -20,7 +20,7 @@ function hasEnteredComparable(row){
  // Ignore the three blank editor rows and their default ASKING status.
  // Any user-entered source, financial, geography or asset field counts.
  return ['sourceRecordId','assetType','landSubtype','price','annualRent',
-  'builtArea','landArea','date','location','city','district','sourceUrl']
+  'builtArea','landArea','rentableArea','date','location','city','district','sourceUrl']
   .some(key=>String(row[key]??'').trim()!=='');
 }
 function hasCapturedOwnerResearch(feeds){
