@@ -100,7 +100,7 @@ export default function MonthlyScenarios({en,linkedCase}){
  </div>:<p>{t('أدخل السيولة ونسبًا بين صفر و١٠٠.','Enter liquidity and percentages from 0 to 100.')}</p>}
  </div>}
  {linkedCase&&<div className="mt-4 space-y-3" data-finance-draft>
- <p>{t('مسودة محلية لملف أصول الصفقة فقط','Local asset file draft only')} · {linkedCase.caseId}</p>
+ <p>{t('مسودة محلية لملف أصول الصفقة فقط','Local asset file draft only')} · <bdi data-user-content="" translate="no">{linkedCase.caseId}</bdi></p>
  <label>{t('عبارة مرور محلية من ١٢ حرفًا على الأقل','Local passphrase, at least 12 characters')}
  <input className="block max-w-full bg-slate-800 p-2" type="password" autoComplete="new-password" maxLength={256} value={pass} onChange={e=>setPass(e.target.value)}/></label>
  <button type="button" disabled={pass.trim().length<12} onClick={()=>persist('load')}>{t('استرجاع وإعادة الحساب','Restore and recalculate')}</button>

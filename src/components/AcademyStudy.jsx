@@ -94,7 +94,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
    <div className={grid}>{['scenarioSource','area','discount','first','second','limit','termsSource'].map(k=>input(k))}</div>
    <PriceValueCost x={x} packet={packet} report={report} plans={plans} change={v=>edit("market",v)} en={en} fmt={fmt}/>
    {plans.map((p,i)=><details key={i} data-plan={i} className="border-t border-slate-600 py-2">
-    <summary>{t('بديل','Alternative')} {i+1} · {p.name}</summary>
+    <summary>{t('بديل','Alternative')} {i+1} · <bdi data-user-content="" translate="no">{p.name}</bdi></summary>
     <div className={grid}>{input('name',i)}{input('method',i,routes[x.kind])}{input('basis',i)}{input('legalRef',i)}{input('physicalRef',i)}
      {units[p.method]&&['capacity','rate','occupancy'].map(k=>input(k,i))}
      {['months','delay','works','reserve','expenses','exit'].map(k=>input(k,i))}</div>
@@ -114,7 +114,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
      {current&&!current.file&&<p role="status">{t('تعذر الربط. تحقق من مرجع الشروط والهوية وتاريخ القياس ومدخلات الحيازة والشراكة.','Check the terms reference, identity, measurement date, holding and partnership inputs.')}</p>}
      {current?.file&&<DecisionSummary file={current.file} {...{t,fmt,download}}/>}
     </section>{report.rows.map((row,i)=><section key={i} className="my-3 rounded bg-slate-950 p-3 break-words">
-    <strong>{i+1} · {plans[i].name}</strong>
+    <strong>{i+1} · <bdi data-user-content="" translate="no">{plans[i].name}</bdi></strong>
     {row.issues.length>0?<p>{t('معلق','Held')} · {reasons(row.issues,plans[i])}</p>:row.results.map((r,j)=>
      r.issues.length?<p key={j}>{j+1} · {reasons(r.issues)}</p>:<Results key={j} {...{r,x,p:plans[i],t,fmt,irr,record}}/>)}
    </section>)}</div>}
@@ -125,7 +125,7 @@ function Results({r,x,p,t,fmt,irr,record}){
  const linked=linkedReview(x,p,r.price,record);
  const [stress,show]=useState(null);
  return <div className="my-3 border-t border-slate-600 py-2" data-price-result="">
-  <p>{x.source} · {x.sourceDate} · {x.scenarioSource} · {p.basis}</p>
+  <p><bdi data-user-content="" translate="no">{x.source}</bdi> · {x.sourceDate} · <bdi data-user-content="" translate="no">{x.scenarioSource}</bdi> · <bdi data-user-content="" translate="no">{p.basis}</bdi></p>
   <p>{t('سعر المتر × المساحة','Unit price × area')} · {fmt(r.price)} × {fmt(x.area)} = {fmt(r.initial)}</p>
   <p>{t('تكاليف أولية مع المخصص','Initial costs including contingency')} {fmt(r.cost)} · {t('دخل سنة تشغيل كاملة قبل المصروفات','Full operating year before expenses')} {fmt(r.revenue)}</p>
   <p>{t('العائد الداخلي السنوي','Annual IRR')} {irr(r)} · {t('صافي القيمة الحالية عند','NPV at')} {fmt(x.discount)}% · {fmt(r.npv)}</p>
@@ -173,9 +173,9 @@ function UseScreen({report,plans,t,fmt}){
   {report.cases.map((c,j)=><div className="my-2 border-t py-2" key={j}>
    <strong>{t('فرض المتر','Unit assumption')} {fmt(c.price)} · </strong>
    <span data-use-leader="">{c.comparable?
-    <>{t('الأعلى ضمن المقارنة','Highest in comparison')} · {c.leaders.map(i=>plans[i].name).join(' / ')} · {fmt(c.best)}</>:
+    <>{t('الأعلى ضمن المقارنة','Highest in comparison')} · <bdi data-user-content="" translate="no">{c.leaders.map(i=>plans[i].name).join(' / ')}</bdi> · {fmt(c.best)}</>:
     t('يلزم بديلان مستوفيان على الأقل ومدة موحدة للجميع','At least two eligible plans and a common horizon required')}</span>
-   {c.alternatives.map(a=><p key={a.index}>{a.index+1} · {plans[a.index].name} · {a.holds.length?
+   {c.alternatives.map(a=><p key={a.index}>{a.index+1} · <bdi data-user-content="" translate="no">{plans[a.index].name}</bdi> · {a.holds.length?
     a.holds.map(k=>labels[k]).join(' · '):fmt(a.npv)}</p>)}
   </div>)}
  </section>;

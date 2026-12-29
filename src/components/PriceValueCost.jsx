@@ -163,7 +163,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   </details>}
   <button type="button" data-add-sale="" className="underline" disabled={sales.length>=100} onClick={()=>update({sales:[...sales,{}]})}>{t('إضافة مقارنة','Add comparable')}</button>
   {metrics([['count',t('عدد المؤهلة','Eligible'),r.count],['q1',t('الربيع الأول ريال/م²','Q1 SAR/m²'),r.low],['q3',t('الربيع الثالث ريال/م²','Q3 SAR/m²'),r.high],
-   ['ratio','Q3 / Q1',r.spread],['indic',t('وسيط سعر المتر × المساحة','Median rate × area'),r.datedIndication],['diff',t('القيمة ناقص المؤشر','Value less indication'),r.datedGap]],fmt)}
+   ['ratio',t('نسبة الربيع الثالث إلى الأول','Q3 / Q1'),r.spread],['indic',t('وسيط سعر المتر × المساحة','Median rate × area'),r.datedIndication],['diff',t('القيمة ناقص المؤشر','Value less indication'),r.datedGap]],fmt)}
   <p>{t('موثقة التاريخ وحقوق الاستخدام حسب الإدخال','Dated and rights checked by user')} · {r.supported} / {r.count}</p>
   {r.supported<r.count&&<p>{t('المؤشر معلّق حتى توثيق حق الاستخدام وتوفر الدليل قبل القياس','Indication withheld pending rights and evidence available before valuation')}</p>}
   {r.sensitivity&&<p>{t('حدود الوسيط بالريال بعد استبعاد صفقة واحدة في كل مرة','Median bounds in SAR when omitting one sale at a time')} · {fmt(r.sensitivity.low)} – {fmt(r.sensitivity.high)}</p>}

@@ -1,5 +1,6 @@
 import React,{useRef,useState} from 'react';
 const {compareDecision}=require('../lifecycle/decision-consistency');
+const {specialist}=require('../ai/specialists');
 const labels={
  QUALITY:['جودة مؤشرات السوق','Market indicator quality'],
  JOURNEY:['تسلسل الأدلة وربطها بالعقار','Evidence and property binding'],
@@ -40,7 +41,7 @@ export default function DecisionConsistency({file,t}){
    <p>{t('تطابقت الفحوص الحسابية. تبقى موانع القرار سارية.','Arithmetic checks agree. Decision holds still apply.')}</p>}
   <details><summary>{t('توجيه المراجعة إلى المحركات','Review routing to engines')} · {file.specialists.length}</summary>
    <p>{t('ربط محلي دون استدعاء النماذج. لا يثبت تأهيلها.','Local mapping without model calls. Qualification remains unverified.')}</p>
-   {file.specialists.map(s=><p key={s.id} dir="ltr" className="break-all">{s.id} → {s.engine}</p>)}
+   {file.specialists.map(s=><p key={s.id} className="break-words">{t(specialist(s.id).ar,specialist(s.id).en)} · <code dir="ltr" className="break-all">{s.id} → {s.engine}</code></p>)}
   </details>
   <p>{t('بصمة القرار','Decision fingerprint')} · <bdi className="break-all">{file.decisionFingerprint}</bdi></p>
   <p>{t('تُقارن النسخة محليًا دون حفظ أو استبدال. البصمة لا تثبت صحة المصدر أو هوية المراجع.','Local comparison without storage or replacement. The fingerprint does not authenticate the source or reviewer.')}</p>
