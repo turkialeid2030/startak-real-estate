@@ -180,3 +180,31 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  await assert.rejects(readRentSnapshot(bytes,file),/PUBLIC_RENT_BLOB/);
  console.log('Catalog scope and modified file rejection verified.');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+ const {commercialReview}=require('../../src/reporting/commercial-rent-gap');
+ const row=rows.find(x=>x.kind==='محل'&&x.district==='العليا');
+ const item={city:row.city,district:row.district,districtId:1,year:2026,quarter:1,
+  unitName:'shop',digest:'c'.repeat(64),avg:50,sumRent:200,sumMaxCount:4,sumDeals:7};
+ const dates={periodStart:'2026-01-01',periodEnd:'2026-03-31',publishedDate:'2026-04-01',observedDate:'2026-04-02',sourceRef:'TEST-ONLY'};
+ const parse=(...items)=>commercialReview(JSON.stringify({schema:'REGA_COMMERCIAL_REVIEW_1',rows:items}));
+ const test=(asOf,patch={},fileObserved='2026-04-03')=>parse({...item,periodEvidence:{...dates,...patch}})(row,{asOf,fileObserved});
+ assert.equal(parse(item)(row).period.status,'UNDATED');
+ assert.equal(parse(item)(row,{asOf:'2026-04-04'}).period.status,'MISSING');
+ for(const [a,p,f,expected] of [
+  ['2026-03-30',{},undefined,'OPEN'],['2026-04-02',{},undefined,'FUTURE'],
+  ['2026-04-01',{},'2026-04-01','FUTURE'],['2026-04-04',{observedDate:'2026-03-31'},undefined,'INVALID'],
+  ['2026-04-04',{periodStart:'2026-02-01'},undefined,'MISMATCH'],
+  ['2026-04-04',{periodEnd:'2026-02-29'},undefined,'INVALID'],
+  ['2026-04-04',{sourceRef:''},undefined,'INVALID'],['2026-04-04',{},'','INVALID'],
+  ['2027-04-01',{},undefined,'STALE']]){
+   const r=test(a,p,f);assert.equal(r.period.status,expected);assert.equal(r.displayedPerSqm,null);
+   assert.equal(r.valuationEligible,false);assert.equal(r.deals,7);
+ }
+ assert.equal(test('2027-03-31').period.days,365);
+ assert.equal(test('2027-03-31').period.status,'ALIGNED');
+ assert.equal(test('2026-04-03').displayedPerSqm,50);
+ assert.throws(()=>parse(item,{...item,unitName:'office_space',periodEvidence:dates}),/REVIEW_PERIOD_CONFLICT/);
+ assert.equal(parse({...item,quarter:4})( {...row,quarter:4}).period.end,'2026-12-31');
+ console.log('Quarter scope, chronology, observation cutoff, expiry and legacy review verified.');
+}

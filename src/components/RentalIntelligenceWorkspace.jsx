@@ -158,6 +158,8 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
   <label>{t('ألصق ملف المقارنة المجمع دون بيانات خاصة','Paste aggregate review JSON without private information')}
    <textarea rows={3} maxLength={131072} className={className} value={comparisonText} onChange={e=>setComparisonText(e.target.value)}/>
   </label>
+  <p>{t('للمراجعة بتاريخ محدد، أضف لكل صف توثيق الفترة بحدود ميلادية شاملة وتاريخ النشر والرصد ومرجع المصدر. لا تستنتج التواريخ من اسم الربع.','For dated review, supply inclusive calendar dates, publication, observation and a source reference per row. Do not infer dates from the quarter label.')}</p>
+  <code dir="ltr" className="block break-words" translate="no">periodEvidence · periodStart · periodEnd · publishedDate · observedDate · sourceRef</code>
   <button type="button" className={button} onClick={()=>setComparisonText('')}>{t('مسح المقارنة','Clear comparison')}</button>
   {comparison===false&&<p role="alert">{t('تعذر التحقق من حقول الملف أو حساب المتوسط أو عدم التكرار.','Check file fields, mean calculation and duplicates.')}</p>}
   {comparison&&<p>{t('تظهر المطابقات في بطاقات الحي والربع المحددين فقط.','Matches appear only in the selected district and quarter cards.')}</p>}
@@ -186,7 +188,7 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
     </div>)}
    </dl>
    <Quality value={quality(r)} t={t}/>
-   {comparison&&<CommercialComparison match={comparison(r)} amount={amount} t={t}/>}
+   {comparison&&<CommercialComparison match={comparison(r,{asOf:state.valuationDate,fileObserved:publicManifest?.observedDate})} amount={amount} t={t}/>}
    <CommercialGap row={r} history={history} segment={state.segments[Number(segmentIndex)]} asOf={state.valuationDate} t={t} amount={amount}/>
    <button type="button" className={button+' mt-3 w-full'} onClick={()=>chooseTrend(r)}>
     {t('تحليل الاتجاه التاريخي','Historical trend')}<span className="sr-only"> {r.kind}</span>
@@ -259,11 +261,26 @@ const countPatterns={
  BELOW_BOTH:['عدد الملف أقل من المقام وعدد الخدمة','File count is below both service figures'],
  UNKNOWN:['عدد الملف غير متاح','File count unavailable']
 };
+const periodLabels={
+ UNDATED:['استعراض دون تاريخ تقدير. لم تثبت مطابقة الفترة.','Undated preview. Period alignment is unverified.'],
+ OPEN:['لم ينته الربع عند التقدير','Quarter not over at valuation'],
+ INVALID:['تحقق من مرجع الفترة وتسلسل التواريخ','Check period reference and date order'],
+ MISMATCH:['حدود المصدر تختلف عن الربع المعلن','Source dates differ from the labeled quarter'],
+ MISSING:['ينقص توثيق حدود الربع والنشر والرصد','Quarter boundaries, publication and observation need evidence'],
+ FUTURE:['رُصد أحد المصدرين بعد التقدير','A source was observed after valuation'],
+ STALE:['مرّ أكثر من 365 يومًا على نهاية الربع','Quarter ended more than 365 days earlier'],
+ ALIGNED:['التواريخ متسقة حسب الإدخال فقط','Dates consistent by declaration only']
+};
 function CommercialComparison({match:m,amount,t}){
  if(!m)return null;
  const c=m.reconciliation;
  return <div data-testid="commercial-match" className="mt-2 text-xs break-words">
-  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?t('عينة صغيرة','Small sample'):amount(m.displayedPerSqm)}</p>
+  <div data-period-status={m.period.status} className="mb-2 rounded border border-slate-600 p-2">
+   <p>{t('الربع الميلادي المتوقع','Expected calendar quarter')} · <bdi>{m.period.start} – {m.period.end}</bdi></p>
+   {m.period.days!==null&&<p>{t('أيام منذ نهاية الربع','Days since quarter end')} · {amount(m.period.days)}</p>}
+   <p>{t(...periodLabels[m.period.status])}</p>
+  </div>
+  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?(m.denominator<3?t('عينة صغيرة','Small sample'):t('محجوب زمنيًا','Withheld by date check')):amount(m.displayedPerSqm)}</p>
   <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
   <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
   {m.relativeDeltaPct!==null&&<p>{t('فرق العدد نسبة إلى الملف','Count difference relative to file')} <bdi>{amount(m.relativeDeltaPct)}%</bdi></p>}

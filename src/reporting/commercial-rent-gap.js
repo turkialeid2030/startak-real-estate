@@ -1,7 +1,7 @@
 'use strict';
 const {importHistory}=require('./saudi-rent-indicator-history');
 const {reviewRentIndicator}=require('./saudi-rent-indicator-snapshot');
-const {key}=require('../lifecycle/study-scope');
+const {key,dated,ref}=require('../lifecycle/study-scope');
 const kinds={'محل':'RETAIL_SHOP','مكتب':'OFFICE','معرض تجاري':'SHOWROOM'};
 const measures=['MEAN_ANNUAL_SAR_PER_UNIT','MEAN_ANNUAL_SAR_PER_SQM'];
 
@@ -11,8 +11,7 @@ function commercialGap(row,archive,segment,asOf){
  if(row.classification!=='تجاري'||!Object.hasOwn(kinds,row.kind))return null;
  const kind=kinds[row.kind],base={kind,sourceAuthenticated:false,transactionAuthorized:false,metrics:[]};
  if(!segment||kind!==segment.kind||!segment.subtype?.trim()||!asOf)return {...base,status:'SCOPE'};
- const date=m=>new Date(Date.UTC(row.year,m,1)).toISOString().slice(0,10);
- const start=date(row.quarter*3-3),end=new Date(Date.UTC(row.year,row.quarter*3,0)).toISOString().slice(0,10);
+ const {start,end}=quarterBounds(row.year,row.quarter);
  const context={city:row.city,district:row.district,kind,subtype:segment.subtype,areaBasis:segment.areaBasis,asOf};
  const buckets=measures.map(()=>[]);
  let rejected=0;
@@ -60,11 +59,38 @@ function reconcileCounts(count,deals,denominator){
  return {file,pattern,dealsLessDenominator:deals-denominator,fileLessDenominator:balance,
   independenceVerified:false,causeVerified:false};
 }
+// Calendar dates are inclusive Saudi civil dates, never UTC timestamps
+// inferred from the service request. A quarter label alone proves no cutoff.
+function quarterBounds(year,quarter){
+ const iso=(month,day)=>new Date(Date.UTC(year,month,day)).toISOString().slice(0,10);
+ return {start:iso(quarter*3-3,1),end:iso(quarter*3,0)};
+}
+function timing(r,context){
+ const {start,end}=quarterBounds(r.year,r.quarter);
+ const p=r.periodEvidence,asOf=context?.asOf;
+ const result=status=>({start,end,status,verified:false,days:dated(asOf)&&asOf>=end?
+  (Date.parse(asOf)-Date.parse(end))/86400000:null});
+ if(asOf!=null&&asOf!==''&&!dated(asOf))return result('INVALID');
+ if(asOf&&asOf<end)return result('OPEN');
+ if(p!==undefined){
+  if(!p||![p.periodStart,p.periodEnd,p.publishedDate,p.observedDate].every(dated)||
+   !ref(p.sourceRef)||p.periodStart>p.periodEnd||p.periodEnd>p.publishedDate||
+   p.publishedDate>p.observedDate)return result('INVALID');
+  if(p.periodStart!==start||p.periodEnd!==end)return result('MISMATCH');
+ }
+ if(!asOf)return result('UNDATED');
+ if(!p)return result('MISSING');
+ if(!dated(context.fileObserved)||context.fileObserved<end)return result('INVALID');
+ if(p.observedDate>asOf||context.fileObserved>asOf)return result('FUTURE');
+ if((Date.parse(asOf)-Date.parse(end))/86400000>365)return result('STALE');
+ return result('ALIGNED');
+}
 function commercialReview(raw){
  if(typeof raw!=='string'||raw.length>131072)throw Error('REVIEW_SIZE');
  const packet=JSON.parse(raw);
  if(packet?.schema!=='REGA_COMMERCIAL_REVIEW_1'||!Array.isArray(packet.rows)||
   !packet.rows.length||packet.rows.length>250)throw Error('REVIEW_SCHEMA');
+ const evidenceByDigest=new Map();
  const index=new Map(),districts=new Map(),ids=new Map(),sources=new Map(),periods=new Map();
  const scope=(r,k)=>JSON.stringify([r.city,key(r.district),r.year,r.quarter,key(k)]);
  const specific=v=>typeof v==='string'&&!!key(v)&&!['أخرى','اخرى','غير محدد','خارج حدود الأحياء','خارج حدود الاحياء','unknown','other','-'].includes(key(v));
@@ -78,6 +104,10 @@ function commercialReview(raw){
    !Number.isSafeInteger(r.sumDeals)||!Number.isSafeInteger(r.sumMaxCount)||r.sumMaxCount<1||r.sumMaxCount>r.sumDeals||
    ![r.avg,r.sumRent].every(v=>Number.isFinite(v)&&v>0&&v<=1e13)||
    Math.abs(r.sumRent/r.sumMaxCount-r.avg)>0.005)throw Error('REVIEW_ROW');
+  const p=r.periodEvidence;
+  const evidence=p===undefined?'legacy':JSON.stringify([p?.periodStart,p?.periodEnd,p?.publishedDate,p?.observedDate,p?.sourceRef]);
+  if(evidenceByDigest.has(r.digest)&&evidenceByDigest.get(r.digest)!==evidence)throw Error('REVIEW_PERIOD_CONFLICT');
+  evidenceByDigest.set(r.digest,evidence);
   const k=scope(r,units[r.unitName]);
   if(index.has(k))throw Error('REVIEW_DUPLICATE');
   for(const [map,a,b] of [[districts,JSON.stringify([r.city,key(r.district)]),r.districtId],[ids,JSON.stringify([r.city,r.districtId]),key(r.district)],[sources,r.digest,scope(r,null)],[periods,scope(r,null),r.digest]]){
@@ -86,16 +116,17 @@ function commercialReview(raw){
   }
   index.set(k,r);
  }
- return row=>{
+ return (row,context)=>{
   const r=index.get(scope(row,row.kind));
   if(!r||row.classification!=='تجاري'||row.region!==cities.get(row.city)?.[1])return null;
   const delta=Number.isSafeInteger(row.count)&&row.count>0?r.sumDeals-row.count:null;
   const reconciliation=reconcileCounts(row.count,r.sumDeals,r.sumMaxCount);
-  return {reconciliation,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
+  const period=timing(r,context);
+  return {period,reconciliation,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
    denominatorPct:100*r.sumMaxCount/r.sumDeals,
    agreement:delta===null?'UNKNOWN':delta===0?'COUNT_ONLY':'DISAGREE',
    confidenceInterval:null,valuationEligible:false,deals:r.sumDeals,denominator:r.sumMaxCount,reference:r.digest,
-   displayedPerSqm:r.sumMaxCount>=3?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
+   displayedPerSqm:r.sumMaxCount>=3&&['UNDATED','ALIGNED'].includes(period.status)?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
  };
 }
 module.exports.commercialReview=commercialReview;
