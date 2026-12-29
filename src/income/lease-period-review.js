@@ -134,4 +134,4 @@ function reviewLeasePeriod(row,asOfDate,first,last,text='',supplement=''){
  out.income=reviewIncome(out,extra.incomeReview,asOfDate);
  return out;
 }
-module.exports={reviewLeasePeriod,binding};
+module.exports={reviewLeasePeriod,binding,validateRows,reconcileBank,normalized};

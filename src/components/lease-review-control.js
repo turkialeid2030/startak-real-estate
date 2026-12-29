@@ -15,7 +15,7 @@ function activeLeases(text,result){
   return result.tenants.flatMap(t=>t.leaseIds.map(id=>{
    const r=keyed.get(id);
    check(r&&r.tenantRef===t.tenantRef&&t.leaseEvidenceHashes.includes(r.leaseEvidenceHashSha256));
-   return {leaseId:id,tenantId:r.tenantRef,propertyRef:r.propertyRef,caseId:r.caseId,
+   return {leaseId:id,unitRef:r.unitRef,areaSqm:r.areaSqm,tenantId:r.tenantRef,propertyRef:r.propertyRef,caseId:r.caseId,
     leaseEvidenceHashSha256:r.leaseEvidenceHashSha256,
     terms:{baseAnnualRentSar:r.baseAnnualRentSar,sourceRef:r.sourceRef,escalation:r.escalation,
      breakOptions:r.breakOptions,renewalOptions:r.renewalOptions,incentives:r.incentives,recoveries:r.recoveries},

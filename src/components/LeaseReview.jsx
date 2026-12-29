@@ -1,3 +1,4 @@
+import MultiTenantReview from './MultiTenantReview.jsx';
 import LeasePeriodReview from './LeasePeriodReview.jsx';
 import React,{useMemo,useState} from 'react';
 const {activeLeases,reviewSelectedLease}=require('./lease-review-control');
@@ -12,6 +13,7 @@ export default function LeaseReview({text,result,asOf,en}){
  if(!rows.length)return null;
  return <section data-testid="lease-review-host" className="my-3 space-y-3 bg-slate-950 text-slate-100 rounded-xl border border-slate-600 p-3 text-xs">
   <h4 className="font-semibold">{t('ملاءة المستأجر وتدفقات العقد','Tenant capacity and lease flows')}</h4>
+  <MultiTenantReview key={result.incomeEvidencePacketHashSha256} rows={rows} result={result} asOf={asOf} en={en} t={t}/>
   <label className="block">{t('اختر عقدًا ساريًا للمحاكاة المحلية','Select an active lease for local simulation')}
    <select className={box+" appearance-none"} data-lease-select="" value={id} onChange={e=>select(e.target.value)}>
     <option value="">{t("اختر العقد ▾","Select lease ▾")}</option>
