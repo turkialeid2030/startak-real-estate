@@ -538,6 +538,45 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
   for (const key of ['entityConfirmed', 'guaranteesConfirmed', 'termsConfirmed']) {
     if (verified(key) !== true) evidence.push({ key, code: 'VERIFICATION_REQUIRED' });
   }
+  // Statement arithmetic alone cannot establish payment. Match the original
+  // schedule and distinct receipts per purpose, within the review cut-off.
+  if (opening && lease.profile === 'REFERENCE_V3') {
+    const { firstInstalmentSAR, creditSAR, depositSAR } = openingSettlement;
+    const contract = verified('originalLeaseSchedule');
+    const leaseId = lease.leaseId;
+    const matches = !!(typeof leaseId === 'string' && leaseId.trim() &&
+      contract?.leaseId === leaseId && contract.currency === 'SAR' &&
+      contract.years === years && contract.graceYears === graceYears &&
+      contract.annualRent === rent && contract.stepSAR === stepSAR &&
+      contract.stepEveryYears === stepEveryYears &&
+      contract.firstInstalmentSAR === firstInstalmentSAR &&
+      contract.creditSAR === creditSAR && contract.depositSAR === depositSAR);
+    if (!matches) evidence.push({ key:'originalLeaseSchedule', code:'MATCHED_ORIGINAL_REQUIRED' });
+    const refs = new Set();
+    const receiptChecks = {};
+    for (const [key, expected] of Object.entries({
+      priorCreditReceipt:creditSAR, advanceReceipt:firstInstalmentSAR-creditSAR,
+      securityReceipt:depositSAR,
+    })) {
+      const receipt = verified(key);
+      if (expected === 0 && receipt === null) { receiptChecks[key] = 'NOT_REQUIRED'; continue; }
+      const ref = typeof receipt?.transactionRef === 'string' ? receipt.transactionRef.trim() : '';
+      const day = receipt?.paidOn;
+      const valid = expected > 0 && matches && ref && !refs.has(ref) &&
+        receipt.leaseId === leaseId && receipt.currency === 'SAR' && receipt.amountSAR === expected &&
+        receipt.purpose === key && validEvidenceDate(day) && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+        new Date(day).toISOString().slice(0,10) === day && day <= lease.asOf &&
+        Date.parse(day) <= Date.parse(resolveFactForEvidence(byKey.get(key)).fact.observedAt);
+      if (ref && refs.has(ref)) conflicts.push({key,code:'DUPLICATE_RECEIPT'});
+      if (ref) refs.add(ref);
+      receiptChecks[key] = valid ? 'MATCHED' : 'UNCONFIRMED';
+      if (!valid) evidence.push({key,code:'MATCHED_RECEIPT_REQUIRED'});
+    }
+    const supported = matches && !Object.values(receiptChecks).includes('UNCONFIRMED') &&
+      !conflicts.some(c => c.key === 'openingSettlement' || c.code === 'DUPLICATE_RECEIPT');
+    opening = { originalMatched:matches, receiptChecks, supported,
+      scenarioOnly:opening, collectionAuthorized:false };
+  }
   // Require one annual statement snapshot to keep ratios within a single period.
   const snapshot = verified('annualStatementSAR');
   const ratios = {};
