@@ -71,7 +71,7 @@ function mountLeaseReview(host, tenants, asOf, en) {
         facts:data.facts.map(createTenantEvidenceFact),
         lease:{ profile:'REFERENCE_V3', leaseId:data.leaseId, asOf, years:Number(years.value), stepSAR:Number(step.value),
           graceYears:Number(grace.value), openingSettlement:data.openingSettlement,
-          reportedFixedSAR:data.reportedFixedSAR, unresolvedVariableBasis:data.unresolvedVariableBasis,
+          paymentPlan:data.paymentPlan, reportedFixedSAR:data.reportedFixedSAR, unresolvedVariableBasis:data.unresolvedVariableBasis,
           stepEveryYears:Number(interval.value), reportedPoints:data.reportedPoints, itemPoints:data.itemPoints,
           limits:cap.value || term.value ? {maxTotalSAR:Number(cap.value), maxYears:Number(term.value)} : null } });
       const r = result.leaseReview;
@@ -88,6 +88,13 @@ function mountLeaseReview(host, tenants, asOf, en) {
         t('سنوات خارج شرائح الضمان المرجعية ','Years outside reference guarantee bands ') +
           r.schedule.filter(x => x.guarantee.status === 'HOLD_POLICY').length,
       ];
+      if (r.schedule[0].cashDue) {
+        lines.push(t('محاكاة الدفعات بالريال شاملة الضريبة. لا تثبت السداد','Projected dues in SAR including tax. Payment unconfirmed'));
+        for (const year of r.schedule) {
+          lines.push(t('السنة ','Year ') + year.year + ' | ' + fmt(year.cashDue.grossSAR) +
+            t(' • فرق التوقيت قبل الضريبة ',' • Net timing difference ') + fmt(year.cashDue.netSAR-year.annualSAR));
+        }
+      }
       if (r.opening) {
         lines.push(r.opening.originalMatched ? t('تطابقت حقول الجدول المدخل','Supplied schedule fields match') :
           t('يلزم أصل العقد وجدول الدفعات','Original lease and schedule required'));
