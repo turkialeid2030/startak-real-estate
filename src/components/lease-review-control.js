@@ -69,7 +69,7 @@ function mountLeaseReview(host, tenants, asOf, en) {
       const result = assessTenant({ tenantId:row.tenantRef, annualRent:row.annualContractRentSar,
         annualRevenue:data.annualRevenue, tenantClass:data.tenantClass,
         facts:data.facts.map(createTenantEvidenceFact),
-        lease:{ profile:'REFERENCE_V3', asOf, years:Number(years.value), stepSAR:Number(step.value),
+        lease:{ profile:'REFERENCE_V3', leaseId:data.leaseId, asOf, years:Number(years.value), stepSAR:Number(step.value),
           graceYears:Number(grace.value), openingSettlement:data.openingSettlement,
           reportedFixedSAR:data.reportedFixedSAR, unresolvedVariableBasis:data.unresolvedVariableBasis,
           stepEveryYears:Number(interval.value), reportedPoints:data.reportedPoints, itemPoints:data.itemPoints,
@@ -88,7 +88,12 @@ function mountLeaseReview(host, tenants, asOf, en) {
         t('سنوات خارج شرائح الضمان المرجعية ','Years outside reference guarantee bands ') +
           r.schedule.filter(x => x.guarantee.status === 'HOLD_POLICY').length,
       ];
-      if (r.opening) lines.push(t('المبلغ التقديري بعد الخصم مع الضمان ','Indicative balance including deposit ') + fmt(r.opening.dueWithDepositSAR));
+      if (r.opening) {
+        lines.push(r.opening.originalMatched ? t('تطابقت حقول الجدول المدخل','Supplied schedule fields match') :
+          t('يلزم أصل العقد وجدول الدفعات','Original lease and schedule required'));
+        lines.push(r.opening.supported ? t('تطابقت مستندات الدفعات المدخلة، دون تفويض بالتحصيل','Supplied receipts match. No collection authorization') :
+          t('الدفعات غير محسومة. لا تخصم الجدية ولا تصدر مطالبة آلية','Settlement unresolved. Do not apply credit or issue a demand'));
+      }
       if (result.conflicts.some(x=>x.key==='openingSettlement')) lines.push(t('راجع تسوية الدفعة المقدمة قبل التحصيل','Reconcile advance before collection'));
       if (result.conflicts.some(x=>x.key==='variableRent')) lines.push(t('أساس المقابل المتغير غير محسوم','Variable basis unresolved'));
       if (r.reconciliation) lines.push(t('فرق النقاط ','Point difference ') + fmt(r.reconciliation.delta));
