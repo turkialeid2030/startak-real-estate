@@ -1642,6 +1642,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
   // One market-study subject, shared across simple and advanced owner views.
   // Its financial inputs remain separate until an explicit reviewed bridge.
   const [ownerMarketSubject,setOwnerMarketSubject]=useState(createInitialMarketSubject);
+  const [districtMonths,setDistrictMonths]=useState(null);
   const [ownerMarketSummary,setOwnerMarketSummary]=useState(null);
   // The market study's rolling as-of timestamp can refresh per render.
   // Only propagate changed, user-visible summary fields; otherwise an
@@ -2401,7 +2402,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
 
         </div>
         <div className="owner-market-evidence">
-        <PropertyMarketLocationPanel
+        <PropertyMarketLocationPanel districtMonths={districtMonths}
           ownerSubject={ownerMarketSubject}
           onOwnerSubjectChange={setOwnerMarketSubject}
           onOwnerMarketSummaryChange={updateOwnerMarketSummary}
@@ -2425,7 +2426,7 @@ export default function App({onAdvancedOpened=()=>{}}={}) {
             runtimeError={valuationRuntimeState.error}
           />
         </div>
-        <PersonalInvestmentResearchPanel locale={locale}
+        <PersonalInvestmentResearchPanel onDistrictMonths={setDistrictMonths} locale={locale}
           valuationCase={mode === 'building' ? valuationCase : null}
           runtime={mode === 'building' ? valuationRuntimeState.runtime : null}
           financialContext={financialContext} />

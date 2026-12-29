@@ -214,3 +214,29 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  assert.equal(parse({...item,quarter:4})( {...row,quarter:4}).period.end,'2026-12-31');
  console.log('Quarter scope, chronology, observation cutoff, expiry and legacy review verified.');
 }
+
+{
+ const {commercialReview,incomeImpact}=require('../../src/reporting/commercial-rent-gap');
+ const row=rows.find(x=>x.kind==='محل'&&x.district==='العليا');
+ const monthly=[1,2,3].map(month=>({month,source:String(month).repeat(64),sumDeals:10,sumMaxCount:month===3?2:5,sumRent:month===3?20:100}));
+ const review=(months,patch={})=>commercialReview(JSON.stringify({schema:'REGA_COMMERCIAL_REVIEW_1',rows:[
+  {city:row.city,district:row.district,districtId:1,year:2026,quarter:1,unitName:'shop',digest:'f'.repeat(64),
+   avg:220/12,sumRent:220,sumDeals:30,sumMaxCount:12,monthly:months,...patch}
+ ]}))(row);
+ const m=review(monthly);
+ assert.deepEqual(m.monthly,{status:'MATCH',ratios:[50,50,20],spread:30,lastLowest:true});
+ assert.equal(m.valuationEligible,false);
+ assert.equal(review(undefined).monthly,null);
+ const replace=patch=>[...monthly.slice(0,2),{...monthly[2],...patch}];
+ for(const change of [{sumDeals:11},{sumMaxCount:1},{sumRent:21}]){
+  const c=review(replace(change));assert.equal(c.monthly.status,'CONFLICT');assert.equal(c.displayedPerSqm,null);
+ }
+ const incomplete=review([monthly[0],monthly[1],{month:3,source:monthly[2].source}]);
+ assert.equal(incomplete.monthly.status,'INCOMPLETE');assert.equal(incomplete.monthly.ratios[2],null);
+ assert.equal(incomplete.displayedPerSqm,null);assert.equal(incomplete.monthly.spread,null);
+ for(const change of [{month:4},{source:monthly[1].source},{sumDeals:0},{sumRent:null},{sumMaxCount:11}])
+  assert.throws(()=>review(replace(change)),/REVIEW_MONTH/);
+ assert.deepEqual(incomeImpact(-5000,5,500000),{valueDelta:-100000,yieldPoints:-1,valuationEligible:false});
+ for(const a of [[null,5,20],[100,0,2],[1,3,-1],[1,Infinity,3]])assert.equal(incomeImpact(...a),null);
+ console.log('Monthly reconciliation, missingness, source reuse and NOI sensitivity verified.');
+}

@@ -1,7 +1,7 @@
 import React,{useState,useRef,useEffect,useMemo} from 'react';
 import {Quality} from './IndicatorQuality';
 const {medianReview}=require('../reporting/rental-median-review');
-const {commercialGap,commercialReview}=require('../reporting/commercial-rent-gap');
+const {commercialGap,commercialReview,incomeImpact}=require('../reporting/commercial-rent-gap');
 const {qualityIndex}=require('../reporting/indicator-quality');
 import RentalComplianceScreen from './RentalComplianceScreen.jsx';
 import {useAppraisalReviewSession} from './AppraisalReviewSessionContext.jsx';
@@ -34,7 +34,7 @@ function Field({label,value,onChange,options,type='text',id}){
  return <label className="block min-w-0 text-xs">{label}{options?<select className={className} data-testid={id} value={value} onChange={e=>onChange(e.target.value)}>{options.map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>:<input className={className} type={type} data-testid={id} value={value} onChange={e=>onChange(e.target.value)} maxLength={500}/>}</label>;
 }
 function Check({label,value,onChange,id}){return <label className="flex gap-2 items-start text-xs"><input type="checkbox" data-testid={id} checked={value} onChange={e=>onChange(e.target.checked)}/>{label}</label>;}
-export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
+export default function RentalIntelligenceWorkspace({locale='ar-SA',onDistrictMonths=null}){
  const ar=locale!=='en',t=(a,b)=>ar?a:b,[state,setState]=useState(blank),[prepared,setPrepared]=useState(null),[error,setError]=useState(false),[indicatorRaw,setIndicatorRaw]=useState(''),[indicator,setIndicator]=useState(null),[indicatorError,setIndicatorError]=useState(false),[segmentIndex,setSegmentIndex]=useState('0');
  const [history,setHistory]=useState(emptyHistory),[historyRaw,setHistoryRaw]=useState(''),[historyView,setHistoryView]=useState(null),[historyError,setHistoryError]=useState(false);
  const [offlineRaw,setOfflineRaw]=useState(''),[offlineDelimiter,setOfflineDelimiter]=useState(','),[offlineAuthorized,setOfflineAuthorized]=useState(false),[offlinePreview,setOfflinePreview]=useState(null),[offlineError,setOfflineError]=useState(false);
@@ -54,6 +54,14 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
  Promise.all(files.map(async f=>{const response=await fetch(publicRoot+f.filename,{signal:controller.signal,credentials:'same-origin'});if(!response.ok)throw Error('PUBLIC_DATA');const rows=await readRentSnapshot(await response.arrayBuffer(),f);return rows.map(r=>({...r,sourceFilename:f.filename,sourcePath:f.sourcePath}));})).then(batches=>{if(!controller.signal.aborted)setPublicRows(batches.flat());}).catch(()=>{if(!controller.signal.aborted)setPublicError(true);});return ()=>controller.abort();},[publicRoot,publicManifest,publicPeriod]);
  const quality=useMemo(()=>publicRows&&qualityIndex(publicRows),[publicRows]);
  const publicMatches=useMemo(()=>selectPublicRents(publicRows||[],state.city,state.district),[publicRows,state.city,state.district]);
+ useEffect(()=>{
+  if(!onDistrictMonths)return;
+  const items=comparison?publicMatches.filter(r=>r.year+'-Q'+r.quarter===publicPeriod)
+   .map(r=>comparison(r)?.monthly).filter(Boolean):[];
+  onDistrictMonths(items.length?{city:state.city.trim(),district:state.district.trim(),period:publicPeriod,
+   total:items.length,matched:items.filter(x=>x.status==='MATCH').length,lower:items.filter(x=>x.lastLowest).length}:null);
+  return ()=>onDistrictMonths(null);
+ },[onDistrictMonths,comparison,publicMatches,publicPeriod,state.city,state.district]);
  const [trendScope,setTrendScope]=useState(null),[trendResult,setTrendResult]=useState(null),[trendError,setTrendError]=useState(false),[aggregateForecast,setAggregateForecast]=useState(null);
  const trendActive=!!publicRows&&trendScope&&trendScope.period===publicPeriod&&trendScope.inputCity===state.city&&trendScope.inputDistrict===state.district;
  useEffect(()=>{if(!trendActive||!publicManifest)return;const controller=new AbortController();
@@ -159,6 +167,8 @@ export default function RentalIntelligenceWorkspace({locale='ar-SA'}){
    <textarea rows={3} maxLength={131072} className={className} value={comparisonText} onChange={e=>setComparisonText(e.target.value)}/>
   </label>
   <p>{t('للمراجعة بتاريخ محدد، أضف لكل صف توثيق الفترة بحدود ميلادية شاملة وتاريخ النشر والرصد ومرجع المصدر. لا تستنتج التواريخ من اسم الربع.','For dated review, supply inclusive calendar dates, publication, observation and a source reference per row. Do not infer dates from the quarter label.')}</p>
+  <p>{t('للمقارنة الشهرية أضف ثلاثة سجلات مرتبة في monthly لكل نوع. أدخل الشهر وبصمة الاستجابة وحدهما للصف المفقود.','For monthly review add three ordered monthly entries per type. For a missing row provide only the month and response digest.')}</p>
+  <code dir="ltr" className="block break-words" translate="no">monthly · month · source · sumDeals · sumMaxCount · sumRent</code>
   <code dir="ltr" className="block break-words" translate="no">periodEvidence · periodStart · periodEnd · publishedDate · observedDate · sourceRef</code>
   <button type="button" className={button} onClick={()=>setComparisonText('')}>{t('مسح المقارنة','Clear comparison')}</button>
   {comparison===false&&<p role="alert">{t('تعذر التحقق من حقول الملف أو حساب المتوسط أو عدم التكرار.','Check file fields, mean calculation and duplicates.')}</p>}
@@ -271,10 +281,32 @@ const periodLabels={
  STALE:['مرّ أكثر من 365 يومًا على نهاية الربع','Quarter ended more than 365 days earlier'],
  ALIGNED:['التواريخ متسقة حسب الإدخال فقط','Dates consistent by declaration only']
 };
+function IncomeSensitivity({amount,t}){
+ const [values,setValues]=useState(['','','']);
+ const result=incomeImpact(...values.map(v=>v.trim()===''?null:Number(v)));
+ return <details className="mt-2 rounded border border-slate-600 p-2" data-testid="rent-impact">
+  <summary>{t('حساسية القيمة والعائد لتغير الدخل','Value and yield sensitivity to income')}</summary>
+  <p>{t('افتراض مستقل عند ثبات الرسملة والتكلفة. لا نستنتج تغير الدخل من نسبة المقام.','Independent assumption at fixed capitalization rate and cost. The count ratio does not determine income.')}</p>
+  {[t('تغير صافي الدخل السنوي بالريال','Annual NOI change in SAR'),t('معدل الرسملة ٪','Cap rate %'),t('تكلفة الاستثمار بالريال','Investment cost in SAR')].map((label,i)=>
+   <label className="block mt-2" key={i}>{label}<input className="block w-full rounded bg-slate-900 p-2" type="number" step="any" value={values[i]}
+    onChange={e=>setValues(values.map((v,j)=>j===i?e.target.value:v))}/></label>)}
+  {result?<output className="block mt-2">{t('فرق القيمة بالريال','Value change in SAR')} {amount(result.valueDelta)} · {t('تغير عائد الدخل بالنقاط المئوية','Income yield change in percentage points')} {amount(result.yieldPoints)}</output>:
+   <p>{t('أدخل التغير والتكلفة الموجبة والرسملة من 0.01 إلى 100٪.','Enter the change, a positive cost and a cap rate from 0.01 to 100%.')}</p>}
+ </details>;
+}
 function CommercialComparison({match:m,amount,t}){
  if(!m)return null;
  const c=m.reconciliation;
  return <div data-testid="commercial-match" className="mt-2 text-xs break-words">
+  {m.monthly&&<div data-month-review={m.monthly.status} className="mb-2 rounded border border-slate-600 p-2">
+   <p>{t('نسبة المقام إلى عدد الخدمة بترتيب أشهر الربع','Denominator share by month in quarter order')}</p>
+   <bdi dir="ltr">{m.monthly.ratios.map(v=>v===null?'—':amount(v)+'%').join(' / ')}</bdi>
+   {m.monthly.status==='MATCH'?<>
+    <p>{t('تطابقت المجاميع مع الخدمة. المدى بالنقاط المئوية','Service sums match. Spread in percentage points')} {amount(m.monthly.spread)}</p>
+    {m.monthly.lastLowest&&<p className="text-amber-200">{t('نسبة الشهر الأخير أقل من الشهرين السابقين. راجع تعريف المقام.','Last share below both earlier months. Check denominator rules.')}</p>}
+   </>:<p>{m.monthly.status==='CONFLICT'?t('مجاميع الأشهر تتعارض مع الربع.','Monthly totals conflict with the quarter.'):t('بيانات شهرية ناقصة. لم تُستبدل الأرقام الغائبة بأصفار.','Missing monthly data. Absent values are not zero.')}</p>}
+   <IncomeSensitivity key={m.reference} t={t} amount={amount}/>
+  </div>}
   <div data-period-status={m.period.status} className="mb-2 rounded border border-slate-600 p-2">
    <p>{t('الربع الميلادي المتوقع','Expected calendar quarter')} · <bdi>{m.period.start} – {m.period.end}</bdi></p>
    {m.period.days!==null&&<p>{t('أيام منذ نهاية الربع','Days since quarter end')} · {amount(m.period.days)}</p>}
@@ -282,7 +314,7 @@ function CommercialComparison({match:m,amount,t}){
    {m.checks.includes('POPULATION')&&<p>{t('طابق نطاق العقود وتاريخ الاستخراج في الملف والخدمة.','Match contract populations and extraction dates across both sources.')}</p>}
    {m.checks.includes('DENOMINATOR')&&<p>{t('اطلب تعريف مقام المتوسط وشروط إدراج العقود من الناشر.','Obtain the mean denominator definition and inclusion rules from the publisher.')}</p>}
   </div>
-  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?(m.denominator<3?t('عينة صغيرة','Small sample'):m.period.status==='ALIGNED'?t('محجوب لاختلاف الأعداد','Withheld pending count reconciliation'):t('محجوب زمنيًا','Withheld by date check')):amount(m.displayedPerSqm)}</p>
+  <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?(m.checks.includes('MONTHS')?t('محجوب للمراجعة الشهرية','Withheld for monthly review'):m.denominator<3?t('عينة صغيرة','Small sample'):m.period.status==='ALIGNED'?t('محجوب لاختلاف الأعداد','Withheld pending count reconciliation'):t('محجوب زمنيًا','Withheld by date check')):amount(m.displayedPerSqm)}</p>
   <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
   <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
   {m.relativeDeltaPct!==null&&<p>{t('فرق العدد نسبة إلى الملف','Count difference relative to file')} <bdi>{amount(m.relativeDeltaPct)}%</bdi></p>}

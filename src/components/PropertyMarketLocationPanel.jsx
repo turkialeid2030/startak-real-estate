@@ -120,7 +120,7 @@ function ComparisonTable({ title, kind, rows, setRows, assetType }) {
   </section>;
 }
 export default function PropertyMarketLocationPanel({
-  financialStudy=null,ownerSubject=null,onOwnerSubjectChange=null,onOwnerMarketSummaryChange=null
+  districtMonths=null,financialStudy=null,ownerSubject=null,onOwnerSubjectChange=null,onOwnerMarketSummaryChange=null
 }) {
   const {locale}=useLocale();
   const english=locale==='en';
@@ -742,6 +742,12 @@ export default function PropertyMarketLocationPanel({
     <section data-testid="study-quality-control" className="mt-4 rounded-xl border border-slate-600 bg-slate-950/40 p-4 text-sm">
       <h3 className="font-bold text-amber-100">{english?'Study quality control':'مركز الرقابة وجودة الدراسة'}</h3>
       <p className="my-2">{english?'For review only. Confidence has not been independently measured.':'للمراجعة فقط. لم تُقَس الثقة بصورة مستقلة.'}</p>
+      {districtMonths&&!presentationScopeHold&&String(subject.city??"").trim()===districtMonths.city&&String(subject.district??"").trim()===districtMonths.district&&
+       <p data-testid="district-month-review" className="mb-2 rounded border border-slate-600 p-2">
+        {english?'District commercial context only. Excluded from valuation.':'سياق تجاري للحي فقط. لا يدخل في التقييم.'} <bdi>{districtMonths.period}</bdi> ·
+        {english?' Types with matching monthly sums ':' الأنواع المتطابقة شهريًا '}<bdi>{districtMonths.matched} / {districtMonths.total}</bdi> ·
+        {english?' Last share below both prior months ':' نسبة الشهر الأخير أقل من سابقيه في '}{districtMonths.lower}
+       </p>}
       <ul className="list-disc space-y-1 ps-5">
         {!ownerIdentityGate.allow&&<li>{english?'Review name, purpose, date and property right.':'راجع اسم العقار والغرض والتاريخ والحق العقاري.'}</li>}
         {evidenceScopeHold&&<li>{english?'Reconfirm evidence for the changed property.':'أعد مطابقة الأدلة مع هوية العقار بعد التعديل.'}</li>}

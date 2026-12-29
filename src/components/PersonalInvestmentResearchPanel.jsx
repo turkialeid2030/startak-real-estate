@@ -48,7 +48,7 @@ function amount(n,currency,locale){
 }
 export default function PersonalInvestmentResearchPanel({
   locale='ar-SA',valuationCase=null,runtime=null,
-  financialContext=null,
+  financialContext=null,onDistrictMonths=null,
 }){
   const [message,setMessage]=useState('');
   const {subject:appraisalStudySubject,link:appraisalLink}=useAppraisalReviewSession();
@@ -185,7 +185,7 @@ export default function PersonalInvestmentResearchPanel({
         {message&&<div data-testid="personal-study-action-notice" data-diagnostic-content translate="no" role="status" className="mt-2 text-xs text-slate-200">{researchActionText(message,locale)}</div>}
       </div>
       <OptionalPropertyIndicatorsResearchPanel locale={locale} blocked={reportExportGate.blocked}/>
-      <RentalIntelligenceWorkspace key={'rent-'+JSON.stringify([runtime?.caseId??null,runtime?.projectId??null])} locale={locale}/>
+      <RentalIntelligenceWorkspace onDistrictMonths={onDistrictMonths} key={'rent-'+JSON.stringify([runtime?.caseId??null,runtime?.projectId??null])} locale={locale}/>
       <ProfessionalReportingStudio key={JSON.stringify([runtime?.caseId??null,runtime?.projectId??null])} runtime={runtime} valuationCase={valuationCase} locale={locale}/>
     </section>
   );

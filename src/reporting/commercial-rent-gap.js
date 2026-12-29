@@ -85,12 +85,52 @@ function timing(r,context){
  if((Date.parse(asOf)-Date.parse(end))/86400000>365)return result('STALE');
  return result('ALIGNED');
 }
+// Monthly observations describe the service table only. Missing rows
+// never count as zeros, even when the remaining months sum to the quarter.
+function monthReview(r,sources){
+ if(r.monthly===undefined)return null;
+ const fail=()=>{throw Error('REVIEW_MONTH');};
+ if(!Array.isArray(r.monthly)||r.monthly.length!==3)fail();
+ let count=0,base=0,sum=0;
+ const ratios=r.monthly.map((m,i)=>{
+  const month=(r.quarter-1)*3+i+1;
+  if(!m||m.month!==month||typeof m.source!=='string'||!/^[a-f0-9]{64}$/.test(m.source)||m.source===r.digest)fail();
+  // Identical district/month responses are shared across unit types.
+  const id=r.digest+'-'+month;
+  if(sources.has(id)&&sources.get(id)!==m.source)fail();
+  sources.set(id,m.source);
+  if(Object.keys(m).length===2)return null;
+  const {sumDeals:n,sumMaxCount:d,sumRent:v}=m;
+  if(Object.keys(m).length!==5||!Number.isSafeInteger(n)||!Number.isSafeInteger(d)||
+   d<1||d>n||!Number.isFinite(v)||v<=0||v>1e13)fail();
+  count+=n;base+=d;sum+=v;
+  if(!Number.isSafeInteger(count)||!Number.isSafeInteger(base))fail();
+  return 100*d/n;
+ });
+ if(new Set(r.monthly.map(m=>m.source)).size!==3)fail();
+ const missing=ratios.includes(null);
+ const conflict=count>r.sumDeals||base>r.sumMaxCount||sum>r.sumRent+.005||
+  (!missing&&(count!==r.sumDeals||base!==r.sumMaxCount||
+    Math.abs(sum-r.sumRent)>.005||Math.abs(sum/base-r.avg)>.005));
+ const status=conflict?'CONFLICT':missing?'INCOMPLETE':'MATCH';
+ const spread=status==='MATCH'?Math.max(...ratios)-Math.min(...ratios):null;
+ const lastLowest=status==='MATCH'&&ratios[2]<Math.min(ratios[0],ratios[1]);
+ return {status,ratios,spread,lastLowest};
+}
+// Isolated sensitivity to a user-specified annual NOI difference. Never
+// infer a rent change from the ratio of the denominator to the deal count.
+function incomeImpact(change,capPct,cost){
+ if(![change,capPct,cost].every(Number.isFinite)||Math.abs(change)>1e12||
+  capPct<.01||capPct>100||cost<.01||cost>1e13)return null;
+ return {valueDelta:change*100/capPct,yieldPoints:change*100/cost,valuationEligible:false};
+}
+module.exports.incomeImpact=incomeImpact;
 function commercialReview(raw){
  if(typeof raw!=='string'||raw.length>131072)throw Error('REVIEW_SIZE');
  const packet=JSON.parse(raw);
  if(packet?.schema!=='REGA_COMMERCIAL_REVIEW_1'||!Array.isArray(packet.rows)||
   !packet.rows.length||packet.rows.length>250)throw Error('REVIEW_SCHEMA');
- const evidenceByDigest=new Map();
+ const evidenceByDigest=new Map(),months=new Map(),byMonth=new Map();
  const index=new Map(),districts=new Map(),ids=new Map(),sources=new Map(),periods=new Map();
  const scope=(r,k)=>JSON.stringify([r.city,key(r.district),r.year,r.quarter,key(k)]);
  const specific=v=>typeof v==='string'&&!!key(v)&&!['أخرى','اخرى','غير محدد','خارج حدود الأحياء','خارج حدود الاحياء','unknown','other','-'].includes(key(v));
@@ -114,6 +154,7 @@ function commercialReview(raw){
    if(map.has(a)&&map.get(a)!==b)throw Error('REVIEW_SCOPE');
    map.set(a,b);
   }
+  byMonth.set(r,monthReview(r,months));
   index.set(k,r);
  }
  return (row,context)=>{
@@ -129,11 +170,13 @@ function commercialReview(raw){
   if(delta!==0)checks.push('POPULATION');
   if(r.sumMaxCount!==r.sumDeals)checks.push('DENOMINATOR');
   if(r.sumMaxCount<3)checks.push('SAMPLE');
-  return {period,reconciliation,checks,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
+  const monthly=byMonth.get(r);
+  if(monthly&&monthly.status!=='MATCH')checks.push('MONTHS');
+  return {period,reconciliation,checks,monthly,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
    denominatorPct:100*r.sumMaxCount/r.sumDeals,
    agreement:delta===null?'UNKNOWN':delta===0?'COUNT_ONLY':'DISAGREE',
    confidenceInterval:null,valuationEligible:false,deals:r.sumDeals,denominator:r.sumMaxCount,reference:r.digest,
-   displayedPerSqm:r.sumMaxCount>=3&&(period.status==='UNDATED'||checks.length===0)?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
+   displayedPerSqm:!checks.includes('MONTHS')&&r.sumMaxCount>=3&&(period.status==='UNDATED'||checks.length===0)?r.avg:null,transactionAuthorized:false,sourceAuthenticated:false};
  };
 }
 module.exports.commercialReview=commercialReview;
