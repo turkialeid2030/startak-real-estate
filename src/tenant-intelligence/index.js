@@ -498,6 +498,27 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
       years < 1 || years > 100 || stepEveryYears < 1 || rent <= 0 || stepSAR < 0) {
     throw new RangeError('Expected 1-100 whole years, positive interval and rent, nonnegative step in whole SAR');
   }
+  // years includes initial whole rent-free years. Advances settle rent,
+  // refundable security is separate and neither increases scheduled rent.
+  const { graceYears = 0, openingSettlement = null, reportedFixedSAR,
+    unresolvedVariableBasis = false } = lease;
+  if (!Number.isSafeInteger(graceYears) || graceYears < 0 || graceYears >= years ||
+      typeof unresolvedVariableBasis !== 'boolean') throw new RangeError('Invalid lease review terms');
+  let opening = null;
+  if (openingSettlement !== null) {
+    const { firstInstalmentSAR, creditSAR, depositSAR, alternateDueSAR } = openingSettlement;
+    const amounts = [firstInstalmentSAR, creditSAR, depositSAR];
+    if (alternateDueSAR !== undefined) amounts.push(alternateDueSAR);
+    if (!amounts.every(v => Number.isSafeInteger(v) && v >= 0) ||
+        firstInstalmentSAR === 0 || firstInstalmentSAR > rent || creditSAR > firstInstalmentSAR ||
+        !Number.isSafeInteger(firstInstalmentSAR + depositSAR)) throw new RangeError('Invalid settlement');
+    const balanceSAR = firstInstalmentSAR - creditSAR;
+    opening = { balanceSAR, dueWithDepositSAR: balanceSAR + depositSAR,
+      includingPriorCreditSAR: firstInstalmentSAR + depositSAR };
+    if (alternateDueSAR !== undefined && alternateDueSAR !== balanceSAR)
+      conflicts.push({key:'openingSettlement',code:'ADVANCE_RECONCILIATION_REQUIRED'});
+  }
+  if (unresolvedVariableBasis) conflicts.push({key:'variableRent',code:'VARIABLE_BASIS_UNRESOLVED'});
   let reconciliation = null;
   if (reportedPoints !== undefined || itemPoints !== undefined) {
     if (!Array.isArray(itemPoints) || !itemPoints.length ||
@@ -539,7 +560,9 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
   const warnings = new Set();
   let nominalSAR = 0;
   const schedule = Array.from({ length: years }, (_, i) => {
-    const annualSAR = rent + Math.floor(i / stepEveryYears) * stepSAR;
+    if (i < graceYears) return { year:i+1, annualSAR:0, guarantee:{status:'REVIEW_SEPARATELY'},
+      cashCoverage:null, scenarios:[], rentFree:true };
+    const annualSAR = rent + Math.floor((i - graceYears) / stepEveryYears) * stepSAR;
     nominalSAR += annualSAR;
     if (!Number.isSafeInteger(nominalSAR)) throw new RangeError('Unsafe SAR amount');
     const guarantee = resolveGuaranteeRequirement(annualSAR, LEASE_PROFILE);
@@ -555,12 +578,14 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
     return { year: i + 1, annualSAR, guarantee, cashCoverage: cashKnown ? cash / annualSAR : null, scenarios };
   });
   policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
+  if (reportedFixedSAR !== undefined && (!Number.isSafeInteger(reportedFixedSAR) || reportedFixedSAR !== nominalSAR))
+    conflicts.push({key:'reportedFixedSAR',code:'FIXED_TOTAL_MISMATCH'});
   const delegation = screenDelegation(lease.limits, nominalSAR, years);
   if (lease.profile === 'REFERENCE_V3') {
     if (delegation.status !== 'OTHER_LIMITS_UNCHECKED') policyIssues.push({ key: 'delegation', code: delegation.status });
     if (warnings.size) policyIssues.push({ key: 'stress', code: 'COVERAGE_REVIEW_REQUIRED' });
   }
-  return { delegation, ratios, nominalSAR, schedule, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
+  return { opening, graceYears, delegation, ratios, nominalSAR, schedule, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
 }
 
 function assessTenant({
