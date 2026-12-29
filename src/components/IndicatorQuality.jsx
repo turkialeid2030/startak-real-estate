@@ -1,6 +1,6 @@
 import React,{useState,useMemo,useEffect} from 'react';
-const {parsePublicRentCsv}=require('../reporting/public-rent-reference');
-const {qualityIndex,bindIndicator,confidence}=require('../reporting/indicator-quality');
+const {readRentSnapshot}=require('../reporting/public-rent-reference');
+const {rentEvidence,qualityIndex,bindIndicator,confidence}=require('../reporting/indicator-quality');
 
 const reasons={
  COMPLETE:['مكتمل وصفيًا فقط','Complete for context only'],
@@ -51,8 +51,7 @@ export function IndicatorPicker({x,review,t,update}){
     if(!c.signal.aborted)store(v);
    }else{
     const f=manifest.files.find(a=>a.filename===file);
-    const data=parsePublicRentCsv(await res.text());
-    if(data.length!==f.rows||data.some(r=>r.year!==f.year||r.quarter!==f.quarter||r.region!==data[0].region))throw Error();
+    const data=await readRentSnapshot(await res.arrayBuffer(),f);
     if(!c.signal.aborted)show(data);
    }
   }
@@ -70,7 +69,7 @@ export function IndicatorPicker({x,review,t,update}){
    onChange={e=>{set([...filters.slice(0,i),e.target.value]);update({indicator:null})}}>
    <option value="">—</option>{choices.map(v=><option key={v}>{v}</option>)}</select></label>;
  });
- const row=subset[0];
+ const row=subset[0],evidence=row&&rentEvidence(row,x.asOf);
  let candidate=null;
  if(row)try{candidate=bindIndicator(x,{...row,sourceFilename:file},index(row),manifest.observedDate)}catch{}
  return <>
@@ -84,6 +83,14 @@ export function IndicatorPicker({x,review,t,update}){
     </select></label>}
    {error&&<p role="alert">{t('تعذر التحقق من الملف','File verification failed')}</p>}
    {rows&&<><p>{rows[0].region}</p>{controls}</>}
+   {evidence&&<section data-rent-evidence="" className="my-2 rounded border border-teal-700 p-2 text-sm">
+    <p>{t('الفترة مطابقة للفهرس وبصمة الملف متطابقة. المصدر غير مصدّق مستقلًا.','Period and file match the catalog. Publisher not independently authenticated.')}</p>
+    <p>{t('الأيام من نهاية الربع إلى القياس','Days from quarter end to valuation')} · <bdi>{evidence.days??'—'}</bdi></p>
+    <p>{t('العدد المنشور','Reported count')} · <bdi>{row.count??'—'}</bdi></p>
+    <p>{t('متوسط الإيجار','Average rent')} · {evidence.rent?t('موجب','Positive'):t('غير متاح','Unavailable')}</p>
+    <p>{t('متوسط المتر','Average per m²')} · {evidence.unit?t('موجب','Positive'):t('غير متاح','Unavailable')}</p>
+    {(!evidence.rent||!evidence.unit)&&<p className="text-amber-200">{t('لا تستنتج الإيجار من العدد. الصفر في حقل المتوسط لا يثبت إيجارًا مجانيًا. يتطلب التسعير عقودًا موثقة مماثلة.','Counts cannot establish rent. A zero average does not establish free rent. Obtain comparable verified leases for pricing.')}</p>}
+   </section>}
    {row&&<Quality value={index(row)} t={t}/>}
    {row&&!candidate&&<p>{t('طابق الاستخدام مع نوع العقار حرفيًا وتحقق من المدينة والحي والحق وتاريخ توفر الفهرس.','Match use to the exact property type and check city, district, interest and catalog date.')}</p>}
    {candidate&&<button type="button" className="my-2 rounded bg-teal-800 p-2" data-link-indicator="" onClick={()=>update({indicator:candidate})}>{t('أؤكد تطابق النطاق وأربط المؤشر','Confirm matching scope and link')}</button>}

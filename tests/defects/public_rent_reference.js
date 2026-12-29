@@ -155,3 +155,15 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  assert.throws(()=>parse({...x,cityId:y.cityId}));
  console.log('Commercial district and city separation verified.');
 }
+
+(async()=>{
+ const {readRentSnapshot}=require('../../src/reporting/public-rent-reference');
+ const manifest=JSON.parse(fs.readFileSync('public/market-data/rental-manifest.json','utf8'));
+ const file=manifest.files.find(f=>f.filename==='rega-riyadh-q1-2026.csv');
+ const bytes=Uint8Array.from(raw).buffer;
+ assert.equal((await readRentSnapshot(bytes,file)).length,file.rows);
+ await assert.rejects(readRentSnapshot(bytes,{...file,quarter:2}),/PUBLIC_RENT_SCOPE/);
+ new Uint8Array(bytes)[bytes.byteLength-1]^=1;
+ await assert.rejects(readRentSnapshot(bytes,file),/PUBLIC_RENT_BLOB/);
+ console.log('Catalog scope and modified file rejection verified.');
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -172,6 +172,13 @@ for(const patch of [{location:'another city'},{right:'leasehold'}]){
   assert.equal(compareDecision(copy,file),'invalid');
  }
  const complete={...point,reportedRentSar:100,reportedRentPerSqmSar:10};
+ const {rentEvidence}=require('../../src/reporting/indicator-quality');
+ const full=qualityIndex([complete])(complete);
+ for(const patch of [{reportedRentSar:0},{reportedRentPerSqmSar:null},{count:2}]){
+  assert.throws(()=>bindIndicator(scope,{...complete,...patch},full,'2025-11-01'),/INDICATOR_MISMATCH/);
+ }
+ assert.deepEqual(rentEvidence(point,'2025-10-01'),{days:1,rent:false,unit:false});
+ assert.equal(rentEvidence(point,'2025-09-29').days,null);
  const attached=bindIndicator(scope,complete,qualityIndex([complete])(complete),'2025-11-01');
  const apply=patch=>confidence({...scope,market:{...scope.market,indicator:attached},...patch},{datedIndication:null});
  assert.equal(apply({}).income,'CONTEXT_ONLY');

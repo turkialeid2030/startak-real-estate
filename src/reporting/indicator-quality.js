@@ -50,14 +50,25 @@ function matchesUse(x,kind,classification){
  if(!['commercial','complex','land'].includes(x.kind))return false;
  return [key(kind),translations[key(kind)]].includes(key(x.use));
 }
+function rentEvidence(r,asOf){
+ const end=Date.UTC(r.year,r.quarter*3,0);
+ const lag=day(asOf)?(strictCalendarDateMs(asOf)-end)/86400000:NaN;
+ return {days:Number.isSafeInteger(lag)&&lag>=0?lag:null,
+  rent:positive(r.reportedRentSar),unit:positive(r.reportedRentPerSqmSar)};
+}
 function bindIndicator(x,r,quality,observed){
+ // A previous selection's quality must not upgrade a new or mutated row.
+ const own=qualityIndex([r])(r).status;
+ if(!quality||![own,'DUPLICATE'].includes(quality.status))throw Error('INDICATOR_MISMATCH');
  const m=x.market;
  if(!matchesUse(x,r.kind,r.classification)||!matchesPlace(m?.location,r.city,r.district)||!ref(m?.location)||!ref(m.right)||!ref(x.propertyRef)||!day(x.asOf)||!day(observed)||
    observed>x.asOf||!Number.isInteger(r.year)||![1,2,3,4].includes(r.quarter)||
    Date.UTC(r.year,r.quarter*3,0)>strictCalendarDateMs(observed))throw Error('INDICATOR_DATE');
- return {propertyRef:x.propertyRef,caseId:x.caseId,asOf:x.asOf,location:m.location,right:m.right,
+ const link={propertyRef:x.propertyRef,caseId:x.caseId,asOf:x.asOf,location:m.location,right:m.right,
   kind:x.kind,use:x.use,observed,period:period(r),segment:dims.map(k=>r[k]),
-  source:r.sourceFilename,row:r.sourceRow,...quality};
+  source:r.sourceFilename,row:r.sourceRow,status:quality.status,coverage:quality.coverage};
+ if(!consistent(link,x.asOf))throw Error('INDICATOR_MISMATCH');
+ return link;
 }
 function confidence(x,sales){
  const a=x.market?.indicator;
@@ -84,4 +95,4 @@ function consistent(a,asOf){
   fields.reduce((n,k)=>n+v[k],0)===v.total)&&a.coverage[3].total===1&&
   fields.some(k=>a.status===k.toUpperCase()&&a.coverage[3][k]===1&&a.coverage[4][k]>0);
 }
-module.exports={qualityIndex,bindIndicator,confidence,consistent,matchesUse};
+module.exports={rentEvidence,qualityIndex,bindIndicator,confidence,consistent,matchesUse};

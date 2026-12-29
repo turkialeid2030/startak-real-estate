@@ -33,4 +33,19 @@ function selectPublicRents(rows,city,district){
  const c=norm(city),d=norm(district);
  return rows.filter(r=>norm(r.city)===c&&r.district&&norm(r.district)===d);
 }
-module.exports={HEADER,SOURCE,parsePublicRentCsv,selectPublicRents};
+// Git object identity for mirror consistency, not publisher authentication.
+async function readRentSnapshot(bytes,file){
+ if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>2000000||
+   !/^[0-9a-f]{40}$/.test(file?.gitBlobSha))throw Error('PUBLIC_RENT_BLOB');
+ const header=new TextEncoder().encode('blob '+bytes.byteLength+'\0');
+ const blob=new Uint8Array(header.length+bytes.byteLength);
+ blob.set(header);blob.set(new Uint8Array(bytes),header.length);
+ const id=await globalThis.crypto.subtle.digest('SHA-1',blob);
+ if(Array.from(new Uint8Array(id),b=>b.toString(16).padStart(2,'0')).join('')!==file.gitBlobSha)
+  throw Error('PUBLIC_RENT_BLOB');
+ const rows=parsePublicRentCsv(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+ if(rows.length!==file.rows||rows.some(r=>r.year!==file.year||r.quarter!==file.quarter||r.region!==rows[0].region))
+  throw Error('PUBLIC_RENT_SCOPE');
+ return rows;
+}
+module.exports={readRentSnapshot,HEADER,SOURCE,parsePublicRentCsv,selectPublicRents};
