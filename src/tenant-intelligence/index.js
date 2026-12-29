@@ -205,7 +205,7 @@ function validatePolicy(policy) {
   if (!policy.axes || typeof policy.axes !== 'object') throw new TypeError('policy.axes is required');
   let axisTotal = 0;
   for (const [axisName, axis] of Object.entries(policy.axes)) {
-    if (!Object.values(AXIS).includes(axisName)) throw new TypeError(`unknown tenant axis: ${axisName}`);
+    if (!Object.values(AXIS).includes(axisName) && !(policy === LEASE_PROFILE && ['CASH_COVERAGE', 'STRESS'].includes(axisName))) throw new TypeError(`unknown tenant axis: ${axisName}`);
     finiteNumber(axis.weight, `${axisName}.weight`);
     if (!Array.isArray(axis.items) || axis.items.length === 0) throw new TypeError(`${axisName}.items must be non-empty`);
     const itemTotal = axis.items.reduce((sum, item) => {
@@ -438,16 +438,116 @@ function createTenantFactsFromUniversalEvidence({ tenantId, orchestration, keyMa
   });
 }
 
+// Opt-in review profile. Scores are documented reviewer inputs, never inferred
+// from missing data. A stress scenario is a sensitivity, not a forecast.
+function leaseProfile() {
+  const axis = (entries) => ({
+    weight: Object.values(entries).reduce((a, b) => a + b, 0),
+    items: Object.entries(entries).map(([key, weight]) => ({
+      key, weight, required: true,
+      legalSensitive: ['enforcementCases', 'bankruptcyProceedings'].includes(key),
+    })),
+  });
+  return freeze({
+    ...DEFAULT_REFERENCE_POLICY, policyId: 'LEASE_SOLVENCY_REVIEW_V2', version: 2,
+    axes: {
+      FINANCIAL_CAPACITY: axis({ auditedFinancialStatements3Y: 10, liquidity: 5, leverageDebtRatio: 5, paidInCapital: 5 }),
+      CASH_COVERAGE: axis({ operatingCashFlow: 10, rentCoverage: 10 }),
+      LEGAL_CREDIT_RECORD: axis({ creditReport: 5, enforcementCases: 4, bankruptcyProceedings: 4, priorContractualRentalBehaviour: 2 }),
+      BUSINESS_STABILITY: axis({ businessAge: 3, sectorStability: 3, useCompatibility: 4 }),
+      GUARANTEES: axis({ guaranteeStrength: 15 }),
+      SECTOR_RISK: axis({ sectorRisk: 5 }),
+      STRESS: axis({ stressResilience: 10 }),
+    },
+  });
+}
+
+const LEASE_PROFILE = leaseProfile();
+
+function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence, policyIssues, conflicts) {
+  const { years, stepEveryYears = 1, stepSAR = 0, reportedPoints, itemPoints } = lease;
+  if (![years, stepEveryYears, stepSAR, rent].every(Number.isSafeInteger) ||
+      years < 1 || years > 100 || stepEveryYears < 1 || rent <= 0 || stepSAR < 0) {
+    throw new RangeError('Expected 1-100 whole years, positive interval and rent, nonnegative step in whole SAR');
+  }
+  let reconciliation = null;
+  if (reportedPoints !== undefined || itemPoints !== undefined) {
+    if (!Array.isArray(itemPoints) || !itemPoints.length ||
+        ![reportedPoints, ...itemPoints].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) {
+      throw new TypeError('Invalid source points');
+    }
+    const sum = itemPoints.reduce((a, b) => a + b, 0);
+    reconciliation = { sum, reportedPoints, delta: reportedPoints - sum };
+    if (Math.abs(reconciliation.delta) > 1e-9) conflicts.push({ key: 'sourcePoints', code: 'TOTAL_MISMATCH' });
+  }
+  function verified(key) {
+    const r = resolveFactForEvidence(byKey.get(key));
+    if (r.state === 'READY' && r.fact.status === 'VERIFIED') return r.fact.value;
+    if (r.state === 'CONFLICT') conflicts.push({ key, code: 'CONFLICT' });
+    return null;
+  }
+  for (const key of ['entityConfirmed', 'guaranteesConfirmed', 'termsConfirmed']) {
+    if (verified(key) !== true) evidence.push({ key, code: 'VERIFICATION_REQUIRED' });
+  }
+  // Require one annual statement snapshot to keep ratios within a single period.
+  const snapshot = verified('annualStatementSAR');
+  const ratios = {};
+  for (const [name, numerator, denominator] of [
+    ['currentRatio', 'currentAssets', 'currentLiabilities'],
+    ['debtToEquity', 'totalDebt', 'equity'],
+    ['interestCoverage', 'ebit', 'interestExpense'],
+    ['netMargin', 'netIncome', 'revenue'],
+  ]) {
+    const a = snapshot?.[numerator];
+    const b = snapshot?.[denominator];
+    ratios[name] = Number.isSafeInteger(a) && Number.isSafeInteger(b) && b > 0 ? a / b : null;
+    if (ratios[name] === null) evidence.push({ key: name, code: 'REVIEW_INPUT_OR_DENOMINATOR' });
+  }
+  if (snapshot && snapshot.revenue !== annualRevenue) conflicts.push({ key: 'annualStatementSAR', code: 'REVENUE_MISMATCH' });
+  const cash = verified('cashAvailableBeforeSubjectRentSAR');
+  const cashKnown = Number.isSafeInteger(cash);
+  if (!cashKnown) evidence.push({ key: 'cashAvailableBeforeSubjectRentSAR', code: 'ANNUAL_CASH_REQUIRED' });
+  const qualified = ['PASS', 'FAIL'].includes(affordability.status);
+  const warnings = new Set();
+  let nominalSAR = 0;
+  const schedule = Array.from({ length: years }, (_, i) => {
+    const annualSAR = rent + Math.floor(i / stepEveryYears) * stepSAR;
+    nominalSAR += annualSAR;
+    if (!Number.isSafeInteger(nominalSAR)) throw new RangeError('Unsafe SAR amount');
+    const guarantee = resolveGuaranteeRequirement(annualSAR, LEASE_PROFILE);
+    if (guarantee.status === 'HOLD_POLICY') policyIssues.push({ key: 'guaranteeYear' + (i + 1), code: guarantee.reason });
+    if (cashKnown && cash < annualSAR) warnings.add('CASH_SHORTFALL');
+    const scenarios = [0, 10, 20, 30].map(dropPct => {
+      const ratio = qualified ? affordability.ratio * (annualSAR / rent) / (1 - dropPct / 100) : null;
+      if (ratio !== null && !Number.isFinite(ratio)) throw new RangeError('Unsafe ratio');
+      const breach = ratio === null ? null : ratio > affordability.threshold + 1e-12;
+      if (breach) warnings.add(dropPct ? 'STRESS_BREACH' : 'RENT_BREACH');
+      return { dropPct, ratio, breach };
+    });
+    return { year: i + 1, annualSAR, guarantee, cashCoverage: cashKnown ? cash / annualSAR : null, scenarios };
+  });
+  policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
+  return { ratios, nominalSAR, schedule, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
+}
+
 function assessTenant({
   tenantId,
   facts,
-  policy = createTenantPolicyProfile(),
+  policy = undefined,
   annualRent = null,
   annualRevenue = null,
   tenantClass = null,
   annualContractValue = null,
   revenueEvidenceKey = 'annualRevenue',
+  lease = null,
 }) {
+  if (lease !== null) {
+    if (typeof lease !== 'object' || Array.isArray(lease)) throw new TypeError('Invalid lease');
+    if (annualContractValue !== null && annualContractValue !== annualRent) throw new Error('Conflicting base rent');
+    annualContractValue = annualRent;
+    if (policy !== undefined) throw new Error('Lease review requires its own versioned policy');
+    policy = LEASE_PROFILE;
+  } else if (policy === undefined) policy = createTenantPolicyProfile();
   requiredString(tenantId, 'tenantId');
   validatePolicy(policy);
   const byKey = groupFactsByKey(facts, tenantId);
@@ -459,7 +559,7 @@ function assessTenant({
   let weightedScore = 0;
   let assessedWeight = 0;
 
-  const financialExcluded = annualRent !== null && annualRent < policy.applicability.financialCapacityMinimumAnnualRent;
+  const financialExcluded = lease === null && annualRent !== null && annualRent < policy.applicability.financialCapacityMinimumAnnualRent;
 
   for (const [axisName, axisPolicy] of Object.entries(policy.axes)) {
     if (axisName === AXIS.FINANCIAL_CAPACITY && financialExcluded) {
@@ -498,6 +598,13 @@ function assessTenant({
       }
 
       const fact = resolution.fact;
+      if (lease && (fact.status !== 'VERIFIED' || fact.value == null ||
+          (item.legalSensitive && typeof fact.value !== 'boolean'))) {
+        evidenceGaps.push({ key: item.key, code: 'VERIFIED_VALUE_REQUIRED' });
+        itemResults.push({ key: item.key, status: 'HOLD_EVIDENCE', weightedPoints: null });
+        continue;
+      }
+      if (lease) boundedScore(fact.score, item.key);
       const points = fact.score * item.weight;
       axisPoints += points;
       axisAssessedWeight += item.weight;
@@ -556,6 +663,22 @@ function assessTenant({
   const guaranteeRequirement = resolveGuaranteeRequirement(annualContractValue, policy);
   if (guaranteeRequirement.status === 'HOLD_POLICY') policyGaps.push({ key: 'guaranteeRequirement', code: guaranteeRequirement.reason });
 
+  let leaseReview = null;
+  if (lease) {
+    if (annualRent === null) throw new TypeError('Missing lease rent');
+    const revenue = resolveFactForEvidence(byKey.get(revenueEvidenceKey));
+    if (revenue.fact?.status !== 'VERIFIED' || typeof revenue.fact?.value !== 'number') {
+      evidenceGaps.push({ key: revenueEvidenceKey, code: 'VERIFIED_REVENUE_REQUIRED' });
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
+    const classFact = resolveFactForEvidence(byKey.get('tenantClass')).fact;
+    if (classFact?.status !== 'VERIFIED' ||
+        classFact?.value !== tenantClass || !tenantClass) {
+      evidenceGaps.push({ key: 'tenantClass', code: 'VERIFIED_CLASS_REQUIRED' });
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
+    leaseReview = reviewLease(lease, annualRent, annualRevenue, affordability, byKey, evidenceGaps, policyGaps, conflicts);
+  }
   const hasEvidenceHold = evidenceGaps.length > 0 || conflicts.length > 0;
   const normalizedScore = assessedWeight > 0 ? (weightedScore / assessedWeight) * 100 : null;
   let referenceDecisionBand = null;
@@ -580,7 +703,8 @@ function assessTenant({
     policy: { policyId: policy.policyId, version: policy.version },
     financialCapacityApplicability: financialExcluded ? 'EXCLUDED_BY_REFERENCE_POLICY' : 'IN_SCOPE_OR_UNDETERMINED',
     status,
-    score: normalizedScore,
+    ...(lease ? { leaseReview } : {}),
+    score: lease && (hasEvidenceHold || assessedWeight !== 100) ? null : normalizedScore,
     scoreBasis: 'NORMALIZED_ASSESSED_WEIGHT_INFORMATIONAL_ONLY',
     rawWeightedPoints: weightedScore,
     assessedWeight,
