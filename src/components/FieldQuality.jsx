@@ -37,6 +37,10 @@ export function FieldQuality({t,review,market}){
 
 export function Sample({s,t}){
  const {metrics:m,direction:d,intervals:i,segment:g}=s;
+ const assetNames=new Map([
+  ['APARTMENT',t('شقة','Apartment')],['VILLA',t('فيلا','Villa')],
+  ['RESIDENTIAL_LAND',t('أرض سكنية','Residential land')],['RESIDENTIAL_BUILDING',t('عمارة سكنية','Residential building')]
+ ]);
  const fmt=new Intl.NumberFormat(t('ar-SA','en'),{maximumFractionDigits:2});
  const pct=n=>n==null?'—':fmt.format(n)+'%';
  const band=b=>b?pct(b.lowPct)+' – '+pct(b.highPct):'—';
@@ -63,8 +67,8 @@ export function Sample({s,t}){
  }
  return <div data-field-summary="">
   <strong>{t('عينة منفصلة غير معتمدة','Separate unverified sample')}</strong>
-  <p data-user-content translate="no">{[g.city,g.district,g.assetType,g.rightType].join(' · ')}</p>
-  <p>{t('إصدار العينة','Sample revision')} <bdi>{s.head.slice(0,12)}</bdi></p>
+  <p data-user-content translate="no">{[g.city,g.district,assetNames.get(g.assetType)||g.assetType,g.rightType==='FULL_OWNERSHIP'?t('ملكية كاملة','Full ownership'):g.rightType].join(' · ')}</p>
+  <p>{t('إصدار العينة','Sample revision')} <code dir="ltr" translate="no">{s.head.slice(0,12)}</code></p>
   <p>{t('تحقق من تطابق الشريحة والإصدار لدى المراجع. لا يغيّر الملخص قيمة العقار أو سقف الشراء.','Verify segment and revision with the reviewer. This summary cannot change value or purchase limits.')}</p>
   <dl>{rows.map(([label,v])=><div key={label} className="flex flex-wrap justify-between gap-1 border-b border-slate-600 py-2"><dt>{label}</dt><dd dir="ltr">{v}</dd></div>)}</dl>
   <p>{t('الانحياز الموجب يعني مبالغة في المتوسط. اتساع النطاق قد يرفع الإصابة. فواصل 95% تصف النسب عند استقلال الصفقات ولا تضمن سعر العقار.','Positive bias means average overvaluation. Wider ranges can raise hit rates. The 95% intervals describe proportions assuming independent sales, without guaranteeing a price.')}</p>
