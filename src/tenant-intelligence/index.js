@@ -464,6 +464,34 @@ function leaseProfile() {
 
 const LEASE_PROFILE = leaseProfile();
 
+// Keep risk assessment separate from delegation limits. No organisational
+// thresholds or identities are embedded in the client.
+const REFERENCE_LEASE = freeze({
+  ...DEFAULT_REFERENCE_POLICY, policyId: 'REFERENCE_LEASE_REVIEW_V3', version: 3,
+  applicability: { financialCapacityMinimumAnnualRent: 0, belowThresholdFinancialMode: 'IN_SCOPE' },
+  axes: {
+    ...DEFAULT_REFERENCE_POLICY.axes,
+    FINANCIAL_CAPACITY: {
+      weight: 40,
+      items: [
+        ['auditedFinancialStatements3Y', 5], ['liquidity', 5], ['leverageDebtRatio', 5],
+        ['paidInCapital', 5], ['operatingCashFlow', 10], ['rentCoverage', 10],
+      ].map(([key, weight]) => ({ key, weight, required: true })),
+    },
+  },
+});
+
+function screenDelegation(limits, total, years) {
+  if (limits == null) return { status: 'LIMITS_REQUIRED', reasons: [] };
+  const { maxTotalSAR, maxYears } = limits;
+  if (![maxTotalSAR, maxYears].every(v => Number.isSafeInteger(v) && v > 0))
+    throw new RangeError('Invalid review limits');
+  const reasons = [];
+  if (total > maxTotalSAR) reasons.push('TOTAL');
+  if (years > maxYears) reasons.push('TERM');
+  return { status: reasons.length ? 'ESCALATE' : 'OTHER_LIMITS_UNCHECKED', reasons };
+}
+
 function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence, policyIssues, conflicts) {
   const { years, stepEveryYears = 1, stepSAR = 0, reportedPoints, itemPoints } = lease;
   if (![years, stepEveryYears, stepSAR, rent].every(Number.isSafeInteger) ||
@@ -527,7 +555,12 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
     return { year: i + 1, annualSAR, guarantee, cashCoverage: cashKnown ? cash / annualSAR : null, scenarios };
   });
   policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
-  return { ratios, nominalSAR, schedule, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
+  const delegation = screenDelegation(lease.limits, nominalSAR, years);
+  if (lease.profile === 'REFERENCE_V3') {
+    if (delegation.status !== 'OTHER_LIMITS_UNCHECKED') policyIssues.push({ key: 'delegation', code: delegation.status });
+    if (warnings.size) policyIssues.push({ key: 'stress', code: 'COVERAGE_REVIEW_REQUIRED' });
+  }
+  return { delegation, ratios, nominalSAR, schedule, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
 }
 
 function assessTenant({
@@ -546,7 +579,19 @@ function assessTenant({
     if (annualContractValue !== null && annualContractValue !== annualRent) throw new Error('Conflicting base rent');
     annualContractValue = annualRent;
     if (policy !== undefined) throw new Error('Lease review requires its own versioned policy');
-    policy = LEASE_PROFILE;
+    if (lease.profile != null && lease.profile !== 'REFERENCE_V3') throw new Error('Unknown lease profile');
+    policy = lease.profile === 'REFERENCE_V3' ? REFERENCE_LEASE : LEASE_PROFILE;
+    if (policy === REFERENCE_LEASE) {
+      const date = lease.asOf;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !validEvidenceDate(date) ||
+          new Date(date).toISOString().slice(0,10) !== date) throw new Error('Invalid evidence cutoff');
+      if (revenueEvidenceKey !== 'annualRevenue') throw new Error('Unsupported revenue alias');
+      for (const fact of facts) {
+        if (!validEvidenceDate(fact.observedAt) ||
+            Date.parse(fact.observedAt) >= Date.parse(date) + 86400000)
+          throw new Error('Evidence outside review window');
+      }
+    }
   } else if (policy === undefined) policy = createTenantPolicyProfile();
   requiredString(tenantId, 'tenantId');
   validatePolicy(policy);
@@ -678,6 +723,25 @@ function assessTenant({
       affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
     }
     leaseReview = reviewLease(lease, annualRent, annualRevenue, affordability, byKey, evidenceGaps, policyGaps, conflicts);
+  }
+  if (policy === REFERENCE_LEASE) {
+    const cash = resolveFactForEvidence(byKey.get('cashAvailableBeforeSubjectRentSAR')).fact;
+    const snapshot = resolveFactForEvidence(byKey.get('annualStatementSAR')).fact;
+    const revenue = resolveFactForEvidence(byKey.get('annualRevenue')).fact;
+    const period = snapshot?.value?.periodEnd;
+    if (!validEvidenceDate(period) || !/^\d{4}-\d{2}-\d{2}$/.test(period) ||
+        new Date(period).toISOString().slice(0,10) !== period || period > lease.asOf ||
+        [cash, revenue, snapshot].some(f => !f || Date.parse(f.observedAt) < Date.parse(period) ||
+          !f.provenance?.some(p => p.periodEnd === period && p.currency === 'SAR' && p.months === 12))) {
+      evidenceGaps.push({ key: 'statementPeriod', code: 'MATCHED_ANNUAL_SAR_PERIOD_REQUIRED' });
+      leaseReview.ratios = null;
+      leaseReview.warnings = [];
+      for (const row of leaseReview.schedule) {
+        row.cashCoverage = null;
+        row.scenarios = [];
+      }
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
   }
   const hasEvidenceHold = evidenceGaps.length > 0 || conflicts.length > 0;
   const normalizedScore = assessedWeight > 0 ? (weightedScore / assessedWeight) * 100 : null;
