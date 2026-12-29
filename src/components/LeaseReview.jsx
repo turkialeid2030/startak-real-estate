@@ -9,12 +9,12 @@ export default function LeaseReview({text,result,asOf,en}){
  const row=rows.find(r=>r.leaseId===id);
  const t=(ar,english)=>en?english:ar;
  if(!rows.length)return null;
- return <section data-testid="lease-review-host" className="my-3 space-y-3 rounded-xl border border-slate-600 p-3 text-xs">
+ return <section data-testid="lease-review-host" className="my-3 space-y-3 bg-slate-950 text-slate-100 rounded-xl border border-slate-600 p-3 text-xs">
   <h4 className="font-semibold">{t('ملاءة المستأجر وتدفقات العقد','Tenant capacity and lease flows')}</h4>
   <label className="block">{t('اختر عقدًا ساريًا للمحاكاة المحلية','Select an active lease for local simulation')}
-   <select className={box} data-lease-select="" value={id} onChange={e=>select(e.target.value)}>
-    <option value="">—</option>
-    {rows.map(r=><option translate="no" data-user-content="" key={r.leaseId} value={r.leaseId}>{r.tenantId} / {r.leaseId}</option>)}
+   <select className={box+" appearance-none"} data-lease-select="" value={id} onChange={e=>select(e.target.value)}>
+    <option value="">{t("اختر العقد ▾","Select lease ▾")}</option>
+    {rows.map(r=><option translate="no" data-user-content="" key={r.leaseId} value={r.leaseId}>{r.tenantId} / {r.leaseId} ▾</option>)}
    </select>
   </label>
   {row&&<Simulation key={id} row={row} asOf={asOf} en={en} t={t}/>}
