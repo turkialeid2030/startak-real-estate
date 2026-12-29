@@ -492,6 +492,36 @@ function screenDelegation(limits, total, years) {
   return { status: reasons.length ? 'ESCALATE' : 'OTHER_LIMITS_UNCHECKED', reasons };
 }
 
+// Dates are civil dates. Keep contractual rent and cash due in separate ledgers.
+// A supplied schedule is never evidence of settlement or authority to collect.
+function projectInstalments(plan, lease, schedule, nominalSAR) {
+  const date = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    validEvidenceDate(d) && new Date(d).toISOString().slice(0,10) === d;
+  const amount = n => Number.isSafeInteger(n) && n >= 0;
+  if (!plan || !lease.leaseId?.trim() || plan.leaseId !== lease.leaseId || plan.currency !== 'SAR' ||
+      !date(plan.start) || !Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 1200 ||
+      !amount(plan.grossSAR) || !amount(plan.taxSAR)) throw new RangeError('Invalid payment plan');
+  const start = Number(plan.start.slice(0,4));
+  const totals = schedule.map(() => ({netSAR:0, grossSAR:0}));
+  let net = 0, gross = 0, prev = '';
+  for (const [i,row] of plan.rows.entries()) {
+    if (row?.number !== i+1 || !date(row.due) || row.due <= prev || !amount(row.netSAR) ||
+        !amount(row.taxSAR) || !amount(row.grossSAR) || !row.grossSAR ||
+        row.netSAR + row.taxSAR !== row.grossSAR) throw new RangeError('Invalid or repeated instalment');
+    const year = Number(row.due.slice(0,4)) - start - Number(row.due.slice(5) < plan.start.slice(5));
+    if (!totals[year]) throw new RangeError('Due date outside lease');
+    totals[year].netSAR += row.netSAR;
+    totals[year].grossSAR += row.grossSAR;
+    net += row.netSAR;
+    gross += row.grossSAR;
+    if (!amount(gross)) throw new RangeError('Unsafe payment total');
+    prev = row.due;
+  }
+  if (net !== nominalSAR || gross !== plan.grossSAR || gross-net !== plan.taxSAR)
+    throw new RangeError('Payment totals disagree');
+  return {annual:totals, grossSAR:gross, taxSAR:gross-net, collectionAuthorized:false};
+}
+
 function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence, policyIssues, conflicts) {
   const { years, stepEveryYears = 1, stepSAR = 0, reportedPoints, itemPoints } = lease;
   if (![years, stepEveryYears, stepSAR, rent].every(Number.isSafeInteger) ||
@@ -616,6 +646,22 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
     });
     return { year: i + 1, annualSAR, guarantee, cashCoverage: cashKnown ? cash / annualSAR : null, scenarios };
   });
+  if (lease.paymentPlan !== undefined) {
+    const timing = projectInstalments(lease.paymentPlan, lease, schedule, nominalSAR);
+    evidence.push({key:'paymentPlan',code:'SUPPLIED_CASH_PROJECTION_ONLY'});
+    warnings.delete('CASH_SHORTFALL');
+    for (const [i,row] of schedule.entries()) {
+      const due = timing.annual[i];
+      row.cashDue = due;
+      row.cashCoverage = cashKnown && due.grossSAR ? cash / due.grossSAR : null;
+      if (cashKnown && cash < due.grossSAR) warnings.add('CASH_SHORTFALL');
+      if (due.netSAR !== row.annualSAR) policyIssues.push({key:'year'+row.year,code:'CASH_TIMING_DIFFERS'});
+    }
+    if (opening && openingSettlement.firstInstalmentSAR !== lease.paymentPlan.rows[0].netSAR) {
+      conflicts.push({key:'openingSettlement',code:'FIRST_INSTALMENT_MISMATCH'});
+      opening.supported = false;
+    }
+  }
   policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
   if (reportedFixedSAR !== undefined && (!Number.isSafeInteger(reportedFixedSAR) || reportedFixedSAR !== nominalSAR))
     conflicts.push({key:'reportedFixedSAR',code:'FIXED_TOTAL_MISMATCH'});
