@@ -1,3 +1,4 @@
+import AcquisitionFinancing from './AcquisitionFinancing.jsx';
 import React,{useState} from 'react';
 const {reviewProperty,propertyTemplate}=require('../income/multi-tenant-review');
 
@@ -94,6 +95,7 @@ export default function MultiTenantReview({rows,result,asOf,en,t}){
       </div>)}
      </details>
      <p className="text-amber-200">{t('السقف يخص العائد المفترض وحده. لا يمثل اعتمادًا للشراء أو تقييمًا معتمدًا. الشرطة تعني أن الحساب محجوب.','Ceiling reflects the target return alone. No purchase authorization or certified value. A dash indicates a withheld result.')}</p>
+     <AcquisitionFinancing out={out} t={t} en={en} money={money} List={List}/>
     </section>}
     <details><summary>{t('سجل الحساب بالهللة','Calculation trace in halalas')}</summary>
      <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all" translate="no" data-user-content="" dir="ltr">{JSON.stringify(out,null,2)}</pre>

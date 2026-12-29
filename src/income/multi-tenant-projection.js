@@ -115,4 +115,4 @@ function projectProperty(rows,terms,asOfDate,emptyUnits,largest,p){
   scenarios:['BASE','TENANT','VACANCY','EXIT'].map(scenario),dayBasis:'ACT/365.2425',
   transactionAuthorized:false,automaticUnderwritingAdoption:false,finalValuationConclusionEstablished:false};
 }
-module.exports={projectProperty};
+module.exports={projectProperty,ceiling,allIn};
