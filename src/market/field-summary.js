@@ -9,10 +9,17 @@ function keys(v,names){
 }
 const count=v=>Number.isInteger(v)&&v>=0&&v<=100;
 const nonnegative=v=>Number.isFinite(v)&&v>=0;
-const eq=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<1e-8;
+const eq=(a,b)=>Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<1e-8;
 // Only the offline custodian's aggregate. No case rows, labels or authority.
 function fieldSummary(s){
  assertPlainJson(s,{maxDepth:4,maxNodes:180});
+ if(Object.hasOwn(s,'cohort')){
+  const {cohort,...base}=s;
+  keys(cohort,'enrollment match');
+  check(Object.values(cohort).every(v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v)));
+  fieldSummary(base);
+  return s;
+ }
  if(Object.hasOwn(s,'trial')){
   const {trial:t,...base}=s;
   fieldSummary(base);
@@ -22,6 +29,8 @@ function fieldSummary(s){
   check(t.nominalPct===90&&t.rank===91&&Number.isFinite(t.factor)&&t.factor>=1&&t.guaranteed===false);
   check(i.count>0&&i.count===c.count&&t.fullCoverageOfSample===(i.count===100));
   check(c.below<=i.below&&c.above<=i.above&&c.meanWidthPctOfActual>=i.meanWidthPctOfActual&&t.additionalHits===c.hits-i.hits);
+  if(t.factor===1)check(c.hits===i.hits&&eq(c.meanWidthPctOfActual,i.meanWidthPctOfActual)&&
+   t.originalScoreSar===t.calibratedScoreSar&&t.scoreChangeSar===0);
   check(nonnegative(t.originalScoreSar)&&nonnegative(t.calibratedScoreSar)&&eq(t.scoreChangeSar,t.calibratedScoreSar-t.originalScoreSar));
   return s;
  }
@@ -44,11 +53,25 @@ function fieldSummary(s){
    Math.abs(m.biasSar)<=m.maeSar+1e-8&&Math.abs(s.biasPct)<=m.mapePct+1e-8);
   keys(s.targets,'coverage mean median within10 within20');
   check(Object.entries(researchTargets(m,w)).every(([k,v])=>s.targets[k]===v));
-  check((d.over||s.biasPct<=0)&&(d.under||s.biasPct>=0));
+  // With one-sided errors, signed and absolute means have the same magnitude.
+  if(!d.under||!d.over){
+   const sign=d.under?-1:1;
+   check(eq(m.biasSar,sign*m.maeSar)&&(eq(s.biasPct,sign*m.mapePct)||Math.abs(s.biasPct-sign*m.mapePct)<=m.mapePct*1e-13));
+   if(d.exact<n)check(sign*m.biasSar>0&&sign*s.biasPct>0);
+  }
+  // Strict majorities constrain the median, including even-sized subsets.
+  for(const [hits,threshold] of [[d.exact,0],[m.within10Count,10],[w,20]]){
+   if(hits*2>n)check(m.medianApePct<=threshold+1e-10);
+   if(hits*2<n)check(m.medianApePct>=threshold-1e-10);
+  }
+  check(n*m.mapePct+1e-8>=10*(n-m.within10Count)+10*(n-w));
+  if(n===1)check(eq(m.medianApePct,m.mapePct));
+  if(m.within10Count===n)check(m.mapePct<=10+1e-10);
+  if(w===n)check(m.mapePct<=20+1e-10);
   check(d.exact===n?m.maeSar===0&&m.mapePct===0:m.maeSar>0&&m.mapePct>0);
  }else check(m===null&&s.biasPct===null&&s.targets===null);
  keys(i,'count missing availabilityPct hits below above hitPct hitWilson95 meanWidthPctOfActual');
- check([i.count,i.hits,i.below,i.above].every(count)&&i.count+i.missing===100&&i.count===i.availabilityPct&&
+ check([i.count,i.hits,i.below,i.above,i.missing].every(count)&&i.count+i.missing===100&&i.count===i.availabilityPct&&
   i.hits+i.below+i.above===i.count&&i.count<=n+(e.INSUFFICIENT||0)&&n+i.count>0);
  check(i.count?eq(i.hitPct,100*i.hits/i.count)&&nonnegative(i.meanWidthPctOfActual):i.hitPct===null&&i.meanWidthPctOfActual===null);
  for(const [band,hits,total] of [[s.within10Wilson95,m?.within10Count??0,n],[i.hitWilson95,i.hits,i.count]]){

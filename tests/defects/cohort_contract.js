@@ -194,3 +194,21 @@ console.log('Identity, alias separation, time, scope, sealed mapping and price b
  }
  console.log('Prospective pre-sale identity, source scope, unit separation, witnessed follow-up and incomplete cohort holds verified.');
 }
+{
+ // A correct file fingerprint cannot substitute for the registered sample seal.
+ const {example}=require('./field_summary');
+ const {sha256Hex}=require('../../src/crypto/sha256');
+ const {readDashboard,propertyTag}=require('../../src/market/prospective-dashboard');
+ const report=example(),seal='1'.repeat(64);
+ const scope={head:report.head,propertyRef:'demo-0',asOf:'2025-02-01'};
+ const data={head:scope.head,asOf:scope.asOf,version:1,seal,utc:'2025-02-01T11:00:00.000Z',
+  slots:Array.from({length:100},(_,i)=>({tag:propertyTag(seal,'demo-'+i),matched:true,range:!i,state:i?'INSUFFICIENT':'POINT'})),
+  report:{...report,cohort:{enrollment:seal,match:'2'.repeat(64)}}};
+ const open=(payload,prev)=>readDashboard(payload,sha256Hex(JSON.stringify(payload)),scope,prev);
+ const active=open({...data,report:null});
+ assert.equal(open(data,active).points,1);
+ assert.throws(()=>open({...data,report}));
+ assert.throws(()=>open({...data,report:{...data.report,cohort:{...data.report.cohort,enrollment:'3'.repeat(64)}}}));
+ assert.throws(()=>open({...data,utc:'2025-02-01T12:00:00.000Z'},active));
+ console.log('Dashboard rejects same-size foreign summaries, unbound reports and timestamp drift.');
+}

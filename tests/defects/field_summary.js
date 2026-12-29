@@ -37,3 +37,18 @@ if(require.main===module){
  }
  console.log('Paired aggregate schema and inconsistent calibration rejection verified.');
 }
+if(require.main===module){
+ const x=example();
+ const cohort={enrollment:'a'.repeat(64),match:'b'.repeat(64)};
+ assert.deepEqual(fieldSummary({...x,cohort}).cohort,cohort);
+ for(const change of [{cohort:{...cohort,match:'invalid'}},{cohort:{...cohort,price:20}},
+  {metrics:{...x.metrics,biasSar:0}},{metrics:{...x.metrics,medianApePct:11}},
+  {metrics:{...x.metrics,within10Count:0,outside10Count:1,within10Pct:0,mapePct:1,medianApePct:1}},
+  {intervals:{...x.intervals,missing:'99'}}])
+  assert.throws(()=>fieldSummary({...x,...change}));
+ const trial={nominalPct:90,rank:91,factor:1,calibrated:x.intervals,additionalHits:0,originalScoreSar:20,
+  calibratedScoreSar:20,scoreChangeSar:0,fullCoverageOfSample:false,guaranteed:false};
+ assert.equal(fieldSummary({...x,trial,cohort}).trial,trial);
+ assert.throws(()=>fieldSummary({...x,trial:{...trial,calibratedScoreSar:10,scoreChangeSar:-10}}));
+ console.log('Cohort binding shape, direction, median, count type and unchanged interval score verified.');
+}

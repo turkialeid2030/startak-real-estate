@@ -3,7 +3,7 @@
 // Never read prices. A report requires a separate, externally witnessed hash.
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const {createHash}=require('node:crypto');
-const {mobileFollowup,matchProspective}=require('../src/market/frozen-cohort-review');
+const {mobileFollowup,matchProspective,freezeCohort}=require('../src/market/frozen-cohort-review');
 const {assertPlainJson}=require('../src/validation/plain-json-boundary');
 const check=v=>{if(!v)throw Error('HOLD');};
 const stamp=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -45,10 +45,18 @@ function run(folder,witness,reportWitness){
  if(reportWitness!==undefined){
   check(events.length===100);
   report=read('metrics');
-  check(stamp(report)===reportWitness);
+  const follow=read('follow-up');
+  check(stamp(report)===reportWitness&&report.cohort?.enrollment===witness&&report.cohort.match===follow.binding);
+  const original=freezeCohort(read('predictions'));
+  const prior=read('prior-seal');
+  check(prior.head===head&&prior.original===original&&report.trial);
   for(const name of ['sealed','consumed']){
    const marker=read(name);
-   check(marker.head===head&&marker.digest===report.digest);
+   check(marker.head===head&&marker.digest===report.digest&&marker.original===original&&
+    marker.cohort?.enrollment===witness&&marker.cohort.match===follow.binding&&
+    marker.rank===report.trial.rank&&marker.factor===report.trial.factor&&
+    typeof marker.trialSeal==='string'&&/^[a-f0-9]{64}$/.test(marker.trialSeal)&&
+    marker.digest===stamp(['bound-range-v1',marker.trialSeal,marker.cohort,original,marker.rank,marker.factor]));
   }
  }
  const {data,fingerprint}=mobileFollowup(program,seal,witness,events,report);

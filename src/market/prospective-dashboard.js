@@ -8,7 +8,10 @@ const {propertyKey}=require('./paired-errors');
 const {fieldSummary}=require('./field-summary');
 const hex=(s,n=64)=>typeof s==='string'&&s.length===n&&/^[0-9a-f]+$/.test(s);
 const check=v=>{if(!v)throw Error('FOLLOWUP_INVALID');};
-const keys=(v,names)=>check(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(' ')===names);
+function keys(v,names){
+ const fields=names.split(' ');
+ check(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===fields.length&&fields.every(k=>Object.hasOwn(v,k)));
+}
 function propertyTag(seal,reference){
  check(typeof reference==='string'&&reference.trim().length>=2&&reference.length<=128);
  return sha256Hex(JSON.stringify(['slot-v1',seal,propertyKey(reference).replace(/[\u200b-\u200f\u061c\ufeff]/gu,'').replace(/\s+/gu,' ').trim()]));
@@ -25,7 +28,7 @@ function readDashboard(data,witness,{head,propertyRef,asOf},previous=null){
  check(day===asOf&&Array.isArray(data.slots)&&data.slots.length===100);
  const tags=new Set(),exclusions={};
  let points=0,ranges=0,matched=0;
- if(previous)check(data.seal===previous.seal&&(!previous.report||JSON.stringify(previous.report)===JSON.stringify(data.report)));
+ if(previous)check(data.utc===previous.utc&&data.seal===previous.seal&&(!previous.report||JSON.stringify(previous.report)===JSON.stringify(data.report)));
  data.slots.forEach((s,i)=>{
   keys(s,'matched range state tag');
   check(hex(s.tag)&&!tags.has(s.tag)&&states.includes(s.state)&&typeof s.range==='boolean'&&typeof s.matched==='boolean');
@@ -45,7 +48,7 @@ function readDashboard(data,witness,{head,propertyRef,asOf},previous=null){
  if(data.report!==null){
   check(matched===100);
   const report=fieldSummary(data.report);
-  check(report.head===head&&report.coveragePct===points&&report.intervals.count===ranges);
+  check(report.cohort?.enrollment===data.seal&&report.head===head&&report.coveragePct===points&&report.intervals.count===ranges);
   for(const k of states.slice(1))check(report.exclusions[k]===exclusions[k]);
  }
  return {...data,points,ranges,matched,exclusions,index:data.slots.findIndex(s=>s.tag===tag)};

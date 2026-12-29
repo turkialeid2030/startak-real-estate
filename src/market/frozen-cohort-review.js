@@ -376,7 +376,8 @@ function mobileFollowup(input,seal,witness,events,report=null){
   matched:completed.has(ref(r.propertyRef)),range:'lowerSar' in r.forecast,
   state:r.forecast.predictedValueSar===null?r.forecast.abstention:'POINT'}));
  if(report!==null){
-  check(isPlainJson(report)&&!progress.pending&&report.segment&&
+  check(isPlainJson(report)&&!progress.pending&&report.cohort?.enrollment===witness&&
+   report.cohort.match===progress.binding&&report.segment&&
    report.segment.rightType==='FULL_OWNERSHIP'&&['city','district','assetType'].every(k=>report.segment[k]===input[k]));
  }
  const data={version:1,head:input.revision,asOf:input.predictedAsOf,utc:seal.utc,seal:witness,slots,report};

@@ -135,7 +135,7 @@ export default function ProspectiveLab({caseId,propertyRef,asOf,en}){
      </div></>:<p>{t('لا عقارات بهذا المرشح.','No matching properties.')}</p>}
      {selected&&<p data-slot-detail="" role="status" className="rounded-lg border border-slate-600 p-3">
       {focus===view.index?t('عقاري','My property'):t('العقار','Property')} {focus+1} · {selected.matched?t('مُطابق','Matched'):t('قيد المتابعة','Pending')} · {labels[selected.state]} · {selected.range?t('بنطاق','Range available'):t('دون نطاق','No range')}</p>}
-     {view.report?<Sample s={view.report} t={t}/>:<p className="text-sm text-amber-200">{t('المطابقة لا تقيس الدقة. يظهر القياس بعد اكتمال المئة وتوفر ملخص المراجع.','Matching is not accuracy. Metrics require all 100 matches and a reviewer summary.')}</p>}
+     {view.report?<Sample s={view.report} t={t} linked/>:<p className="text-sm text-amber-200">{t('المطابقة لا تقيس الدقة. يظهر القياس بعد اكتمال المئة وتوفر ملخص المراجع.','Matching is not accuracy. Metrics require all 100 matches and a reviewer summary.')}</p>}
      <button type="button" className={action} onClick={reset}>{t('مسح المتابعة من الشاشة','Clear dashboard')}</button>
     </section>}
     <label className="block text-sm">{t('بصمة ملف المتابعة من الشاهد المستقل (٦٤ خانة)','Status file fingerprint from independent witness (64 characters)')}
