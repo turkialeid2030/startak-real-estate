@@ -12,7 +12,19 @@ const nonnegative=v=>Number.isFinite(v)&&v>=0;
 const eq=(a,b)=>Number.isFinite(a)&&Math.abs(a-b)<1e-8;
 // Only the offline custodian's aggregate. No case rows, labels or authority.
 function fieldSummary(s){
- assertPlainJson(s,{maxDepth:4,maxNodes:120});
+ assertPlainJson(s,{maxDepth:4,maxNodes:180});
+ if(Object.hasOwn(s,'trial')){
+  const {trial:t,...base}=s;
+  fieldSummary(base);
+  keys(t,'nominalPct rank factor calibrated additionalHits originalScoreSar calibratedScoreSar scoreChangeSar fullCoverageOfSample guaranteed');
+  const i=s.intervals,c=t.calibrated;
+  fieldSummary({...base,intervals:c});
+  check(t.nominalPct===90&&t.rank===91&&Number.isFinite(t.factor)&&t.factor>=1&&t.guaranteed===false);
+  check(i.count>0&&i.count===c.count&&t.fullCoverageOfSample===(i.count===100));
+  check(c.below<=i.below&&c.above<=i.above&&c.meanWidthPctOfActual>=i.meanWidthPctOfActual&&t.additionalHits===c.hits-i.hits);
+  check(nonnegative(t.originalScoreSar)&&nonnegative(t.calibratedScoreSar)&&eq(t.scoreChangeSar,t.calibratedScoreSar-t.originalScoreSar));
+  return s;
+ }
  keys(s,'head digest segment coveragePct exclusions metrics targets biasPct within20Count intervals within10Wilson95 direction certified publishableAccuracyClaim independentCustodyVerified');
  check(typeof s.head==='string'&&/^[a-f0-9]{40}$/.test(s.head)&&typeof s.digest==='string'&&/^[a-f0-9]{64}$/.test(s.digest));
  check(s.certified===false&&s.publishableAccuracyClaim===false&&s.independentCustodyVerified===false);

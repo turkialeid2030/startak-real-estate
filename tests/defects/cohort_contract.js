@@ -172,5 +172,25 @@ console.log('Identity, alias separation, time, scope, sealed mapping and price b
  assert.equal(result.pending,0);
  assert.equal(result.forecasts.rows.length,100);
  assert(result.forecasts.rows.every(r=>r.transactionRef==='later'+r.propertyRef.slice(3)&&r.predictedValueSar===null));
+ const {mobileFollowup}=require('../../src/market/frozen-cohort-review');
+ const {readDashboard}=require('../../src/market/prospective-dashboard');
+ const {sha256Hex}=require('../../src/crypto/sha256');
+ const scope={head:x.revision,propertyRef:'APT٧',asOf:prospective.predictedAsOf};
+ const snap=mobileFollowup(prospective,seal,seal.digest,events.slice(0,99));
+ const status=readDashboard(snap.data,snap.fingerprint,scope);
+ assert.equal(status.index,7);assert.equal(status.matched,99);
+ assert(!/apt7|later7|propertyRef|survey7|executedPriceSar|transactionRef|21.58/.test(JSON.stringify(snap.data)));
+ const all=mobileFollowup(prospective,seal,seal.digest,events);
+ const final=readDashboard(all.data,all.fingerprint,scope,status);
+ assert.equal(final.matched,100);
+ assert.throws(()=>readDashboard(snap.data,snap.fingerprint,scope,final));
+ assert.throws(()=>readDashboard(snap.data,'0'.repeat(64),scope));
+ for(const change of [{asOf:'2025-02-02'},{head:'b'.repeat(40)},{propertyRef:'unknown'}])
+  assert.throws(()=>readDashboard(snap.data,snap.fingerprint,{...scope,...change}));
+ for(const change of [{slots:snap.data.slots.slice(1)},{sales:[]},{report:{}},
+  {slots:[snap.data.slots[1],...snap.data.slots.slice(1)]}]){
+  const data={...snap.data,...change};
+  assert.throws(()=>readDashboard(data,sha256Hex(JSON.stringify(data)),scope));
+ }
  console.log('Prospective pre-sale identity, source scope, unit separation, witnessed follow-up and incomplete cohort holds verified.');
 }

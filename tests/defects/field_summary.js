@@ -26,3 +26,14 @@ if(require.main===module){
   assert.throws(()=>fieldSummary({...x,...patch}));
  console.log('Summary arithmetic, interval-only, point-only, scope, unsupported claims and raw record rejection verified.');
 }
+if(require.main===module){
+ const base=example();
+ const trial={nominalPct:90,rank:91,factor:1.2,calibrated:intervalSummary([{low:80,high:132,actual:100}],100),
+  additionalHits:0,originalScoreSar:20,calibratedScoreSar:52,scoreChangeSar:32,fullCoverageOfSample:false,guaranteed:false};
+ assert.equal(fieldSummary({...base,trial}).trial,trial);
+ for(const patch of [{guaranteed:true},{additionalHits:1},{fullCoverageOfSample:true},{rank:90},{scoreChangeSar:2},
+  {calibrated:{...trial.calibrated,hitPct:1}},{prices:[]}]){
+  assert.throws(()=>fieldSummary({...base,trial:{...trial,...patch}}));
+ }
+ console.log('Paired aggregate schema and inconsistent calibration rejection verified.');
+}

@@ -35,7 +35,7 @@ export function FieldQuality({t,review,market}){
  </section>;
 }
 
-function Sample({s,t}){
+export function Sample({s,t}){
  const {metrics:m,direction:d,intervals:i,segment:g}=s;
  const fmt=new Intl.NumberFormat(t('ar-SA','en'),{maximumFractionDigits:2});
  const pct=n=>n==null?'—':fmt.format(n)+'%';
@@ -55,9 +55,15 @@ function Sample({s,t}){
   [t('التنفيذ دون النطاق / فوقه','Below / above range'),i.count?i.below+' / '+i.above:'—'],
   [t('متوسط العرض نسبة للتنفيذ','Mean width relative to sale'),pct(i.meanWidthPctOfActual)]
  ];
+ if(s.trial){
+  const k=s.trial;
+  rows.push([t('الإصابة بعد توسيع النطاق','Hits after expansion'),k.calibrated.hits+' / '+i.count+' · '+pct(k.calibrated.hitPct)],
+   [t('متوسط العرض بعد المعايرة','Mean calibrated width'),pct(k.calibrated.meanWidthPctOfActual)],
+   [t('درجة النطاق بالريال قبل المعايرة ثم بعدها، الأقل أفضل','Range score in SAR before and after, lower is better'),fmt.format(k.originalScoreSar)+' / '+fmt.format(k.calibratedScoreSar)]);
+ }
  return <div data-field-summary="">
   <strong>{t('عينة منفصلة غير معتمدة','Separate unverified sample')}</strong>
-  <p>{[g.city,g.district,g.assetType,g.rightType].join(' · ')}</p>
+  <p data-user-content translate="no">{[g.city,g.district,g.assetType,g.rightType].join(' · ')}</p>
   <p>{t('إصدار العينة','Sample revision')} <bdi>{s.head.slice(0,12)}</bdi></p>
   <p>{t('تحقق من تطابق الشريحة والإصدار لدى المراجع. لا يغيّر الملخص قيمة العقار أو سقف الشراء.','Verify segment and revision with the reviewer. This summary cannot change value or purchase limits.')}</p>
   <dl>{rows.map(([label,v])=><div key={label} className="flex flex-wrap justify-between gap-1 border-b border-slate-600 py-2"><dt>{label}</dt><dd dir="ltr">{v}</dd></div>)}</dl>

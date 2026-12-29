@@ -365,3 +365,23 @@ function matchProspective(input,seal,witness,events,now=new Date()){
 }
 module.exports.sealProspective=sealProspective;
 module.exports.matchProspective=matchProspective;
+
+// Custodian side only. Revalidate the original seal and links before
+// projecting statuses. Never export source identifiers, dates of sale or prices.
+function mobileFollowup(input,seal,witness,events,report=null){
+ const {propertyTag,readDashboard}=require('./prospective-dashboard');
+ const progress=matchProspective(input,seal,witness,events);
+ const completed=new Set(events.map(e=>ref(e.propertyRef)));
+ const slots=input.rows.map(r=>({tag:propertyTag(witness,r.propertyRef),
+  matched:completed.has(ref(r.propertyRef)),range:'lowerSar' in r.forecast,
+  state:r.forecast.predictedValueSar===null?r.forecast.abstention:'POINT'}));
+ if(report!==null){
+  check(isPlainJson(report)&&!progress.pending&&report.segment&&
+   report.segment.rightType==='FULL_OWNERSHIP'&&['city','district','assetType'].every(k=>report.segment[k]===input[k]));
+ }
+ const data={version:1,head:input.revision,asOf:input.predictedAsOf,utc:seal.utc,seal:witness,slots,report};
+ const fingerprint=hashRecord(data);
+ readDashboard(data,fingerprint,{head:input.revision,asOf:data.asOf,propertyRef:input.rows[0].propertyRef});
+ return {data,fingerprint};
+}
+module.exports.mobileFollowup=mobileFollowup;
