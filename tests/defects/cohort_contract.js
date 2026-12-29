@@ -127,3 +127,50 @@ assert.equal(bindIdentityTrial(priorLink,linked).length,64);
 assert.throws(()=>bindIdentityTrial(priorLink,link(change({aliases:['OLDproperty٠']}))),/COHORT/);
 assert.throws(()=>bindIdentityTrial(link(registry('old',4)),linked),/COHORT/);
 console.log('Identity, alias separation, time, scope, sealed mapping and price boundary verified on schema fixtures.');
+
+// Prospective schema fixtures only. Never unblind prices or use the closed cohort.
+{
+ const {sealProspective,matchProspective}=require('../../src/market/frozen-cohort-review');
+ const city='جدة',district='الصفا',assetType='APARTMENT',location='21.58,39.21';
+ const common={city,district,region:'مكة',date:'2025-01-10',area:500,plan:'٥٠',parcel:'٢٣'};
+ const prospective={revision:x.revision,closedRefs:x.closedRefs,trainingRefs:x.trainingRefs,
+  city,district,assetType,predictedAsOf:'2025-02-01',ledgerRef:'fixture-ledger',
+  sourceRef:'fixture-source',reviewRef:'fixture-review',rows:slots.map(i=>{
+   const propertyRef='apt'+i,unit=String(i+1);
+   return {propertyRef,aliases:['alias'+i],unit,areaSqm:90,landArea:500,location,
+    lastEvidenceDate:'2025-01-31',reuseRightsVerified:true,independentlyVerified:true,
+    deed:{...common,propertyRef,assetType,unit,unitArea:90,ref:'doc'+i,rightType:'FULL_OWNERSHIP',
+     source:'REAL_ESTATE_REGISTRY',origin:'https://www.rer.sa'},
+    survey:{...common,plan:'50',parcel:'23',point:location,ref:'survey'+i,
+     source:'REGA_GEOSPATIAL_REAL_ESTATE_PORTAL',origin:'https://rega.gov.sa'},
+    forecast:{predictedValueSar:null,abstention:'INSUFFICIENT'}};
+  })};
+ const before=new Date('2025-01-31T21:10:00Z'),after=new Date('2025-02-05T00:00:00Z');
+ const seal=sealProspective(prospective,before);
+ const events=slots.map(i=>({propertyRef:'apt'+i,transactionRef:'later'+i,executionDate:'2025-02-02',
+  propertyCount:1,executionProof:'receipt'+i,armLengthConfirmed:true,independentlyVerified:true,reuseRightsVerified:true}));
+ const first=prospective.rows[0],patch=v=>({...prospective,rows:[{...first,...v},...prospective.rows.slice(1)]});
+ const match=(e,subject=prospective,witness=seal.digest)=>matchProspective(subject,seal,witness,e,after);
+ assert.equal(seal.officialTitleVerified,false);
+ assert.throws(()=>sealProspective(prospective,after),/COHORT/);
+ for(const v of [{executionDate:'2025-02-02'},{transactionRef:'later0'},{aliases:['alias١']},
+  {aliases:['EXCLUDED١']},{areaSqm:500},{landArea:90},{location:'21.581,39.21'},
+  {unit:'٢',deed:{...first.deed,unit:'2'}},{deed:{...first.deed,unit:'4'}},
+  {deed:{...first.deed,price:10}},{survey:{...first.survey,parcel:'92'}},
+  {survey:{...first.survey,origin:'https://rega.gov.sa.invalid'}},
+  {survey:{...first.survey,origin:'https://rega.gov.sa/?ref=fixture'}},
+  {deed:{...first.deed,date:'2025-02-01'}},{forecast:{...first.forecast,actual:1}}])
+  assert.throws(()=>sealProspective(patch(v),before),/COHORT/);
+ assert.deepEqual(match(events.slice(1)),{matched:99,pending:1,publishableAccuracyClaim:false});
+ assert.throws(()=>match([],prospective,'wrong'),/COHORT/);
+ assert.throws(()=>match([],patch({forecast:{predictedValueSar:1}})),/COHORT/);
+ for(const v of [{executionDate:'2025-02-01'},{executionDate:'2025-02-06'},
+  {transactionRef:'alias١'},{transactionRef:'later1'},{propertyRef:'absent'},
+  {executedPriceSar:1},{armLengthConfirmed:false},{propertyCount:2}])
+  assert.throws(()=>match([events[1],{...events[0],...v}]),/COHORT/);
+ const result=match(events.slice().reverse());
+ assert.equal(result.pending,0);
+ assert.equal(result.forecasts.rows.length,100);
+ assert(result.forecasts.rows.every(r=>r.transactionRef==='later'+r.propertyRef.slice(3)&&r.predictedValueSar===null));
+ console.log('Prospective pre-sale identity, source scope, unit separation, witnessed follow-up and incomplete cohort holds verified.');
+}

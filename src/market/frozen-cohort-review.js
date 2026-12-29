@@ -258,3 +258,110 @@ function bindIdentityTrial(prior,test){
  return hashRecord(['identity-trial-v1',older,newer]);
 }
 module.exports.bindIdentityTrial=bindIdentityTrial;
+
+// Prospective intake. No sale ID, execution date or outcome exists at sealing.
+// Official-source declarations are checked locally, not authenticated online.
+const {parcelDocuments}=require('./parcel-evidence');
+const {sourceSupportsEvidenceType,officialUrlMatchesSource}=require('../geospatial/official-source-registry');
+const saudiDay=now=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',
+ year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+const unitKey=v=>typeof v==='string'?propertyKey(v).replace(/[\s\u200b-\u200f\u061c\ufeff]/gu,''):'';
+const flat=(o,fields)=>only(o,fields)&&Object.values(o).every(v=>v===null||typeof v!=='object');
+function sourceRecord(doc,kind,last){
+ check(flat(doc,['source','origin','ref','date','region','city','district','plan','parcel','area',
+  ...(kind==='TITLE_STATUS'?['propertyRef','rightType','assetType','unit','unitArea']:['point'])]));
+ check(sourceSupportsEvidenceType(doc.source,kind)&&officialUrlMatchesSource(doc.source,doc.origin));
+ // Only an origin, never a private deep link, query, or token.
+ check(doc.origin===new URL(doc.origin).origin&&identifier(doc.ref)&&day(doc.date)&&doc.date<=last);
+}
+function checkEnrollment(input){
+ check(isPlainJson(input)&&only(input,['revision','city','district','assetType','predictedAsOf','trainingRefs',
+  'closedRefs','ledgerRef','reviewRef','sourceRef','rows']));
+ const {revision,city,district,assetType,predictedAsOf,trainingRefs,closedRefs,rows}=input;
+ check(typeof revision==='string'&&/^[a-f0-9]{40}$/.test(revision)&&identifier(city)&&identifier(district));
+ check(day(predictedAsOf)&&['APARTMENT','VILLA','RESIDENTIAL_LAND','RESIDENTIAL_BUILDING'].includes(assetType));
+ check([input.sourceRef,input.reviewRef,input.ledgerRef].every(identifier)&&ref(input.sourceRef)!==ref(input.reviewRef));
+ check(Array.isArray(trainingRefs)&&trainingRefs.length&&Array.isArray(closedRefs)&&closedRefs.length>=100);
+ check(Array.isArray(rows)&&rows.length===100);
+ const used=new Set(),parcels=new Set();
+ function reserve(v){
+  const id=identifier(v);check(id&&!used.has(id));used.add(id);
+ }
+ for(const v of [...trainingRefs,...closedRefs])reserve(v);
+ for(const r of rows){
+  check(only(r,['propertyRef','aliases','location','landArea','unit','areaSqm','deed','survey',
+   'lastEvidenceDate','reuseRightsVerified','independentlyVerified','forecast']));
+  check(r.independentlyVerified===true&&r.reuseRightsVerified===true&&Array.isArray(r.aliases));
+  for(const v of [r.propertyRef,...r.aliases])reserve(v);
+  const {deed,survey,lastEvidenceDate,forecast:f}=r;
+  check(day(lastEvidenceDate)&&lastEvidenceDate<predictedAsOf);
+  sourceRecord(deed,'TITLE_STATUS',lastEvidenceDate);
+  sourceRecord(survey,'PARCEL_IDENTITY',lastEvidenceDate);
+  check(deed.source!==survey.source&&ref(deed.ref)!==ref(survey.ref));
+  check(ref(deed.propertyRef)===ref(r.propertyRef)&&deed.assetType===assetType&&deed.rightType==='FULL_OWNERSHIP');
+  check(Number.isFinite(r.landArea)&&r.landArea>0&&Number.isFinite(r.areaSqm)&&r.areaSqm>0);
+  const unit=unitKey(r.unit);
+  if(assetType==='APARTMENT'){
+   check(/\d/.test(unit)&&!/^0+$/.test(unit)&&unit===unitKey(deed.unit)&&r.areaSqm===deed.unitArea);
+  }else check(r.unit==null&&deed.unit==null&&deed.unitArea==null&&r.areaSqm===r.landArea);
+  const subject={city,district,valuationDate:lastEvidenceDate,location:r.location,landArea:r.landArea};
+  check(parcelDocuments({subject,date:lastEvidenceDate,deed,survey}).issues.length===0);
+  const key=JSON.stringify([unitKey(deed.plan),unitKey(deed.parcel),unit]);
+  check(!parcels.has(key));parcels.add(key);
+  check(flat(f,['predictedValueSar','abstention','lowerSar','upperSar']));
+  const value=f.predictedValueSar;
+  check(value===null?['INSUFFICIENT','DISPERSION','CONFLICT'].includes(f.abstention):amount(value)&&f.abstention==null);
+  if('lowerSar' in f||'upperSar' in f){
+   check(amount(f.lowerSar)&&amount(f.upperSar)&&f.lowerSar<=f.upperSar);
+   check(value===null?f.abstention==='INSUFFICIENT':f.lowerSar<=value&&value<=f.upperSar);
+  }
+ }
+ return used;
+}
+function sealProspective(input,now=new Date()){
+ checkEnrollment(input);
+ check(input.predictedAsOf===saudiDay(now));
+ const utc=now.toISOString();
+ return {utc,digest:hashRecord(['prospective-v1',utc,input]),slots:input.rows.length,
+  independentCustodyVerified:false,officialTitleVerified:false};
+}
+// Custodian supplies price-free links AFTER execution. No attrition or
+// replacement: partial follow-up yields counts only, never a smaller cohort.
+function matchProspective(input,seal,witness,events,now=new Date()){
+ const used=checkEnrollment(input);
+ check(isPlainJson(seal)&&flat(seal,['utc','digest','slots','independentCustodyVerified','officialTitleVerified'])&&
+  typeof seal.utc==='string'&&Number.isFinite(Date.parse(seal.utc))&&Date.parse(seal.utc)<=now.getTime());
+ check(seal.digest===witness&&seal.slots===100&&seal.officialTitleVerified===false&&
+  seal.independentCustodyVerified===false&&input.predictedAsOf===saudiDay(new Date(seal.utc))&&
+  seal.digest===hashRecord(['prospective-v1',seal.utc,input]));
+ check(Array.isArray(events)&&events.length<=100&&isPlainJson(events));
+ const pool=new Map(input.rows.map(r=>[ref(r.propertyRef),r])),links=new Map(),today=saudiDay(now);
+ for(const e of events){
+  check(flat(e,['propertyRef','transactionRef','executionDate','propertyCount','armLengthConfirmed',
+   'independentlyVerified','reuseRightsVerified','executionProof']));
+  const id=ref(e.propertyRef),tx=identifier(e.transactionRef);
+  check(pool.has(id)&&!links.has(id)&&tx&&!used.has(tx)&&identifier(e.executionProof));
+  check(e.propertyCount===1&&e.armLengthConfirmed===true&&e.independentlyVerified===true&&e.reuseRightsVerified===true);
+  check(day(e.executionDate)&&e.executionDate>input.predictedAsOf&&e.executionDate<=today);
+  used.add(tx);links.set(id,e);
+ }
+ const progress={matched:links.size,pending:100-links.size,publishableAccuracyClaim:false};
+ if(progress.pending)return progress;
+ const {revision,trainingRefs,closedRefs,assetType,city,district,predictedAsOf}=input;
+ const identity={...input,rows:input.rows.map(r=>{
+  const e=links.get(ref(r.propertyRef));
+  return {propertyRef:r.propertyRef,aliases:r.aliases,transactionRef:e.transactionRef,executionDate:e.executionDate,
+   areaSqm:r.areaSqm,city,district,assetClass:'RESIDENTIAL',assetType,propertyCount:1,rightType:r.deed.rightType,
+   identityProof:r.deed.ref,rightProof:r.deed.ref,locationProof:r.survey.ref,lastEvidenceDate:r.lastEvidenceDate,
+   armLengthConfirmed:true,independentlyVerified:true,reuseRightsVerified:true,predictionSealRef:witness};
+ })};
+ const staged=stageIdentityCohort(identity);
+ check(staged.selected);
+ const forecasts={revision,trainingRefs,closedRefs,rows:staged.selected.map(slot=>({
+  ...slot,...pool.get(ref(slot.propertyRef)).forecast}))};
+ const binding=bindIdentityCohort(identity,staged.identityDigest,forecasts);
+ return {...progress,identity,forecasts,identityDigest:staged.identityDigest,
+  binding:hashRecord(['prospective-match-v1',binding,events])};
+}
+module.exports.sealProspective=sealProspective;
+module.exports.matchProspective=matchProspective;

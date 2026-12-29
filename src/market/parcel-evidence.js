@@ -13,7 +13,7 @@ const id=x=>{
 };
 // A plan name or an unnumbered placeholder alone is not a cadastral number.
 const cadastral=x=>/\d/.test(id(x))?id(x):'';
-function parcelEvidence({subject,date,deed,survey,earth=[],sales=[]}){
+function inspectParcel({subject,date,deed,survey,earth=[],sales=[]},documentsOnly){
  const issues=new Set();
  const out={scopeRows:0,incomplete:0,different:0,duplicates:0,events:0,conflicts:0,
   distanceMetres:null,officialTitleVerified:false,transactionAuthorized:false,valuationEligible:false};
@@ -46,7 +46,7 @@ function parcelEvidence({subject,date,deed,survey,earth=[],sales=[]}){
   out.distanceMetres=Math.round(distanceKm(a,b)*1000);
   if(a.lat!==b.lat||a.lng!==b.lng)issues.add('OFFSET');
  }
- if(issues.size)return finish();
+ if(issues.size||documentsOnly)return finish();
  const byId=new Map(),byDay=new Map(),region=text(deed.region);
  function observe(r,source){
   if(!r||typeof r!=='object'){issues.add('SCOPE');return;}
@@ -93,4 +93,9 @@ function parcelEvidence({subject,date,deed,survey,earth=[],sales=[]}){
  if(!issues.size)out.events=byDay.size;
  return finish();
 }
-module.exports={parcelEvidence};
+function parcelEvidence(input){return inspectParcel(input,false);}
+// A pre-sale check must not require or infer any transaction event.
+function parcelDocuments({subject,date,deed,survey}){
+ return inspectParcel({subject,date,deed,survey},true);
+}
+module.exports={parcelEvidence,parcelDocuments};
