@@ -16,6 +16,9 @@ function activeLeases(text,result){
    const r=keyed.get(id);
    check(r&&r.tenantRef===t.tenantRef&&t.leaseEvidenceHashes.includes(r.leaseEvidenceHashSha256));
    return {leaseId:id,tenantId:r.tenantRef,propertyRef:r.propertyRef,caseId:r.caseId,
+    leaseEvidenceHashSha256:r.leaseEvidenceHashSha256,
+    fixedRent:r.escalation?.type==='NONE'&&r.incentives?.length===0&&r.breakOptions?.length===0&&
+     r.recoveries?.type==='NONE'&&r.baseAnnualRentSar===r.contractedAnnualRentSarAsOfDate,
     annualRent:r.contractedAnnualRentSarAsOfDate,start:r.startDate.slice(0,10),expiry:r.expiryDate.slice(0,10)};
   }));
  }catch{return [];}

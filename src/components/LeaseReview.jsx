@@ -1,3 +1,4 @@
+import LeasePeriodReview from './LeasePeriodReview.jsx';
 import React,{useMemo,useState} from 'react';
 const {activeLeases,reviewSelectedLease}=require('./lease-review-control');
 const box='block w-full min-w-0 rounded border border-slate-600 bg-slate-900 p-2 text-slate-100';
@@ -17,6 +18,7 @@ export default function LeaseReview({text,result,asOf,en}){
     {rows.map(r=><option translate="no" data-user-content="" key={r.leaseId} value={r.leaseId}>{r.tenantId} / {r.leaseId} ▾</option>)}
    </select>
   </label>
+  {row&&<LeasePeriodReview key={JSON.stringify([row.leaseEvidenceHashSha256,asOf])} row={row} asOf={asOf} en={en} t={t}/>}
   {row&&<Simulation key={id} row={row} asOf={asOf} en={en} t={t}/>}
  </section>;
 }
