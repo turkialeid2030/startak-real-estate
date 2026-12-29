@@ -45,13 +45,22 @@ export function Sample({s,t,linked=false}){
  const fmt=new Intl.NumberFormat(t('ar-SA','en'),{maximumFractionDigits:2});
  const pct=n=>n==null?'—':fmt.format(n)+'%';
  const band=b=>b?pct(b.lowPct)+' – '+pct(b.highPct):'—';
+ const groups=items=><span className="flex flex-wrap justify-end gap-x-3 gap-y-1" dir={t('rtl','ltr')}>
+  {items.map(([name,value])=><span key={name}>{name} <bdi dir="ltr">{value}</bdi></span>)}
+ </span>;
+ const targets=[
+  ['coverage',t('التغطية','Coverage'),'≥ 90%'],['mean',t('متوسط الخطأ النسبي المطلق','MAPE'),'≤ 10%'],
+  ['median',t('وسيط الخطأ النسبي المطلق','Median APE'),'≤ 7%'],['within10',t('ضمن 10%','Within 10%'),'≥ 80%'],
+  ['within20',t('ضمن 20%','Within 20%'),'≥ 90%']
+ ];
  const rows=[
   [t('تقديرات نقطية من 100','Point estimates out of 100'),s.coveragePct],
-  [t('امتناع لنقص البيانات / تعارض / تشتت','Missing / conflicting / dispersed'),['INSUFFICIENT','CONFLICT','DISPERSION'].map(k=>s.exclusions[k]??0).join(' / ')],
+  [t('أسباب الامتناع','Reasons for abstention'),groups([[t('نقص','Missing'),s.exclusions.INSUFFICIENT??0],
+   [t('تعارض','Conflict'),s.exclusions.CONFLICT??0],[t('تشتت','Dispersion'),s.exclusions.DISPERSION??0]])],
   [t('متوسط الخطأ المطلق النسبي','Mean absolute percentage error'),pct(m?.mapePct)],
   [t('وسيط الخطأ المطلق النسبي','Median absolute percentage error'),pct(m?.medianApePct)],
   [t('الانحياز الموقّع','Signed bias'),pct(s.biasPct)],
-  [t('أعلى / أقل / مطابق','Over / under / exact'),[d.over,d.under,d.exact].join(' / ')],
+  [t('اتجاه التقدير','Estimate direction'),groups([[t('أعلى','Over'),d.over],[t('أقل','Under'),d.under],[t('مطابق','Exact'),d.exact]])],
   [t('ضمن 10% من التقديرات','Within 10% of actual'),m?m.within10Count+' / '+m.count:'—'],
   [t('ضمن 20% من التقديرات','Within 20% of actual'),m?s.within20Count+' / '+m.count:'—'],
   [t('متوسط الخطأ المطلق بالريال','Mean absolute error in SAR'),m?fmt.format(m.maeSar):'—'],
@@ -67,12 +76,19 @@ export function Sample({s,t,linked=false}){
   rows.push([t('تغيّر درجة النطاق بالريال','Range score change in SAR'),fmt.format(k.scoreChangeSar)],
    [t('الإصابة بعد توسيع النطاق','Hits after expansion'),k.calibrated.hits+' / '+i.count+' · '+pct(k.calibrated.hitPct)],
    [t('متوسط العرض بعد المعايرة','Mean calibrated width'),pct(k.calibrated.meanWidthPctOfActual)],
-   [t('درجة النطاق بالريال قبل المعايرة ثم بعدها، الأقل أفضل','Range score in SAR before and after, lower is better'),fmt.format(k.originalScoreSar)+' / '+fmt.format(k.calibratedScoreSar)]);
+   [t('درجة النطاق بالريال، الأقل أفضل','Range score in SAR, lower is better'),
+    groups([[t('قبل','Before'),fmt.format(k.originalScoreSar)],[t('بعد','After'),fmt.format(k.calibratedScoreSar)]])]);
  }
- return <div data-field-summary="">
+ return <div data-field-summary="" className="px-1 py-2 text-sm leading-6">
   <strong data-summary-origin="">{linked?t('ملخص مرتبط بدفعة المتابعة، غير معتمد','Linked follow-up summary, unverified'):t('عينة منفصلة غير معتمدة','Separate unverified sample')}</strong>
   {s.head!==head&&<p role="alert" className="text-amber-200">{t('لم يتطابق إصدار الملخص مع إصدار التطبيق. للرجوع التاريخي فقط.','Summary revision not matched to this build. Historical reference only.')}</p>}
-  {s.targets&&<p data-research-targets="" className="mt-2 text-sm">{t('أهداف البحث المتحققة','Research targets met')} <bdi>{Object.values(s.targets).filter(Boolean).length} / 5</bdi> · {t('تغطية 90% فأكثر، متوسط خطأ حتى 10% ووسيط حتى 7%، و80% من التقديرات ضمن 10% و90% ضمن 20%.','At least 90% coverage, mean error at most 10%, median at most 7%, and at least 80% within 10% and 90% within 20%.')}</p>}
+  {s.targets&&<div data-research-targets="" className="my-3 rounded-lg bg-slate-800 p-3 text-sm text-slate-100">
+   <p className="mb-2 font-bold">{t('أهداف البحث المتحققة','Research targets met')} <bdi dir="ltr">{Object.values(s.targets).filter(Boolean).length} / 5</bdi></p>
+   {targets.map(([key,label,threshold])=><div key={key} data-target={key} className="flex flex-wrap justify-between gap-1 py-1">
+    <span>{label} <bdi dir="ltr">{threshold}</bdi></span>
+    <span className={s.targets[key]?'text-teal-200':'text-amber-200'}>{s.targets[key]?t('تحقق','Met'):t('لم يتحقق','Unmet')}</span>
+   </div>)}
+  </div>}
   <p data-user-content translate="no">{[g.city,g.district,assetNames.get(g.assetType)||g.assetType,g.rightType==='FULL_OWNERSHIP'?t('ملكية كاملة','Full ownership'):g.rightType].join(' · ')}</p>
   <p>{t('إصدار العينة','Sample revision')} <code dir="ltr" translate="no">{s.head.slice(0,12)}</code></p>
   <p>{t('تحقق من تطابق الشريحة والإصدار لدى المراجع. لا يغيّر الملخص قيمة العقار أو سقف الشراء.','Verify segment and revision with the reviewer. This summary cannot change value or purchase limits.')}</p>
