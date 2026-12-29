@@ -146,4 +146,4 @@ function reviewTerms(row,cutoff,from,to,review={}){
  }catch(e){out.reason=e.message;}
  return out;
 }
-module.exports={reviewTerms,accrued};
+module.exports={reviewTerms,accrued,addMonths};

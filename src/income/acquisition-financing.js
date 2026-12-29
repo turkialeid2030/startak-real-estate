@@ -144,4 +144,4 @@ function reviewFinancing(out,raw){
   return {...boundary,status:'HOLD',field:error.message};
  }
 }
-module.exports={reviewFinancing};
+module.exports={reviewFinancing,parseTerms,fee,digits};

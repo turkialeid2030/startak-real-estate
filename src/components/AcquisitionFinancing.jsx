@@ -1,3 +1,4 @@
+import MonthlyLiquidity from './MonthlyLiquidity.jsx';
 import React,{useState} from 'react';
 const {reviewFinancing}=require('../income/acquisition-financing');
 
@@ -108,6 +109,7 @@ export default function AcquisitionFinancing({out,t,en,money,List}){
     {!!s.offerHolds.length&&t(' لم يتحقق عند العرض ',' Unmet at offer ')}{s.offerHolds.map(k=>reasons[k]).join(' · ')}
    </p>)}
    <p>{t('يفترض السقف ثبات مبلغ القرض. لا يثبت سيولة كل شهر أو موافقة جهة تمويل أو إذن شراء. الشرطة تعني غياب نتيجة مؤهلة.','The loan stays fixed at the ceiling. Monthly liquidity, lender approval and purchase authorization are unverified. A dash marks an unavailable result.')}</p>
+   <MonthlyLiquidity out={out} base={f} t={t} money={money} List={List} pct={pct} ratio={ratio} names={names} reasons={reasons}/>
    <details><summary>{t('سجل التمويل بالهللة','Financing trace in halalas')}</summary>
     <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all" dir="ltr" translate="no" data-user-content="">{JSON.stringify(f,null,2)}</pre>
    </details>

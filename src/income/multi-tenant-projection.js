@@ -45,17 +45,19 @@ function forecastYear(rows,terms,cutoff,emptyUnits,largest,y,i){
  let contract=0,largestRent=0,unlet=partial(emptyUnits,start);
  const lines=rows.map((r,j)=>{
   const expiry=Date.parse(r.expiry)+DAY;
-  let rent=0;
+  let rent=0,segments=[];
   if(expiry>start){
-   rent=reviewTerms(r,cutoff,start,Math.min(expiry,end),terms[j]).amountMinor;
+   const review=reviewTerms(r,cutoff,start,Math.min(expiry,end),terms[j]);
+   rent=review.amountMinor;segments=review.segments;
    nonnegative(rent);
   }
   const released=partial(Math.round(r.areaSqm*1e6),expiry);
   contract=safe(contract+rent);unlet=safe(unlet+released);
   if(r.tenantId===largest)largestRent=safe(largestRent+rent);
-  return {leaseId:r.leaseId,rent,released};
+  return {leaseId:r.leaseId,rent,released,segments,expiry:r.expiry,
+   marketAnnual:expiry<end?potential(Math.round(r.areaSqm*1e6)):0};
  });
- return {year:i+1,date:iso(end-DAY),sourceRef:y.sourceRef,contract,largestRent,unlet,lines};
+ return {year:i+1,date:iso(end-DAY),sourceRef:y.sourceRef,contract,largestRent,unlet,lines,vacantAnnual:potential(emptyUnits)};
 }
 function allIn(price,p){return safe(price+mul(price,p.buyCostBps)+p.fixedBuyMinor);}
 // Dated forward flows are independent of price. Prove the maximum on the
