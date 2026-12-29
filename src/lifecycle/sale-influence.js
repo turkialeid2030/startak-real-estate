@@ -82,9 +82,14 @@ function saleInfluence(x,edits={}){
   row.removalDelta=impact('rate',review.datedIndication);
   row.scenarioRemovalDelta=impact('adjusted',candidate?.value);
  }
+ // Preserve ties. A missing leave-one-out estimate is not zero impact.
+ const impacts=rows.filter(r=>r.removalDelta!==null);
+ const maximum=impacts.length?Math.max(...impacts.map(r=>Math.abs(r.removalDelta))):null;
+ const priority={unavailable:rows.length-impacts.length,maximum,
+  indices:maximum>0?impacts.filter(r=>Math.abs(r.removalDelta)===maximum).map(r=>r.index):[]};
  const groups=groupImpact(x,rows,review);
  rows.sort((a,b)=>a.dominatedBy-b.dominatedBy||a.sizeGap-b.sizeGap||a.days-b.days||a.index-b.index);
- return {...boundary,rows,groups,base:review.datedIndication,scenario:candidate?.value??null,
+ return {...boundary,rows,groups,priority,base:review.datedIndication,scenario:candidate?.value??null,
   wide:candidate?.value===null};
 }
 module.exports={saleInfluence,factors};

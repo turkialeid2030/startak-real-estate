@@ -16,6 +16,11 @@ export function SaleInfluence({x,t,fmt}){
  </p>;
  return <details data-testid="sale-influence" className="my-3 rounded-lg border border-teal-700 p-3 text-sm">
   <summary>{t('أثر كل صفقة وتسويات المقارنات','Sale influence and adjustments')}</summary>
+  {review.priority.unavailable>0&&<p>{t('تعذر قياس أثر حذف بعض الصفقات. راجع التشتت واستكمل مقارنات مستقلة.','Some omission effects are unavailable. Review dispersion and add independent sales.')}</p>}
+  {review.priority.indices.length>0&&<p className="break-words" data-priority-sales="">
+   {t('أكبر تغير مطلق في وسيط القيمة عند حذف صفقة بالريال','Largest absolute change in median value after omitting one sale in SAR')} <bdi>{number(review.priority.maximum)}</bdi> ·
+   {t('راجع مصادر الصفقات التالية أولًا','Review these sale sources first')} <bdi>{review.priority.indices.map(i=>i+1).join(', ')}</bdi>
+  </p>}
   <details data-group-impact="" className="my-2 rounded border border-teal-700 p-2">
    <summary>{t('حساسية المؤشر للشواذ والمشروعات','Sensitivity to outliers and projects')}</summary>
    <p>{t('التغير عن وسيط جميع المقارنات المؤهلة قبل التسويات. نختبر حذف الشواذ معًا ثم حذف كل مشروع أكبر على حدة عند التعادل. لا تتغير المدخلات أو القيمة الأساسية.','Change from the full eligible median before adjustments. Omit all outliers together, then each tied largest project separately. Inputs and baseline stay unchanged.')}</p>

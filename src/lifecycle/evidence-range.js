@@ -1,6 +1,8 @@
 'use strict';
 const {reconcileValuationMethods}=require('../market/value-reconciliation-audit');
-const {money}=require('../engines/financial/precision');
+const {money,npvScaled}=require('../engines/financial/precision');
+const {stress}=require('./valuation-controls');
+const {confidence}=require('../reporting/indicator-quality');
 const {ref,key}=require('./study-scope');
 const positive=n=>Number.isFinite(n)&&n>0&&n<=1e12;
 const confirmed=v=>ref(v)&&!['n/a','غير متاح','بدون'].includes(key(v));
@@ -58,7 +60,11 @@ function rangeReview(x,m){
    if(!holds.length)bounds={low,high};
   }
  }
- return {active,holds,risks,gaps,bounds,gapPct,capValue,cap:income?b.cap:null,
+ // Equal method weights are a transparent scenario, not calibrated
+ // probabilities. The attached report only bounds the scenario.
+ const scenarios=bounds?{conservative:bounds.low,central:money((m.datedIndication+capValue)/2),
+  optimistic:bounds.high,salesWeight:.5,incomeWeight:.5}:null;
+ return {active,holds,risks,gaps,bounds,scenarios,gapPct,capValue,cap:income?b.cap:null,
   capRef:active&&source?raw.capRef:null,capDate:active&&source?raw.capDate:null,
   independenceRef:active&&confirmed(raw.independenceRef)?raw.independenceRef:null,
   priority,
@@ -67,6 +73,33 @@ function rangeReview(x,m){
    appraisal:report?'matched':'absent',contract:contract?'matched':'absent',collection:actual?'observed':'absent',
    expenses:actual?'observed':contract?'planned':'absent',cap:active&&independent?'dated':'absent'},
   finalValue:null,sourceAuthenticated:false,transactionAuthorized:false};
+}
+
+// Price is paid at month zero. Hold all later receipts fixed across
+// purchase prices and re-discount the ledger for each annual hurdle.
+function atHurdle(x,p,r,review,rate,risk){
+ const {fees,safety}=x.market;
+ let npv=r.npv;
+ if(r.cash){
+  if(rate!==x.discount)npv=Number(npvScaled(Math.expm1(Math.log1p(rate/100)/12),r.cash,10))/1e10;
+  // A rounded positive NPV may hide a fractional shortfall at the boundary.
+  risk=stress({...x,discount:rate},p,{...r,npv},v=>v);
+ }
+ const worst=Math.min(npv,risk.lowerExit,risk.combined??npv);
+ const net=r.initial+worst-fees;
+ const budget=net*(1-safety/100);
+ const limits={stress:budget,lower:review.bounds.low,owner:r.negotiation*x.area};
+ const max=Math.min(...Object.values(limits));
+ const down=v=>Math.floor(v*100/x.area)/100;
+ let unit=down(max);
+ // Rounding the total to halalas must not consume more than the budget.
+ if(unit>0&&money(unit*x.area)>max+1e-7)unit=money(unit-.01);
+ if(!positive(unit)||money(unit*x.area)<=0)unit=null;
+ const total=unit===null?null:money(unit*x.area);
+ return {rate,unit,total,baseAfterFees:money(npv-fees),stressLoss:money(npv-worst),
+  stressedAfterFees:money(worst-fees),beforeSafety:money(net),stressedBudget:money(budget),
+  atLimitNpv:total===null?null:money(net-total),
+  binding:unit===null?[]:Object.keys(limits).filter(k=>down(limits[k])===down(max))};
 }
 
 // A fixed entry fee is additional to works/reserve. Apply the safety haircut
@@ -78,6 +111,9 @@ function ceiling(x,p,r,risk,review){
  if(!Number.isFinite(safety)||safety<0||safety>=100||!positive(r.negotiation))holds.push('limits');
  if(risk.issues.some(v=>['termMissing','renewAssumed','renewMissing'].includes(v)))holds.push('lease');
  if(!ref(p.legalRef)||!ref(p.physicalRef)||key(p.legalRef)===key(p.physicalRef))holds.push('scope');
+ if(['access','services','zoning'].some(k=>x.market[k+'State']==='restricted'))holds.push('site');
+ if(['lease','unit'].includes(p.method)&&confidence(x,{}).leaseHold)holds.push('rentEvidence');
+ if(!positive(x.area)||!Number.isFinite(x.discount)||x.discount<0||x.discount>100)holds.push('scope');
  if(risk.exitShare>=50)warnings.push('exitHeavy');
  if(p.method!=='sale'&&p.occupancy===100)warnings.push('full');
  if(p.reserve===0)warnings.push('reserve');
@@ -87,15 +123,16 @@ function ceiling(x,p,r,risk,review){
  const out={holds,warnings,safetyPct:Number.isFinite(safety)?safety:null,owner:r.negotiation,worst:money(worst),fees:holds.includes('fees')?null:fees,
   unit:null,total:null,binding:[],transactionAuthorized:false};
  if(holds.length||!review.bounds)return out;
- const budget=(r.initial+worst-fees)*(1-safety/100);
- if(budget<=0){holds.push('noBudget');return out;}
- const limits={stress:budget/x.area,lower:review.bounds.low/x.area,owner:r.negotiation};
- out.stressedBudget=money(budget);
- const unit=Math.floor(Math.min(...Object.values(limits))*100)/100;
- if(unit<.01||!positive(unit)||money(unit*x.area)<=0){holds.push('noBudget');return out;}
- out.unit=unit;out.total=money(unit*x.area);
- out.binding=Object.keys(limits).filter(k=>Math.floor(limits[k]*100)/100===unit);
- if(r.price>unit)holds.push('aboveLimit');
+ const target=atHurdle(x,p,r,review,x.discount,risk);
+ out.target=target;
+ out.sensitivity=r.cash?[x.discount-1,x.discount,x.discount+1].filter(rate=>rate>=0&&rate<=100)
+  .map(rate=>rate===x.discount?target:atHurdle(x,p,r,review,rate,risk)):[target];
+ out.aboveRange=money(Math.max(0,r.initial-review.bounds.high));
+ if(target.unit===null){holds.push('noBudget');return out;}
+ out.stressedBudget=target.stressedBudget;
+ out.unit=target.unit;out.total=target.total;out.binding=target.binding;
+ out.requiredReduction=money(Math.max(0,r.initial-out.total));
+ if(r.price>out.unit)holds.push('aboveLimit');
  return out;
 }
 module.exports={rangeReview,ceiling};

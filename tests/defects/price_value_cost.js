@@ -349,3 +349,41 @@ console.log('Evidence eligibility, scope, affordability, stress, Arabic dates an
  assert.equal(wide.groups.projects[0].delta,null);
  console.log('Joint outliers, tied project omissions, missing coverage and dispersion verified.');
 }
+
+// V12.3. Closed-form sale: no interim flows, 10% stressed exit, 12-month term.
+{
+ const terms={...x,first:11,second:9,limit:12,discount:12,recordBasis,market:{...evidence,fees:10,safety:5}};
+ const plan={...lease,method:'sale',exit:1120,works:0,reserve:0,expenses:0};
+ const run=(patch={},change={})=>compare({...terms,...patch},[{...plan,...change}])[0].results[0].decision.ceiling;
+ const c=run();
+ assert.deepEqual(qualified.scenarios,{conservative:995,central:1000,optimistic:1005,salesWeight:.5,incomeWeight:.5});
+ assert.equal(envelope({capRef:''}).scenarios,null);
+ assert.equal(envelope({},{noi:102}).scenarios.central,1010);
+ assert.deepEqual(c.binding,['stress']);
+ assert.equal(c.target.baseAfterFees,-110);
+ assert.equal(c.target.stressLoss,100);
+ assert.equal(c.target.stressedAfterFees,-210);
+ assert.equal(c.unit,8.45);assert.equal(c.total,845);
+ assert.equal(c.aboveRange,95);assert.equal(c.requiredReduction,255);
+ assert.equal(c.target.atLimitNpv,45);
+ assert.deepEqual(c.sensitivity.map(v=>v.rate),[11,12,13]);
+ for(const v of c.sensitivity){
+  const budget=(.9*1120/(1+v.rate/100)-10)*.95;
+  assert(v.total<=budget+1e-6&&v.total+1>budget);
+  assert(v.atLimitNpv>=0);
+ }
+ assert.equal(run({limit:7}).unit,7);
+ assert.equal(run({first:9}).unit,c.unit);
+ assert.equal(run({discount:0}).sensitivity.length,2);
+ assert.equal(run({discount:100}).sensitivity.length,2);
+ assert.equal(run({market:{...terms.market,accessState:'restricted'}}).unit,null);
+ assert.equal(run({market:{...terms.market,indicator:{}}},lease).unit,null);
+ assert.equal(run({}, {exit:0}).unit,null);
+ assert.equal(run({}, {exit:3000}).unit,9.95);
+ const {saleInfluence}=require('../../src/lifecycle/sale-influence');
+ assert.equal(saleInfluence(terms).priority.unavailable,5);
+ const sixth={...sourced[0],source:'sale-6',propertyRef:'property-6',amount:1030};
+ const influence=saleInfluence({...terms,market:{...evidence,sales:[...sourced,sixth]}});
+ assert.equal(influence.priority.maximum,5);assert.equal(influence.priority.indices.length,6);
+ console.log('Uncertainty, discounted stress, binding constraints, site holds and omission ties verified');
+}

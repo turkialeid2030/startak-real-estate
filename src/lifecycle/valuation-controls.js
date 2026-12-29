@@ -28,13 +28,13 @@ function readings(item,base){
 
 // Stress the same monthly ledger. Keep expenses, occupancy, delay and disposal
 // proceeds unchanged when isolating the effect of a replacement rent.
-function stress(x,p,r){
+function stress(x,p,r,roundPV=money){
  const pv=m=>1/(1+x.discount/100)**(m/12);
  const exitPV=money(p.exit)*pv(p.months);
  const noExit=r.npv-exitPV;
  const inflows=r.npv+r.initial+r.cost;
  const result={exitPV:money(exitPV),exitShare:inflows>0?100*exitPV/inflows:null,
-  noExit:money(noExit),lowerExit:money(r.npv-.1*exitPV),issues:[]};
+  noExit:money(noExit),lowerExit:roundPV(r.npv-.1*exitPV),issues:[]};
  if(p.exit>0&&r.npv>=0&&result.lowerExit<0)result.issues.push('exitRisk');
  if(!['lease','unit'].includes(p.method))return result;
  if(!Number.isInteger(p.remaining)||p.remaining<0||p.remaining>1200){
@@ -60,7 +60,7 @@ function stress(x,p,r){
  }
  result.renewRate=p.renewRate;
  result.renewal=money(r.npv+delta);
- result.combined=money(r.npv+delta-.1*exitPV);
+ result.combined=roundPV(r.npv+delta-.1*exitPV);
  if(!ref(p.renewRef))result.issues.push('renewAssumed');
  else result.renewRef=p.renewRef;
  if(r.npv>=0&&result.combined<0)result.issues.push('combinedRisk');
