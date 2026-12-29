@@ -17,6 +17,8 @@ function activeLeases(text,result){
    check(r&&r.tenantRef===t.tenantRef&&t.leaseEvidenceHashes.includes(r.leaseEvidenceHashSha256));
    return {leaseId:id,tenantId:r.tenantRef,propertyRef:r.propertyRef,caseId:r.caseId,
     leaseEvidenceHashSha256:r.leaseEvidenceHashSha256,
+    terms:{baseAnnualRentSar:r.baseAnnualRentSar,sourceRef:r.sourceRef,escalation:r.escalation,
+     breakOptions:r.breakOptions,renewalOptions:r.renewalOptions,incentives:r.incentives,recoveries:r.recoveries},
     fixedRent:r.escalation?.type==='NONE'&&r.incentives?.length===0&&r.breakOptions?.length===0&&
      r.recoveries?.type==='NONE'&&r.baseAnnualRentSar===r.contractedAnnualRentSarAsOfDate,
     annualRent:r.contractedAnnualRentSarAsOfDate,start:r.startDate.slice(0,10),expiry:r.expiryDate.slice(0,10)};

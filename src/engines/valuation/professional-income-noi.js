@@ -1,5 +1,6 @@
 'use strict';
 
+const {operatingIncome}=require('./income-arithmetic');
 const crypto = require('crypto');
 const {
   NOI_CALCULATION_METHOD,
@@ -139,8 +140,8 @@ function calculateProfessionalNoi(packet) {
       });
     }
 
-    const noiBeforeReplacementReserveSar = effectiveGrossIncomeSar - operatingExpensesBeforeReserveSar;
-    const noiAfterReplacementReserveSar = noiBeforeReplacementReserveSar - replacementReserveSar;
+    const {before:noiBeforeReplacementReserveSar,after:noiAfterReplacementReserveSar} =
+      operatingIncome(effectiveGrossIncomeSar,operatingExpensesBeforeReserveSar,replacementReserveSar);
     const selectedNoiSar = packet.noiConvention === NOI_CONVENTION.BEFORE_REPLACEMENT_RESERVE
       ? noiBeforeReplacementReserveSar
       : noiAfterReplacementReserveSar;

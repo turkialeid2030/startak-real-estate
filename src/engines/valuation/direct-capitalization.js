@@ -1,5 +1,6 @@
 'use strict';
 
+const {capitalizeIncome}=require('./income-arithmetic');
 const crypto = require('crypto');
 const {
   DIRECT_CAP_INPUT_STATUS,
@@ -61,7 +62,7 @@ function calculateDirectCapitalizationIndication(packet) {
   if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0 || rate > 1) {
     return fail(DIRECT_CAPITALIZATION_RESULT_STATUS.INVALID_ECONOMIC_CASE, ['MARKET_CAP_RATE_INVALID'], packet);
   }
-  const valueIndicationSar = noi / rate;
+  const valueIndicationSar = capitalizeIncome(noi,rate);
   if (!Number.isFinite(valueIndicationSar) || valueIndicationSar <= 0) {
     return fail(DIRECT_CAPITALIZATION_RESULT_STATUS.INVALID_ECONOMIC_CASE, ['DIRECT_CAPITALIZATION_VALUE_NON_FINITE_OR_NON_POSITIVE'], packet);
   }

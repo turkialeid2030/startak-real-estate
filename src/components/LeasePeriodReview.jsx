@@ -1,14 +1,16 @@
 import React,{useState} from 'react';
+import LeaseIncomeReview from './LeaseIncomeReview.jsx';
 const {reviewLeasePeriod,binding}=require('../income/lease-period-review');
 const box='block w-full min-w-0 max-w-full rounded border border-slate-600 bg-slate-900 p-2 text-slate-100';
 
 export default function LeasePeriodReview({row,asOf,en,t}){
  const month=asOf.slice(0,8)+'01';
  const [start,from]=useState(row.start>month?row.start:month),[end,to]=useState(asOf);
+ const [extra,supplement]=useState('');
  const [text,change]=useState(''),[out,set]=useState(null);
  const edit=write=>e=>{write(e.target.value);set(null);};
  function run(){
-  try{set(reviewLeasePeriod(row,asOf,start,end,text));}catch{set('dates');}
+  try{set(reviewLeasePeriod(row,asOf,start,end,text,extra));}catch{set('dates');}
  }
  const number=new Intl.NumberFormat(en?'en-SA':'ar-SA',{minimumFractionDigits:2,maximumFractionDigits:2});
  function money(v){
@@ -27,7 +29,7 @@ export default function LeasePeriodReview({row,asOf,en,t}){
  };
  return <details className="rounded-lg border border-slate-600 p-3" data-period-review="">
   <summary className="cursor-pointer font-semibold text-teal-200">{t('إيجار الفترة والتحصيل المسجّل','Period rent and recorded collections')}</summary>
-  <p className="my-2">{t('يشمل الحساب يومي البداية والنهاية. يوزع الإيجار السنوي الثابت على ١٢ شهرًا ثم حسب أيام كل شهر.','Both dates are included. Fixed annual rent is spread over 12 months, then by days in each month.')}</p>
+  <p className="my-2">{t('يشمل الحساب يومي البداية والنهاية. يوزع إيجار كل شريحة سنوية على ١٢ شهرًا ثم حسب أيام كل شهر.','Both dates are included. Each annual rent is spread over 12 months, then by days in each month.')}</p>
   <div className="grid gap-2 md:grid-cols-2">
    <label className="min-w-0">{t('من','From')}<input type="date" dir="ltr" className={box} data-period-start="" min={row.start} max={asOf} value={start} onChange={edit(from)}/></label>
    <label className="min-w-0">{t('إلى','Through')}<input type="date" dir="ltr" className={box} data-period-end="" min={start} max={asOf} value={end} onChange={edit(to)}/></label>
@@ -36,7 +38,17 @@ export default function LeasePeriodReview({row,asOf,en,t}){
    <textarea className={box} dir="ltr" data-period-data="" rows={3} autoComplete="off" spellCheck={false} maxLength={262144} value={text} onChange={edit(change)}/>
   </label>
   <details className="my-2"><summary>{t('قالب ربط السجل بالعقد','Contract binding template')}</summary>
-   <pre className="whitespace-pre-wrap break-all" translate="no" data-user-content="" dir="ltr">{JSON.stringify({...binding(row,asOf),receivablesLedger:{schemaVersion:1,caseId:row.caseId,events:[]}},null,2)}</pre>
+   <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all" translate="no" data-user-content="" dir="ltr">{JSON.stringify({...binding(row,asOf),receivablesLedger:{schemaVersion:1,caseId:row.caseId,events:[]}},null,2)}</pre>
+  </details>
+  <details className="my-2">
+   <summary>{t('ملحق الإعفاء والخيارات ومراجعة الدخل','Exemption, options and income review supplement')}</summary>
+   <p className="my-2">{t('انسخ هوية العقد أدناه وأضف المراجع والمبالغ بالهللة. أدخل معدل الرسملة بنقاط الأساس. يتطلب الدخل كشفًا مطابقًا ومصروفات تخص هذا العقد فقط.','Use the binding below with references and amounts in halalas. Enter the cap rate in basis points. Income requires a matched statement and lease-specific expenses.')}</p>
+   <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-all" translate="no" data-user-content="" dir="ltr">{JSON.stringify({...binding(row,asOf),termsReview:{rentFree:row.terms.incentives.filter(i=>i.type==='RENT_FREE').map(i=>({evidenceRef:i.evidenceRef,start:'',dateSourceRef:''}))},
+    incomeReview:{periodStart:start,periodEndExclusive:'',netReceivedMinor:null,expenseMinor:null,reserveMinor:null,expenseRef:'',reviewRef:'',
+     stabilization:{asOfDate:asOf,effectiveRentMinor:null,cashAdjustmentMinor:null,basis:'',capRateBps:null,incomeRef:'',rateRef:''}}},null,2)}</pre>
+   <label>{t('ملحق محلي بصيغة JSON','Local JSON supplement')}
+    <textarea className={box} data-period-supplement="" dir="ltr" rows={4} maxLength={65536} autoComplete="off" spellCheck={false} value={extra} onChange={edit(supplement)}/>
+   </label>
   </details>
   <button type="button" data-period-run="" className="rounded bg-teal-800 p-2" onClick={run}>{t('راجع الفترة محليًا','Review period locally')}</button>
   {out==='dates'?<p role="alert">{t('اختر فترة داخل العقد حتى تاريخ القياس.','Use dates within the lease through the review date.')}</p>:out&&
@@ -61,6 +73,7 @@ export default function LeasePeriodReview({row,asOf,en,t}){
      {l.corrections>0&&<p className="text-amber-200">{t('تصحيحات لاحقة تنعكس على النقد. الأرصدة كما كانت في تاريخها.','Later corrections affect cash. Balances reflect their original cutoffs.')} {l.corrections}</p>}
      <p data-period-bank="">{t('كشف البنك','Statement')} · {bank[out.bank]}</p>
     </>}
+    <LeaseIncomeReview out={out} t={t} money={money}/>
     <p className="text-amber-200">{t('مراجعة محلية مؤقتة. لا تثبت اكتمال التحصيل أو أصالة الكشف ولا تغيّر التقييم أو صافي الدخل.','Temporary local review. Completeness and authenticity remain unverified. Valuation and NOI are unchanged.')}</p>
    </div>}
  </details>;

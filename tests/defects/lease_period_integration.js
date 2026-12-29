@@ -28,7 +28,7 @@ assert.equal(run(payload,periodStart,asOfDate,{...row,fixedRent:false}).accrualM
 assert.equal(run(payload,periodStart,asOfDate,{...row,fixedRent:false}).ledger.cash.net,1100000);
 for(const [first,last] of [['2026-02-29',asOfDate],['2024-12-31',asOfDate],[asOfDate,periodStart],[periodStart,'2026-11-01']])
  assert.throws(()=>estimate(first,last),/DATES/);
-const odd={...row,start:'2024-01-01',annualRent:111111.11};
+const odd={...row,start:'2024-01-01',annualRent:111111.11,terms:{...row.terms,baseAnnualRentSar:111111.11}};
 let summed=0;
 for(let t=Date.parse(odd.start);t<Date.parse('2025-01-01');t+=86400000){
  const d=new Date(t).toISOString().slice(0,10);
