@@ -35,6 +35,8 @@ export default function AcquisitionFinancing({out,t,en,money,List}){
  const ratio=v=>v==null?'—':<bdi>{n.format(v)}×</bdi>;
  const pct=v=>v==null?'—':<bdi>{n.format(v*100)}%</bdi>;
  const f=result?.status==='REVIEW'?result:null,base=f?.scenarios[0];
+ const commonHolds=base?.offerHolds.filter(k=>f.scenarios.every(s=>s.offerHolds.includes(k)))??[];
+ const notices=f?.scenarios.map(s=>({...s,offerHolds:s.offerHolds.filter(k=>!commonHolds.includes(k))}))??[];
  const label=k=>fields[k]||t('المدخلات وحدود الحساب','Inputs and calculation limits');
  return <details className="border-t border-teal-700 pt-3" data-financing="">
   <summary className="cursor-pointer font-semibold text-teal-200">{t('الاستحواذ المموّل وعائد حقوق الملكية','Financed acquisition and equity returns')}</summary>
@@ -98,7 +100,10 @@ export default function AcquisitionFinancing({out,t,en,money,List}){
      ]}/>
     </div>)}
    </details>)}
-   {f.scenarios.filter(s=>s.held.length||s.offerHolds.length).map(s=><p key={s.code} className="text-amber-200">
+   {!!commonHolds.length&&<p className="text-amber-200">
+    {t('لم يتحقق عند سعر العرض في السيناريوهات الستة','Unmet at the offer in all six scenarios')} · {commonHolds.map(k=>reasons[k]).join(' · ')}
+   </p>}
+   {notices.filter(s=>s.held.length||s.offerHolds.length).map(s=><p key={s.code} className="text-amber-200">
     {names[s.code]} · {s.held.map(k=>reasons[k]).join(' · ')}
     {!!s.offerHolds.length&&t(' لم يتحقق عند العرض ',' Unmet at offer ')}{s.offerHolds.map(k=>reasons[k]).join(' · ')}
    </p>)}
