@@ -4,6 +4,7 @@ const {useLocale}=require('../i18n/LocaleContext.js');
 const {reviewLocalIncomeAsset,MAX_BYTES}=require('../income/local-income-asset-review.js');
 const browserStorage=require('../storage/browser-local-storage-provider');
 const {saveEncryptedIncomeAssetDraft,loadEncryptedIncomeAssetDraft}=require('../income/encrypted-income-asset-draft');
+const {mountLeaseReview}=require('./lease-review-control.js');
 const READY='READY_FOR_PROFESSIONAL_INCOME_ASSET_REVIEW';
 export default function LocalIncomeAssetReviewPanel(){
  const {locale}=useLocale(),en=locale==='en',t=(ar,english)=>en?english:ar;
@@ -43,7 +44,11 @@ export default function LocalIncomeAssetReviewPanel(){
  const pct=v=>new Intl.NumberFormat(en?'en-SA':'ar-SA',{style:'percent',maximumFractionDigits:2}).format(v);
  const download=()=>{if(!ok)return;const url=URL.createObjectURL(new Blob([JSON.stringify({...result,kind:'LOCAL_RESEARCH_DRAFT'},null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='local-income-asset-review.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);};
  const fields=[[t('معرف الحالة المتوقع','Expected case ID'),caseId,setCase,'income-review-case'],[t('مرجع العقار المتوقع','Expected property reference'),property,setProperty,'income-review-property'],[t('تاريخ التحليل','Analysis date'),date,setDate,'income-review-date']];
- return <section data-testid="local-income-review" dir={en?'ltr':'rtl'} className="mt-4 rounded-xl border border-slate-700 bg-slate-950/30 p-3 text-slate-100">
+ const leaseHost=useRef(null);
+ useLayoutEffect(()=>{
+   if(ok && leaseHost.current) return mountLeaseReview(leaseHost.current,result.tenants,date,en);
+ },[ok,result,date,en]);
+ return <section data-testid="local-income-review"  dir={en?'ltr':'rtl'} className="mt-4 rounded-xl border border-slate-700 bg-slate-950/30 p-3 text-slate-100">
  <h3 className="text-sm font-semibold">{t('تحليل الأصول المدرة للدخل وتركز المستأجرين','Income asset and tenant concentration review')}</h3>
  <p className="mt-2 text-xs text-amber-200">{t('تحليل تعاقدي بحثي محلي. لا يثبت أصالة المستندات أو ملاءة المستأجر، ولا يحسب صافي الدخل التشغيلي أو قيمة العقار أو يمنح اعتمادًا.','Local contractual research. It does not authenticate documents or tenant creditworthiness, calculate NOI or property value, or grant approval.')}</p>
  <div className="mt-3 grid gap-2 md:grid-cols-3">{fields.map(([label,value,set,id])=><label key={id} className="text-xs">{label}<input data-testid={id} type={id==='income-review-date'?'date':'text'} maxLength={160} readOnly={id==='income-review-case'&&!!linkedCase} value={value} onChange={e=>{clear();set(e.target.value);}} className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 p-2"/></label>)}</div>
@@ -68,6 +73,7 @@ export default function LocalIncomeAssetReviewPanel(){
  <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[600px] text-xs"><thead><tr>{[t('مرجع المستأجر','Tenant reference'),t('الإيجار السنوي','Annual rent'),t('الحصة من الإيجارات','Rent share'),t('المساحة المشغولة','Occupied area'),t('تصنيف الملاءة المدخل','Supplied strength band')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.tenants.map(x=><tr key={x.tenantRef} className="border-t border-slate-800"><td data-user-content className="p-2">{x.tenantRef}</td><td className="p-2">{sar(x.annualContractRentSar)}</td><td className="p-2">{pct(x.rentShare)}</td><td className="p-2">{n(x.occupiedAreaSqm)}</td><td data-user-content className="p-2">{x.strengthBand}</td></tr>)}</tbody></table></div>
  <h4 className="mt-3 text-xs font-semibold">{t('تركز انتهاء العقود','Lease expiry concentration')}</h4>
  <div className="overflow-x-auto"><table className="w-full min-w-[480px] text-xs"><thead><tr>{[t('الأشهر','Months'),t('الإيجار السنوي المعرض للانتهاء','Annual rent expiring'),t('الحصة','Share'),t('الحد المراجع','Reviewed threshold')].map(x=><th key={x} className="p-2 text-start">{x}</th>)}</tr></thead><tbody>{result.expiryConcentration.map(x=><tr key={x.horizonMonths} className="border-t border-slate-800"><td className="p-2">{n(x.horizonMonths)}</td><td className="p-2">{sar(x.expiringAnnualRentSar)}</td><td className="p-2">{pct(x.rentShare)}</td><td className="p-2">{pct(x.maximumRentShare)}</td></tr>)}</tbody></table></div>
+ <div ref={leaseHost} data-testid="lease-review-host" />
  <ul data-testid="income-review-risks" className="mt-2 text-xs text-amber-200">{result.riskFlags.map(x=><li key={x}><code className="break-all">{x}</code></li>)}</ul>
  <button type="button" data-testid="income-review-report" disabled={busy} onClick={download} className="mt-3 rounded border border-slate-700 px-3 py-2 text-xs">{t('تصدير مسودة النتائج','Export draft results')}</button></div>}
  </section>;
