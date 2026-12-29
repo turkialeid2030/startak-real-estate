@@ -157,3 +157,104 @@ function reviewRangeTrial(calibration,calibrationWitness,priorLabels,test,witnes
 }
 module.exports.prepareRangeTrial=prepareRangeTrial;
 module.exports.reviewRangeTrial=reviewRangeTrial;
+
+// Offline custodian intake. Never infer a parcel, unit, or legal right from
+// the consideration, date, neighbourhood, area or a city-wide indicator.
+const {marketIdentityGate}=require('./owner-market-identity-gate');
+const hashRecord=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const only=(o,fields)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).every(k=>fields.includes(k));
+const identifier=v=>{
+ if(typeof v!=='string')return null;
+ try{
+  const id=ref(v);
+  return /^(?:n\/a|none|missing|غير متاح|مجهول|غير معروف|بدون)$/u.test(id)?null:id;
+ }catch{return null;}
+};
+function stageIdentityCohort(input){
+ check(isPlainJson(input)&&only(input,['revision','city','district','assetType','predictedAsOf',
+  'trainingRefs','closedRefs','ledgerRef','sourceRef','reviewRef','rows']));
+ const scalar=v=>v===null||typeof v!=='object';
+ check(Object.entries(input).every(([k,v])=>['rows','trainingRefs','closedRefs'].includes(k)||scalar(v)));
+ const {revision,city,district,assetType,predictedAsOf,trainingRefs,closedRefs,rows}=input;
+ check(/^[0-9a-f]{40}$/.test(revision)&&typeof revision==='string'&&identifier(city)&&identifier(district));
+ check(Array.isArray(rows)&&rows.length>0&&Array.isArray(trainingRefs)&&Array.isArray(closedRefs));
+ const blocked=[],counts={},frequency=new Map(),excluded=new Set();
+ if(!['APARTMENT','VILLA','RESIDENTIAL_LAND','RESIDENTIAL_BUILDING'].includes(assetType))blocked.push('SUBTYPE');
+ if(!day(predictedAsOf))blocked.push('FORECAST_DATE');
+ if(!identifier(input.sourceRef)||!identifier(input.reviewRef)||identifier(input.sourceRef)===identifier(input.reviewRef))blocked.push('PROVENANCE');
+ for(const v of [...trainingRefs,...closedRefs]){
+  const k=identifier(v);
+  check(k&&!excluded.has(k));excluded.add(k);
+ }
+ if(!identifier(input.ledgerRef)||!trainingRefs.length||closedRefs.length<100)blocked.push('EXCLUSION_LEDGER');
+ const cases=rows.map(r=>{
+  check(only(r,['transactionRef','executionDate','areaSqm','city','district','assetClass','propertyCount',
+   'propertyRef','aliases','assetType','rightType','identityProof','rightProof','locationProof','lastEvidenceDate',
+   'armLengthConfirmed','independentlyVerified','reuseRightsVerified','predictionSealRef']));
+  check(Object.entries(r).every(([k,v])=>k==='aliases'||scalar(v)));
+  check(r.aliases===undefined||(Array.isArray(r.aliases)&&r.aliases.every(v=>typeof v==="string")));
+  const keys=[r.propertyRef,r.transactionRef,...(r.aliases||[])].map(identifier);
+  for(const k of keys)if(k)frequency.set(k,(frequency.get(k)||0)+1);
+  return {r,keys};
+ });
+ const accepted=[];
+ const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Riyadh',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+ for(const {r,keys} of cases){
+  const reasons=[];
+  if(keys.some(k=>!k))reasons.push('IDENTITY');
+  if(keys.some(k=>frequency.get(k)>1))reasons.push('COLLISION');
+  if(keys.some(k=>excluded.has(k)))reasons.push('EXCLUDED');
+  if(identifier(r.city)!==identifier(city)||identifier(r.district)!==identifier(district)||!identifier(r.locationProof))reasons.push('LOCATION');
+  if(r.propertyCount!==1||!Number.isFinite(r.areaSqm)||r.areaSqm<=0)reasons.push('SCOPE');
+  if(r.assetClass!=='RESIDENTIAL'||!r.assetType||r.assetType!==assetType)reasons.push('SUBTYPE');
+  if(!identifier(r.identityProof)||!identifier(r.rightProof)||r.rightType!=='FULL_OWNERSHIP')reasons.push('TITLE');
+  if(!day(r.lastEvidenceDate)||!day(r.executionDate)||r.executionDate>today||!day(predictedAsOf)||
+     !(r.lastEvidenceDate<predictedAsOf&&predictedAsOf<r.executionDate)||!identifier(r.predictionSealRef))reasons.push('TIME');
+  if(![r.armLengthConfirmed,r.independentlyVerified,r.reuseRightsVerified].every(v=>v===true))reasons.push('VERIFICATION');
+  for(const reason of reasons)counts[reason]=(counts[reason]||0)+1;
+  if(!reasons.length&&!blocked.length)accepted.push(r);
+ }
+ if(!blocked.length&&!marketIdentityGate({valuationPurpose:'SALE_STUDY',name:district,
+  valuationDate:predictedAsOf,propertyRight:'FULL_OWNERSHIP'}).allow)blocked.push('MARKET_SCOPE');
+ // Order independent of file position and labels. Register the source,
+ // cut-off, exclusions and inclusion rule externally before selection.
+ const order=r=>hashRecord([ref(r.propertyRef),ref(r.transactionRef)]);
+ accepted.sort((a,b)=>order(a)<order(b)?-1:1);
+ const ready=!blocked.length&&accepted.length>=100;
+ const selected=ready?accepted.slice(0,100).map(r=>({propertyRef:r.propertyRef,transactionRef:r.transactionRef,
+  assetType,rightType:r.rightType,city,district,predictedAsOf,lastEvidenceDate:r.lastEvidenceDate})):null;
+ return {blocked,counts,total:rows.length,eligible:blocked.length?0:accepted.length,selected,
+  identityDigest:ready?hashRecord(['identity-v1',input,selected]):null,
+  independentCustodyVerified:false,publishableAccuracyClaim:false};
+}
+function bindIdentityCohort(input,identityWitness,forecasts){
+ const staged=stageIdentityCohort(input);
+ check(staged.selected&&staged.identityDigest===identityWitness);
+ const frozen=freezeCohort(forecasts);
+ check(input.revision===forecasts.revision);
+ for(const field of ['trainingRefs','closedRefs'])
+  check(JSON.stringify(input[field].map(ref).sort())===JSON.stringify(forecasts[field].map(ref).sort()));
+ const byTx=new Map(forecasts.rows.map(r=>[ref(r.transactionRef),r]));
+ for(const slot of staged.selected){
+  const row=byTx.get(ref(slot.transactionRef));
+  check(row&&Object.keys(slot).every(k=>slot[k]===row[k]));
+ }
+ return hashRecord(['identity-forecast-v1',identityWitness,frozen]);
+}
+module.exports.stageIdentityCohort=stageIdentityCohort;
+module.exports.bindIdentityCohort=bindIdentityCohort;
+function bindIdentityTrial(prior,test){
+ const bind=x=>bindIdentityCohort(x.input,x.witness,x.forecasts);
+ const older=bind(prior),newer=bind(test);
+ const keys=x=>x.input.rows.flatMap(r=>[r.propertyRef,r.transactionRef,...(r.aliases||[])]).map(identifier).filter(Boolean);
+ const occupied=new Set(keys(prior));
+ check(!keys(test).some(k=>occupied.has(k)));
+ const first=test.input.predictedAsOf;
+ const selected=new Set(prior.forecasts.rows.map(r=>ref(r.transactionRef)));
+ check(prior.input.rows.every(r=>!selected.has(identifier(r.transactionRef))||r.executionDate<first));
+ for(const k of ['revision','assetType','city','district'])check(prior.input[k]===test.input[k]);
+ for(const field of ['trainingRefs','closedRefs'])
+  check(JSON.stringify(prior.input[field].map(ref).sort())===JSON.stringify(test.input[field].map(ref).sort()));
+ return hashRecord(['identity-trial-v1',older,newer]);
+}
+module.exports.bindIdentityTrial=bindIdentityTrial;

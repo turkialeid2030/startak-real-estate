@@ -90,3 +90,40 @@ assert.throws(()=>prepareRangeTrial(prior,w,earlier,{...later,revision:'b'.repea
 assert.throws(()=>prepareRangeTrial(prior,w,earlier,{...later,trainingRefs:['other']}),/COHORT/);
 assert.throws(()=>reviewRangeTrial(prior,w,earlier,later,w,outcome),/COHORT/);
 console.log('Synthetic arithmetic only. Paired range score, order statistic, missingness, time and separation controls verified.');
+
+// Synthetic identity contracts. No prices, registered titles or field claims.
+const {stageIdentityCohort,bindIdentityCohort,bindIdentityTrial}=require('../../src/market/frozen-cohort-review');
+const stage=stageIdentityCohort;
+function registry(prefix,month){
+ const city='جدة',district='الصفا',assetType='APARTMENT',predictedAsOf='2025-0'+month+'-12';
+ return {revision:x.revision,trainingRefs:x.trainingRefs,closedRefs:x.closedRefs,city,district,assetType,predictedAsOf,
+  sourceRef:'mock-source',reviewRef:'mock-review',ledgerRef:'mock-ledger',
+  rows:slots.map(i=>({city,district,assetType,propertyCount:1,assetClass:'RESIDENTIAL',areaSqm:100,
+   propertyRef:prefix+'property'+i,transactionRef:prefix+'sale'+i,rightType:'FULL_OWNERSHIP',
+   identityProof:'title'+i,rightProof:'right'+i,locationProof:'location'+i,predictionSealRef:'seal'+i,
+   lastEvidenceDate:'2025-01-01',executionDate:'2025-0'+month+'-18',
+   armLengthConfirmed:true,independentlyVerified:true,reuseRightsVerified:true}))};
+}
+function link(input){
+ const s=stage(input);
+ return {input,witness:s.identityDigest,forecasts:{revision:input.revision,trainingRefs:input.trainingRefs,
+  closedRefs:input.closedRefs,rows:s.selected.map(r=>({...r,predictedValueSar:null,abstention:'INSUFFICIENT'}))}};
+}
+const reg=registry('group',3),linked=link(reg),baseStage=stage(reg);
+const change=patch=>({...reg,rows:[{...reg.rows[0],...patch},...reg.rows.slice(1)]});
+assert.equal(baseStage.selected.length,100);
+assert.deepEqual(stage({...reg,rows:reg.rows.slice().reverse()}).selected,baseStage.selected);
+assert.equal(stage(change({aliases:['GROUPproperty١']})).counts.COLLISION,2);
+for(const patch of [{aliases:['EXCLUDED１']},{aliases:['training']},{propertyRef:null},{identityProof:''},{district:'other'},
+ {assetType:'VILLA'},{rightType:'USUFRUCT'},{locationProof:null},{lastEvidenceDate:reg.predictedAsOf},
+ {executionDate:'2099-01-01'},{predictionSealRef:''},{armLengthConfirmed:false},{areaSqm:0},{propertyCount:2}])
+ assert.equal(stage(change(patch)).selected,null);
+assert.equal(stage({...reg,closedRefs:[]}).selected,null);
+for(const patch of [{executedPriceSar:1},{price:1},{aliases:[{price:1}]},{rightProof:{price:1}}])
+ assert.throws(()=>stage(change(patch)),/COHORT/);
+assert.throws(()=>bindIdentityCohort(change({areaSqm:101}),linked.witness,linked.forecasts),/COHORT/);
+const priorLink=link(registry('old',2));
+assert.equal(bindIdentityTrial(priorLink,linked).length,64);
+assert.throws(()=>bindIdentityTrial(priorLink,link(change({aliases:['OLDproperty٠']}))),/COHORT/);
+assert.throws(()=>bindIdentityTrial(link(registry('old',4)),linked),/COHORT/);
+console.log('Identity, alias separation, time, scope, sealed mapping and price boundary verified on schema fixtures.');
