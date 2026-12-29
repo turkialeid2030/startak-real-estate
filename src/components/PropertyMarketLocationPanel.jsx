@@ -744,7 +744,7 @@ export default function PropertyMarketLocationPanel({
       <p className="my-2">{english?'For review only. Confidence has not been independently measured.':'للمراجعة فقط. لم تُقَس الثقة بصورة مستقلة.'}</p>
       {districtMonths&&!presentationScopeHold&&String(subject.city??"").trim()===districtMonths.city&&String(subject.district??"").trim()===districtMonths.district&&
        <p data-testid="district-month-review" className="mb-2 rounded border border-slate-600 p-2">
-        {english?'District commercial context only. Excluded from valuation.':'سياق تجاري للحي فقط. لا يدخل في التقييم.'} <bdi>{districtMonths.period}</bdi> ·
+        {english?'District commercial context only. Excluded from valuation.':'سياق تجاري للحي فقط. لا يدخل في التقييم.'} <bdi dir="ltr" translate="no" data-user-content="">{districtMonths.period}</bdi> ·
         {english?' Types with matching monthly sums ':' الأنواع المتطابقة شهريًا '}<bdi>{districtMonths.matched} / {districtMonths.total}</bdi> ·
         {english?' Last share below both prior months ':' نسبة الشهر الأخير أقل من سابقيه في '}{districtMonths.lower}
        </p>}

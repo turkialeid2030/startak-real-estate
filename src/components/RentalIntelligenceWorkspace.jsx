@@ -288,7 +288,7 @@ function IncomeSensitivity({amount,t}){
   <summary>{t('حساسية القيمة والعائد لتغير الدخل','Value and yield sensitivity to income')}</summary>
   <p>{t('افتراض مستقل عند ثبات الرسملة والتكلفة. لا نستنتج تغير الدخل من نسبة المقام.','Independent assumption at fixed capitalization rate and cost. The count ratio does not determine income.')}</p>
   {[t('تغير صافي الدخل السنوي بالريال','Annual NOI change in SAR'),t('معدل الرسملة ٪','Cap rate %'),t('تكلفة الاستثمار بالريال','Investment cost in SAR')].map((label,i)=>
-   <label className="block mt-2" key={i}>{label}<input className="block w-full rounded bg-slate-900 p-2" type="number" step="any" value={values[i]}
+   <label className="block mt-2" key={i}>{label}<input dir="ltr" className="block w-full my-2 rounded border border-slate-500 bg-slate-900 p-2" type="number" step="any" value={values[i]}
     onChange={e=>setValues(values.map((v,j)=>j===i?e.target.value:v))}/></label>)}
   {result?<output className="block mt-2">{t('فرق القيمة بالريال','Value change in SAR')} {amount(result.valueDelta)} · {t('تغير عائد الدخل بالنقاط المئوية','Income yield change in percentage points')} {amount(result.yieldPoints)}</output>:
    <p>{t('أدخل التغير والتكلفة الموجبة والرسملة من 0.01 إلى 100٪.','Enter the change, a positive cost and a cap rate from 0.01 to 100%.')}</p>}
@@ -300,7 +300,8 @@ function CommercialComparison({match:m,amount,t}){
  return <div data-testid="commercial-match" className="mt-2 text-xs break-words">
   {m.monthly&&<div data-month-review={m.monthly.status} className="mb-2 rounded border border-slate-600 p-2">
    <p>{t('نسبة المقام إلى عدد الخدمة بترتيب أشهر الربع','Denominator share by month in quarter order')}</p>
-   <bdi dir="ltr">{m.monthly.ratios.map(v=>v===null?'—':amount(v)+'%').join(' / ')}</bdi>
+   <div dir="ltr" className="flex justify-between gap-1 my-2">{m.monthly.ratios.map((v,i)=>
+    <bdi key={i} dir="ltr" className="rounded bg-slate-800 px-1 py-1">{v===null?'—':amount(v)+'%'}</bdi>)}</div>
    {m.monthly.status==='MATCH'?<>
     <p>{t('تطابقت المجاميع مع الخدمة. المدى بالنقاط المئوية','Service sums match. Spread in percentage points')} {amount(m.monthly.spread)}</p>
     {m.monthly.lastLowest&&<p className="text-amber-200">{t('نسبة الشهر الأخير أقل من الشهرين السابقين. راجع تعريف المقام.','Last share below both earlier months. Check denominator rules.')}</p>}
