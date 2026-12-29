@@ -250,14 +250,31 @@ function CommercialGap({row,history,segment,asOf,t,amount}){
  </details>;
 }
 
+const countPatterns={
+ BETWEEN:['عدد الملف بين المقام وعدد الخدمة','File count lies between denominator and service total'],
+ ALL_EQUAL:['تساوت الأعداد الثلاثة فقط','All three counts agree numerically'],
+ DEALS_ONLY:['يطابق عدد الملف عدد الخدمة فقط','File count matches only the service total'],
+ DENOMINATOR_ONLY:['يطابق عدد الملف المقام فقط','File count matches only the denominator'],
+ ABOVE_DEALS:['عدد الملف أعلى من عدد الخدمة','File count exceeds the service total'],
+ BELOW_BOTH:['عدد الملف أقل من المقام وعدد الخدمة','File count is below both service figures'],
+ UNKNOWN:['عدد الملف غير متاح','File count unavailable']
+};
 function CommercialComparison({match:m,amount,t}){
  if(!m)return null;
+ const c=m.reconciliation;
  return <div data-testid="commercial-match" className="mt-2 text-xs break-words">
   <p>{t('متوسط الخدمة للمتر المربع','Service average per m²')} · {m.displayedPerSqm===null?t('عينة صغيرة','Small sample'):amount(m.displayedPerSqm)}</p>
   <p>{t('عدد الصفقات','Deal count')} {amount(m.deals)} · {t('مقام المتوسط','Mean denominator')} {amount(m.denominator)}</p>
   <p>{m.delta===null?t('عدد الملف غير متاح','File count unavailable'):m.delta===0?t('العددان متساويان','Counts agree'):t('فرق العدد عن الملف','Count difference from file')+' '+amount(m.delta)}</p>
   {m.relativeDeltaPct!==null&&<p>{t('فرق العدد نسبة إلى الملف','Count difference relative to file')} <bdi>{amount(m.relativeDeltaPct)}%</bdi></p>}
   <p>{t('نسبة المقام إلى عدد الصفقات','Denominator as share of deal count')} <bdi>{amount(m.denominatorPct)}%</bdi></p>
+  <details data-count-pattern={c.pattern} className="my-2 rounded border border-teal-700 p-2">
+   <summary>{t('مصالحة الأعداد','Count reconciliation')} · {t(...countPatterns[c.pattern])}</summary>
+   {c.file!==null&&<p>{t('عدد الملف','File count')} · <bdi>{amount(c.file)}</bdi></p>}
+   <p>{t('عدد الخدمة ناقص المقام','Service total minus denominator')} · <bdi>{amount(c.dealsLessDenominator)}</bdi></p>
+   {c.file!==null&&<p>{t('عدد الملف ناقص المقام','File count minus denominator')} · <bdi>{amount(c.fileLessDenominator)}</bdi></p>}
+   <p>{t('هذه فروق حسابية. لا نعرف عدد العقود المستبعدة أو سبب الفرق. راجع تاريخ الاستخراج وشروط احتساب المتوسط واستقلال المصدر قبل الاستخدام.','Arithmetic differences only. Excluded contracts and causes are unknown. Check extraction dates, inclusion criteria and source independence before use.')}</p>
+  </details>
   <p>{t('لا يكفي المتوسط المجمع لتحديد نطاق الثقة. تساوي الأعداد لا يثبت تطابق العقود.','An aggregate mean cannot establish a confidence interval. Equal counts do not establish matching leases.')}</p>
   <p>{t('للمراجعة فقط. لم يثبت أساس الضريبة أو التحويل السنوي أو أصالة الملف. لا يدخل في التقييم.','Review only. VAT, annual basis and authenticity unverified. Excluded from valuation.')}</p>
   <bdi className="break-all" translate="no" data-user-content="">{m.reference}</bdi>

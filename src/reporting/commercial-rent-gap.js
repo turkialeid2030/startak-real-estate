@@ -49,17 +49,29 @@ const cities=new Map([
  ['الرياض',[21282,'الرياض']],['جدة',[18394,'مكة المكرمة']],['مكة المكرمة',[15423,'مكة المكرمة']],
  ['الدمام',[11048,'المنطقة الشرقية']],['المدينة المنورة',[14001,'المدينة المنورة']]
 ]);
+// Arithmetic reconciliation, never an attribution to excluded leases.
+// The two aggregates may have different publication times or populations.
+function reconcileCounts(count,deals,denominator){
+ const file=Number.isSafeInteger(count)&&count>0?count:null;
+ const balance=file===null?null:file-denominator;
+ const pattern=file===null?'UNKNOWN':file>deals?'ABOVE_DEALS':
+  file===deals?(file===denominator?'ALL_EQUAL':'DEALS_ONLY'):
+  file===denominator?'DENOMINATOR_ONLY':file<denominator?'BELOW_BOTH':'BETWEEN';
+ return {file,pattern,dealsLessDenominator:deals-denominator,fileLessDenominator:balance,
+  independenceVerified:false,causeVerified:false};
+}
 function commercialReview(raw){
  if(typeof raw!=='string'||raw.length>131072)throw Error('REVIEW_SIZE');
  const packet=JSON.parse(raw);
  if(packet?.schema!=='REGA_COMMERCIAL_REVIEW_1'||!Array.isArray(packet.rows)||
   !packet.rows.length||packet.rows.length>250)throw Error('REVIEW_SCHEMA');
  const index=new Map(),districts=new Map(),ids=new Map(),sources=new Map(),periods=new Map();
- const scope=(r,k)=>JSON.stringify([r.city,r.district,r.year,r.quarter,k]);
+ const scope=(r,k)=>JSON.stringify([r.city,key(r.district),r.year,r.quarter,key(k)]);
+ const specific=v=>typeof v==='string'&&!!key(v)&&!['أخرى','اخرى','غير محدد','خارج حدود الأحياء','خارج حدود الاحياء','unknown','other','-'].includes(key(v));
  for(const r of packet.rows){
   // V10.1 had no city ID and was limited to Riyadh.
   const cityId=r?.city==='الرياض'&&r.cityId===undefined?21282:r?.cityId;
-  if(!r||!cities.has(r.city)||cityId!==cities.get(r.city)[0]||typeof r.district!=='string'||!r.district.trim()||r.district.length>100||
+  if(!r||!cities.has(r.city)||cityId!==cities.get(r.city)[0]||!specific(r.district)||r.district.length>100||
    !Number.isSafeInteger(r.districtId)||r.districtId<1||!Number.isInteger(r.year)||r.year<2019||r.year>2099||
    ![1,2,3,4].includes(r.quarter)||typeof r.unitName!=='string'||!Object.hasOwn(units,r.unitName)||
    typeof r.digest!=='string'||!/^[a-f0-9]{64}$/.test(r.digest)||
@@ -68,7 +80,7 @@ function commercialReview(raw){
    Math.abs(r.sumRent/r.sumMaxCount-r.avg)>0.005)throw Error('REVIEW_ROW');
   const k=scope(r,units[r.unitName]);
   if(index.has(k))throw Error('REVIEW_DUPLICATE');
-  for(const [map,a,b] of [[districts,JSON.stringify([r.city,r.district]),r.districtId],[ids,JSON.stringify([r.city,r.districtId]),r.district],[sources,r.digest,scope(r,null)],[periods,scope(r,null),r.digest]]){
+  for(const [map,a,b] of [[districts,JSON.stringify([r.city,key(r.district)]),r.districtId],[ids,JSON.stringify([r.city,r.districtId]),key(r.district)],[sources,r.digest,scope(r,null)],[periods,scope(r,null),r.digest]]){
    if(map.has(a)&&map.get(a)!==b)throw Error('REVIEW_SCOPE');
    map.set(a,b);
   }
@@ -78,7 +90,8 @@ function commercialReview(raw){
   const r=index.get(scope(row,row.kind));
   if(!r||row.classification!=='تجاري'||row.region!==cities.get(row.city)?.[1])return null;
   const delta=Number.isSafeInteger(row.count)&&row.count>0?r.sumDeals-row.count:null;
-  return {delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
+  const reconciliation=reconcileCounts(row.count,r.sumDeals,r.sumMaxCount);
+  return {reconciliation,delta,relativeDeltaPct:delta===null?null:100*delta/row.count,
    denominatorPct:100*r.sumMaxCount/r.sumDeals,
    agreement:delta===null?'UNKNOWN':delta===0?'COUNT_ONLY':'DISAGREE',
    confidenceInterval:null,valuationEligible:false,deals:r.sumDeals,denominator:r.sumMaxCount,reference:r.digest,

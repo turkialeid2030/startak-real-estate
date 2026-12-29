@@ -144,6 +144,19 @@ console.log('PUBLIC_RENT_DISTRICT_MATRIX=PASS real district comparison and guard
  const y={...x,city:'مكة المكرمة',cityId:15423,digest:'b'.repeat(64),sumDeals:6};
  const parse=(...data)=>commercialReview(JSON.stringify({schema:'REGA_COMMERCIAL_REVIEW_1',rows:data}));
  const pick=parse(x,y),row={...x,region:'مكة المكرمة',classification:'تجاري',kind:'محل',count:10};
+ for(const [count,pattern] of [[0,'UNKNOWN'],[3,'BELOW_BOTH'],[4,'DENOMINATOR_ONLY'],[5,'BETWEEN'],[8,'DEALS_ONLY'],[9,'ABOVE_DEALS']]){
+  const value=pick({...row,count}),c=value.reconciliation;
+  assert.equal(c.pattern,pattern);
+  assert.equal(c.causeVerified,false);
+  assert.equal(c.independenceVerified,false);
+  assert.equal(c.dealsLessDenominator,4);
+  if(count)assert.equal(value.delta+c.fileLessDenominator,c.dealsLessDenominator);
+  else assert.equal(c.fileLessDenominator,null);
+ }
+ assert.equal(parse({...x,sumDeals:4})({...row,count:4}).reconciliation.pattern,'ALL_EQUAL');
+ assert.equal(pick({...row,district:' العزيزية  '}).deals,8);
+ assert.throws(()=>parse({...x,district:'أخرى'}));
+ assert.throws(()=>parse(x,{...x,district:'  العزيزية '}));
  assert.equal(pick(row).relativeDeltaPct,-20);
  assert.equal(pick(row).denominatorPct,50);
  assert.equal(pick({...row,city:y.city}).deals,6);

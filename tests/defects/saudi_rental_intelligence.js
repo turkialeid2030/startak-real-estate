@@ -56,3 +56,18 @@ console.log('SAUDI_RENTAL_INTELLIGENCE=PASS cases='+cases+' checks='+checks);
  assert.deepEqual(medianReview(sample(10)).interval,[110,180]);
  console.log('Subject lease exclusion and conditional median bounds verified.');
 }
+
+{
+ const alias={...comps[0],contractRef:' lease-٠ ',sourceRecordId:'ALT',sourceUrl:'https://example.org/review'};
+ const same=run({...base,comparables:[...comps,alias]});
+ eq(same.segments[0].executedCount,3);
+ eq(run({...base,comparables:[comps[0],comps[1],alias]}).total,null);
+ for(const collision of [{...alias,rentAmountSar:9999},{...alias,contractRef:'NEW',sourceRecordId:' rec-۰ ',sourceUrl:comps[0].sourceUrl}]){
+  for(const candidates of [[...comps,collision],[collision,...comps]]){
+   const report=run({...base,comparables:candidates});
+   eq(report.total,null);eq(report.segments[0].excluded.CONFLICT>0,true);
+  }
+ }
+ eq(run({...base,segments:[{...seg,contractRef:'LEASE-۰'}]}).segments[0].excluded.SUBJECT_LEASE,1);
+ console.log('Normalized cross-source duplicates, conflicts and subject exclusions verified.');
+}
