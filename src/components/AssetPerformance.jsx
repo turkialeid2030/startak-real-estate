@@ -1,3 +1,4 @@
+import {AddToPortfolio} from './PortfolioReview.jsx';
 import React,{useState} from 'react';
 const {reviewAsset}=require('../income/asset-performance');
 
@@ -157,6 +158,7 @@ export default function AssetPerformance({out,rows,en,t,money,List}){
      </details>
     </div>)}
    </section>}
+   {study?.status==='REVIEW'&&<AddToPortfolio out={out} report={report} rows={rows} t={t}/>}
    <p>{t('المصادر مدخلة محليًا. لا تمثل النتائج اعتمادًا للتقييم أو الإنفاق أو البيع.','Local inputs. No valuation, spending or sale approval.')}</p>
    <details><summary>{t('سجل المراجعة بالهللة','Trace in halalas')}</summary>
     <pre dir="ltr" translate="no" data-user-content="" className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(report,null,2)}</pre>

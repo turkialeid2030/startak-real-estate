@@ -1,8 +1,8 @@
 'use strict';
 const {multiFixture}=require('./synthetic-multi-tenant');
 const {reviewProperty}=require('../../src/income/multi-tenant-review');
-function assetFixture(){
- const {rows,result,asOfDate,payload}=multiFixture();
+function assetFixture(t){
+ const {rows,result,asOfDate,payload}=multiFixture(t);
  const out=reviewProperty(rows,result,asOfDate,JSON.stringify(payload));
  const raw={market:'TEST-AREA',basis:'ACCRUAL-RENT-ONLY',
   actual:{ref:'CLOSED',date:asOfDate,revenue:'960000',expenses:'165000',maintenance:'35000',occupancy:'80'},

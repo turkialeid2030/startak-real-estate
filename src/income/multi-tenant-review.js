@@ -1,4 +1,5 @@
 'use strict';
+const matchedAccounts=new WeakMap();
 const {assertPlainJson}=require('../validation/plain-json-boundary');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {toHalalas}=require('../validation/governed-sar-halala');
@@ -160,6 +161,7 @@ function reviewProperty(rows,result,asOfDate,text){
   const largest=[...tenants].sort((a,b)=>b[1]-a[1])[0];
   Object.assign(out,{status:'REVIEW',identity:expected,period,sourceRef:data.sourceRef,reviewRef:data.reviewRef,lines,costs,cash,rents,income,netCash,
    largestTenant:largest[0],largestRent:largest[1],vacancyArea:(total-occupied)/1e6});
+  if(cash?.matched)matchedAccounts.set(out,data.bankRentStatement.accountRef);
   if(!out.blockers.length){
    try{out.forecast=projectProperty(ordered,terms,asOfDate,total-occupied,largest[0],data.forecast);}
    catch{out.blockers.push('FORECAST');}
@@ -167,4 +169,4 @@ function reviewProperty(rows,result,asOfDate,text){
  }catch{out.blockers.push(out.status);}
  return out;
 }
-module.exports={reviewProperty,propertyTemplate};
+module.exports={matchedAccount:out=>matchedAccounts.get(out),reviewProperty,propertyTemplate};

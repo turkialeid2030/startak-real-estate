@@ -1,8 +1,8 @@
 'use strict';
-const t=require('./synthetic-income-asset');
+const defaultAsset=require('./synthetic-income-asset');
 const {activeLeases}=require('../../src/components/lease-review-control');
 const {propertyTemplate}=require('../../src/income/multi-tenant-review');
-function multiFixture(){
+function multiFixture(t=defaultAsset){
  const {asOfDate,caseId}=t,input=t.args(),result=t.evaluate(input);
  const rows=activeLeases(JSON.stringify(input),result);
  const payload=propertyTemplate(rows,result,asOfDate);
@@ -23,7 +23,7 @@ function multiFixture(){
   entries.push({id:'B'+leaseId,reference:'SYNTH-BANK-'+leaseId,direction:'CREDIT',amountMinor:received,date:asOfDate,ledgerEventId:'R'+leaseId});
   closingMinor+=received;
  }
- Object.assign(payload.bankRentStatement,{periodStart,accountRef:'TEST',sourceRef:'SYNTH-BANK',reviewRef:'REVIEW-BANK',balances:{openingMinor:0,closingMinor}});
+ Object.assign(payload.bankRentStatement,{periodStart,accountRef:t===defaultAsset?'TEST':t.propertyRef,sourceRef:'SYNTH-BANK',reviewRef:'REVIEW-BANK',balances:{openingMinor:0,closingMinor}});
  const year={marketRentPerSqmMinor:100000,vacancyBps:1000,collectionLossBps:500,operatingMinor:15000000,reserveMinor:5000000,capexMinor:2000000};
  const potential={potentialMinor:100000000,vacancyBps:1000,collectionLossBps:500,operatingMinor:15000000,reserveMinor:5000000};
  payload.forecast={asOfDate,marketRef:'SYNTH-MARKET',reviewRef:'REVIEW-FORECAST',contractBasis:'THROUGH_EXPIRY_NO_RENEWAL',
