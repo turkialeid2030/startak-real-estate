@@ -39,7 +39,7 @@ export function OpportunityRadar({report,t,show}){
   <p>{t('دراسات مكتملة المقارنة','Compared studies')} {cards.filter(c=>c.replacement.leaders.length).length} / {cards.length}</p>
   <p>{t('فرص ذات قيمة حالية إضافية موجبة، مرتبة حسب المئين العاشر تحت الضغط. رأس المال مشترك فلا تجمع النتائج.','Positive incremental NPV ordered by stressed P10. Do not sum competing uses of capital.')}</p>
   {!report.radar.length&&<p>{t('لا فرص قابلة للترتيب حاليًا','No rankable opportunities yet')}</p>}
-  {report.radar.map(r=><p key={r.slot}>{t('الأصل','Asset')} {r.slot} · {r.leaders.map(k=>n[k]).join(' / ')} · NPV <bdi>{show(r.npv)}</bdi> · P10 <bdi>{show(r.downside)}</bdi></p>)}
+  {report.radar.map(r=><p key={r.slot}>{t('الأصل','Asset')} {r.slot} · {r.leaders.map(k=>n[k]).join(' / ')} · {t('صافي القيمة الحالية','NPV')} <bdi>{show(r.npv)}</bdi> · {t('المئين العاشر','P10')} <bdi>{show(r.downside)}</bdi></p>)}
  </section>;
 }
 function Sensitivity({o,t,simulate,show}){
@@ -64,7 +64,7 @@ function Sensitivity({o,t,simulate,show}){
      value={fields[k]} onChange={e=>{set({...fields,[k]:e.target.value});update(null);}}/>
    </label>)}
   <button className="my-2 min-h-11 rounded bg-teal-800 px-3" type="button" onClick={run}>{t('احسب الفرضية','Calculate scenario')}</button>
-  {result&&<p data-simulation="" role="status">{result.reason?reasons(t)[result.reason]:<>NPV <bdi>{show(result.npv)}</bdi> · P10 <bdi>{show(result.risk.p10)}</bdi></>}</p>}
+  {result&&<p data-simulation="" role="status">{result.reason?reasons(t)[result.reason]:<>{t('صافي القيمة الحالية','NPV')} <bdi>{show(result.npv)}</bdi> · {t('المئين العاشر','P10')} <bdi>{show(result.risk.p10)}</bdi></>}</p>}
  </details>;
 }
 export function ReplacementReview({review:r,t,show,en,simulate}){
@@ -85,11 +85,11 @@ export function ReplacementReview({review:r,t,show,en,simulate}){
    </div>
    {r.leaders.length>0&&<p data-replacement-best="">{t('أعلى قيمة إضافية ضمن القيود المدخلة','Highest incremental value under entered constraints')} · {r.leaders.map(k=>n[k]).join(' / ')} · <bdi>{show(r.best)}</bdi></p>}
    {r.options.map(o=><details key={o.code} data-path={o.code} className="border-t border-slate-600 py-2">
-    <summary className="cursor-pointer">{n[o.code]} · {o.reason?why[o.reason]:<>NPV <bdi>{show(o.npv)}</bdi></>}</summary>
+    <summary className="cursor-pointer">{n[o.code]} · {o.reason?why[o.reason]:<>{t('صافي القيمة الحالية','NPV')} <bdi>{show(o.npv)}</bdi></>}</summary>
     {o.reserveNeeded!=null&&<p>{t('احتياطي المصارف المطلوب','Distribution reserve needed')} <bdi>{show(o.reserveNeeded)}</bdi></p>}
     {o.ledger&&<>
      <div className="grid grid-cols-2 gap-2">
-      {item('NPV',show(o.npv))}{item('IRR',pct(o.irr))}
+      {item(t('صافي القيمة الحالية','NPV'),show(o.npv))}{item(t('العائد الداخلي','IRR'),pct(o.irr))}
       {item(t('فرق صافي الدخل المستقر','Stabilized NOI change'),show(o.annualGain))}{item(t('الدخل المفقود','Foregone NOI'),show(o.lost))}
       {item(t('سقف التكلفة عند التعادل','Break-even cost'),show(o.costLimit))}{item(t('إيراد التعادل','Break-even rent'),show(o.requiredGross))}
       {item(t('إشغال التعادل بنفس نمط التأجير','Break-even occupancy at same ramp'),pct(o.requiredOccupancy))}
@@ -98,7 +98,7 @@ export function ReplacementReview({review:r,t,show,en,simulate}){
       {item(t('احتياطي الضغط','Stress reserve'),show(o.risk.worstReserve))}{item(t('عجز التمويل تحت الضغط','Stress funding gap'),show(o.risk.worstCapitalGap))}
      </div>
      <p>{t('محاكاة ضغط افتراضية من ٢٥٦ سحبًا. نسبة النتائج السالبة','256 hypothetical stress draws. Negative share')} <bdi>{pct(o.risk.lossRate)}</bdi></p>
-     <p><bdi>P10 / P50 / P90 · {[o.risk.p10,o.risk.median,o.risk.p90].map(show).join(' / ')}</bdi></p>
+     <p>{t('المئينات ١٠ و٥٠ و٩٠','P10 / P50 / P90')} · <bdi> {[o.risk.p10,o.risk.median,o.risk.p90].map(show).join(' / ')}</bdi></p>
      <Sensitivity o={o} t={t} simulate={simulate} show={show}/>
      <div className="overflow-x-auto" tabIndex={0}><table className="whitespace-nowrap text-xs">
       <thead><tr>{[t('سنة','Year'),t('احتفاظ','Hold'),t('تشغيل','NOI'),t('إنفاق','Spend'),t('بيع','Sale'),t('فقد المحفظة','Displacement'),t('صيانة متجنبة','Avoided repair'),t('فرق نهائي','Residual'),t('الفرق النقدي','Net delta')].map(k=><th key={k} className="p-2">{k}</th>)}</tr></thead>

@@ -77,8 +77,8 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
   {(!caseId||!asOf)&&<p data-roster-preflight="" role="status">{t('يمكن فحص النواقص الآن دون إدخال حالة أو تاريخ افتراضي. أعد تحميل السجل بعد إدخال بيانات القياس الفعلية للمطابقة.','Check gaps without a placeholder case or date. Reload the file after entering the actual case and review date to reconcile.')}</p>}
   <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
   <button className={button} type="button" data-replacement-template="" onClick={()=>blank(true)}>{t('قالب تعظيم القيمة والإحلال','Replacement study template')}</button>
-  <p>{t('أضف قسم replacement للأصل المطلوب فقط. المبالغ بالريال والنسب من مئة. تبقى البيانات محلية.','Add replacement only to the asset under study. Use SAR and percentages out of 100. Data stays local.')}</p>
-  <label className="block">{t('ملف الأكاديمية المحلي بصيغة JSON حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
+  <p>{t('أضف قسم الإحلال للأصل المطلوب فقط. المبالغ بالريال والنسب من مئة. تبقى البيانات محلية.','Add replacement only to the asset under study. Use SAR and percentages out of 100. Data stays local.')}</p>
+  <label className="block">{t('ملف الأكاديمية المحلي بصيغة جيسون حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
    <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" onChange={e=>read(e.target.files[0])}/>
   </label>
   <button className={button} type="button" onClick={()=>{file.current.value='';read(null);}}>{t('مسح المطابقة','Clear reconciliation')}</button>
@@ -108,7 +108,7 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
    </details>)}
    {r.plans.map(p=><div key={p.slot} data-field-plan={p.slot}>
     <b>{t('البديل ','Plan ')}{p.slot}</b> · {reasons(p.issues)}
-    {p.results.map(v=><p key={v.price}>{v.price} · NPV {show(v.npv)} · IRR {v.annualIrr==null?'—':show(v.annualIrr*100)+'%'} · {t('سعر الهدف','Target price')} {show(v.target)} · {t('سقف التفاوض','Negotiation cap')} {show(v.negotiation)}</p>)}
+    {p.results.map(v=><p key={v.price}>{v.price} · {t('صافي القيمة الحالية','NPV')} {show(v.npv)} · {t('العائد الداخلي','IRR')} {v.annualIrr==null?'—':show(v.annualIrr*100)+'%'} · {t('سعر الهدف','Target price')} {show(v.target)} · {t('سقف التفاوض','Negotiation cap')} {show(v.negotiation)}</p>)}
    </div>)}
   </section>}
  </details>;
