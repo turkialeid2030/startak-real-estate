@@ -1,0 +1,90 @@
+import React,{useLayoutEffect,useRef,useState} from 'react';
+const {inspectRoster,template,MAX_BYTES}=require('../portfolio/field-roster');
+const button='min-h-11 rounded border border-teal-700 px-3 py-2';
+function labels(t){
+ return {
+  caseId:t('مطابقة معرّف الحالة','Match case ID'),asOf:t('تاريخ القياس','Review date'),source:t('مرجع المصدر','Source'),
+  sourceDate:t('تاريخ مصدر صالح حتى القياس','Source date by review'),propertyRef:t('معرّف العقار','Property ID'),
+  title:t('معرّف الملكية','Title ID'),kind:t('نوع الأصل','Asset class'),use:t('الاستخدام','Use'),
+  area:t('المساحة','Area'),duplicate:t('تكرار هوية','Duplicate ID'),collision:t('تعارض مع المحفظة','Portfolio conflict'),
+  locationEvidence:t('دليل الموقع','Location evidence'),useEvidence:t('دليل الاستخدام','Use evidence'),
+  incomeEvidence:t('دليل الدخل','Income evidence'),annualExpensesEvidence:t('المصروفات السنوية','Annual expenses'),
+  actualRef:t('مرجع أداء الفترة','Period report'),valueRef:t('مرجع القيمة','Valuation reference'),
+  identityChecked:t('تأكيد الهوية','Identity check'),rightsChecked:t('تأكيد الحقوق','Rights check'),
+  snapshot:t('مطابقة أصل دخل','Match an income snapshot'),statement:t('إتمام كشف الحساب','Complete bank statement'),
+  sales:t('يلزم سجل صفقات منفذة','Executed sales required'),overlap:t('تداخل مع عقارات التقييم','Target overlap'),
+  scope:t('استكمل بيانات الأصل','Complete asset details'),invalid:t('راجع المدخلات','Check inputs'),
+  size:t('حد المقارنات ١٠٠','Maximum 100 comparables'),evidence:t('أدلة المقارنات غير كافية','Insufficient evidence'),
+  project:t('مراجع مشاريع ناقصة','Missing project IDs'),thin:t('أقل من خمسة مشاريع أو أيام','Under five projects or days'),
+  wide:t('تشتت كبير','Wide dispersion'),unstable:t('حساسية مرتفعة لتكرار الصفقات','Sensitive to repeat sales'),
+  identity:t('طابق هويات السجل وبيانات الأرض','Resolve identities and land data'),
+  assumptions:t('راجع سعري المتر والخصم والمصدر','Review rates, discount and evidence'),
+  plan:t('اسم فريد ومرجع صالح وحسم التعارض','Unique name, basis and no conflict')
+ };
+}
+export function ClusterReview({balance:b,t,fmt}){
+ const show=n=>n==null?'—':fmt(n);
+ return <details data-market-clusters="" className="my-2 space-y-2 rounded border border-slate-700 p-3">
+  <summary>{t('أثر تكرار المشروع ويوم البيع','Project and sale-day concentration')}</summary>
+  <p>{t('تُجمع صفقات المشروع في اليوم نفسه بالوسيط، ثم يُعطى كل مشروع أو يوم وزنًا متساويًا. هذه مقارنة حساسية فقط.','Same-project trades on each day are collapsed by median. Projects and days then receive equal weight in separate sensitivity checks.')}</p>
+  {b.reason&&<p className="text-amber-200">{labels(t)[b.reason]} {b.missing||''}</p>}
+  {b.projects&&<p>{t('عدد المشاريع','Projects')} {b.projects.count} · {t('قيمة بحسب المشاريع','By project')} {show(b.projects.value)} · {t('أيام البيع','Sale days')} {b.days.count} · {t('قيمة بحسب الأيام','By day')} {show(b.days.value)}</p>}
+  {b.divergencePct!==null&&<p>{t('الفرق بين أعلى وأدنى قراءة نسبة للأعلى','Spread across all three readings relative to the maximum')} {fmt(b.divergencePct)}%</p>}
+ </details>;
+}
+function blank(){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(template(),null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download='academy-field-intake.json';document.body.appendChild(a);
+ try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
+}
+export default function FieldRoster({assets,caseId,asOf,t,en}){
+ const [state,set]=useState(null),token=useRef(0),file=useRef(null);
+ useLayoutEffect(()=>{
+  set(null);file.current.value='';
+  return ()=>{token.current++;};
+ },[assets,caseId,asOf]);
+ const read=async f=>{
+  const id=++token.current;set(null);
+  if(!f)return;
+  try{
+   if(!f.size||f.size>MAX_BYTES)throw Error();
+   const data=await f.text();
+   if(id===token.current)set({report:inspectRoster(data,{caseId,asOf},assets)});
+  }catch{if(id===token.current)set({invalid:true});}
+ };
+ const r=state?.report,c=r?.counts,n=labels(t);
+ const show=v=>v==null?'—':new Intl.NumberFormat(en?'en-SA':'ar-SA',{maximumFractionDigits:2}).format(v);
+ const reasons=keys=>keys.map(k=>n[k]??k).join(' · ');
+ const head=typeof __STARTAK_BUILD_METADATA__==='undefined'?null:__STARTAK_BUILD_METADATA__.sourceCommit;
+ return <details className="my-3 space-y-3 rounded border border-teal-700 p-3 text-xs leading-relaxed" data-field-roster="">
+  <summary className="font-bold">{t('مطابقة الأصول الـ٢٢ وأرض طيبة','Reconcile 22 properties and Taiba land')}</summary>
+  <p>{t('أدخل الحالة والتاريخ أعلاه. استعد محفظة الدخل أو أضف أصولها قبل فحص السجل. تُلغى النتيجة إذا تغيّرت المحفظة.','Enter the case and date above. Restore or add income assets first. Changing the portfolio clears this review.')}</p>
+  <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
+  <label className="block">{t('ملف الأكاديمية المحلي بصيغة JSON حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
+   <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" disabled={!caseId||!asOf} onChange={e=>read(e.target.files[0])}/>
+  </label>
+  <button className={button} type="button" onClick={()=>{file.current.value='';read(null);}}>{t('مسح المطابقة','Clear reconciliation')}</button>
+  {state?.invalid&&<p role="alert">{t('راجع صيغة الملف وحجمه. يلزم ٢٢ أصلًا وأرض مستقلة وخمسة بدائل.','Check file format and size. Expected 22 assets, separate land and five alternatives.')}</p>}
+  {r&&<section data-roster-result="" className="space-y-2">
+   <p>{t('المراجعة محلية. أرقام الصفوف تتبع ترتيب الملف. لا تثبت المراجع صحة المستند أو قيمة نهائية.','Local review in file order. References do not authenticate documents or establish final values.')}</p>
+   <p>{t('نسخة الحساب','Build')} <bdi>{head?.slice(0,9)??'—'}</bdi></p>
+   <div className="grid grid-cols-2 gap-2">
+    {[[t('هويات متطابقة','Identified'),c.identified+'/23'],[t('بيانات مكتملة','Complete records'),c.documented+'/23'],
+     [t('أصول دخل مرتبطة','Linked income assets'),c.incomeLinks],[t('خارج السجل','Unlisted snapshots'),c.unlisted],
+     [t('مقارنات اجتازت فحص التركز','Concentration checks clear'),c.marketChecks+'/23'],[t('بدائل محسوبة','Calculated plans'),c.plans+'/5']].map(([label,value])=>
+     <div className="rounded bg-slate-800 p-2" key={label}>{label}<b className="block text-sm text-teal-200"><bdi>{value}</bdi></b></div>)}
+   </div>
+   {r.cards.map(({slot,issues,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+    <summary>{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
+    <p className="text-amber-200">{reasons(issues)}</p>
+    <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
+    {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}
+    {m.ordinary!=null&&<p>{t('الوسيط / حسب المشروع / حسب اليوم بالريال','Median / project / day in SAR')} {show(m.ordinary)} / {show(m.byProject)} / {show(m.byDay)}</p>}
+   </details>)}
+   {r.plans.map(p=><div key={p.slot} data-field-plan={p.slot}>
+    <b>{t('البديل ','Plan ')}{p.slot}</b> · {reasons(p.issues)}
+    {p.results.map(v=><p key={v.price}>{v.price} · NPV {show(v.npv)} · IRR {v.annualIrr==null?'—':show(v.annualIrr*100)+'%'} · {t('سعر الهدف','Target price')} {show(v.target)} · {t('سقف التفاوض','Negotiation cap')} {show(v.negotiation)}</p>)}
+   </div>)}
+  </section>}
+ </details>;
+}

@@ -1,6 +1,7 @@
 'use strict';
 const {money,moneyAdd:add}=require('../engines/financial/precision');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {clusterReview}=require('./cluster-review');
 const {median}=require('../market/instant-market-study');
 const {scope:studyScope,key:norm}=require('./study-scope');
 const {readings,stress}=require('./valuation-controls');
@@ -57,7 +58,9 @@ function marketReview(x){
  const dimensions={saleLocation:m.location,saleClass:x.kind,saleUse:x.use,saleRight:m.right};
  const fields=[...Object.keys(dimensions),'rightsRef','rightsOn','linkRef','projectRef'];
  const detailed=m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
- const reserved=new Set([...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,
+ const subjectSources=new Set([x.source,m.value?.source,m.value?.checkRef,m.cost?.source,m.capRef,m.independenceRef]
+  .filter(reference).map(norm));
+ const reserved=new Set([...subjectSources,...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,
   m.value?.source,m.cost?.source,m.capRef,m.independenceRef].map(norm)]);
  function discrepancy(r){
   if(!detailed)return null;
@@ -91,6 +94,7 @@ function marketReview(x){
   if(!reference(r.source)||!reference(r.propertyRef)||!positive(r.amount)||!positive(r.area))return 'missing';
   if(norm(r.propertyRef)===norm(x.propertyRef)||norm(r.source)===norm(m.price?.source))return 'self';
   if(detailed&&(norm(r.source)===norm(x.propertyRef)||norm(r.propertyRef)===norm(m.price?.source)))return 'self';
+  if(detailed&&(subjectSources.has(norm(r.source))||subjectSources.has(norm(r.propertyRef))))return 'self';
   if(detailed&&(parcels.has(norm(r.source))||refs.has(norm(r.propertyRef))))return 'duplicate';
   if(refs.get(norm(r.source))!==1||parcels.get(norm(r.propertyRef))!==1)return 'duplicate';
   const age=(asOf-date(r.date))/86400000;
@@ -140,7 +144,7 @@ function marketReview(x){
  const review={...boundary,detailed,proximity,cluster,closeDays:cluster?.day.distinct??null,audit,price,value,cost,priceGap:gap,premiumPct:pct(gap,value),
   valueCost:delta(value,cost),priceCost:delta(price,cost),issues,checks,
   count:rates.length,supported,datedIndication,sensitivity,datedGap:delta(value,datedIndication),low,high,spread,indication,indicationGap:delta(value,indication)};
- return {...review,range:rangeReview(x,review)};
+ return {...review,range:rangeReview(x,review),balance:clusterReview(x,review,reference)};
 }
 function decision(x,p,r,market){
  const risk=stress(x,p,r);

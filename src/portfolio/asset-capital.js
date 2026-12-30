@@ -191,4 +191,10 @@ function reviewPortfolio(items,raw){
    cockpit,baseline:metrics(current),budget,best,after:best?metrics(best.selected):null,examined:allocation.examined};
  }catch(e){return {...guards,status:'HOLD',field:e.message};}
 }
-module.exports={captureAsset,reviewPortfolio};
+function portfolioLinks(items){
+ const statements=validate(items);
+ const pending=new Set(statements.filter(s=>!s.complete).flatMap(s=>s.properties));
+ return items.map(a=>({property:a.property,title:a.title,asOf:a.asOf,caseId:a.caseId,
+  valueRef:a.valueRef,actualRef:a.actualRef,statementComplete:!pending.has(a.property)}));
+}
+module.exports={captureAsset,reviewPortfolio,portfolioLinks};

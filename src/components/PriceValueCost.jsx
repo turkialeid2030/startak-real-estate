@@ -1,3 +1,4 @@
+import {ClusterReview} from './FieldRoster.jsx';
 import {CalibrationReview} from './CalibrationReview';
 import {SaleInfluence} from './SaleInfluence';
 import {IndicatorPicker} from './IndicatorQuality';
@@ -168,6 +169,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
   {r.supported<r.count&&<p>{t('المؤشر معلّق حتى توثيق حق الاستخدام وتوفر الدليل قبل القياس','Indication withheld pending rights and evidence available before valuation')}</p>}
   {r.sensitivity&&<p>{t('حدود الوسيط بالريال بعد استبعاد صفقة واحدة في كل مرة','Median bounds in SAR when omitting one sale at a time')} · {fmt(r.sensitivity.low)} – {fmt(r.sensitivity.high)}</p>}
   {r.datedIndication!==null&&<SaleInfluence {...{x,t,fmt}} key={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.source,x.sourceDate,x.area,m.location,m.right,m.price,sales])}/>}
+  {r.detailed&&<ClusterReview balance={r.balance} t={t} fmt={fmt}/>}
   {r.datedIndication!==null&&<CalibrationReview {...{x,t,fmt}} key={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.source,x.sourceDate,x.area,m,x.recordBasis])}/>}
   <EvidenceActions {...{x,r,t,packet,report,field,fmt}} key={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.area,m.location,m.right,plans.map(p=>[p.name,p.method])])}/>
   <RangeReview {...{t,fmt,field,m,update}} market={r} scopeKey={JSON.stringify([x.caseId,x.propertyRef,x.asOf,x.kind,x.use,x.source,x.sourceDate,x.area,m.location,m.right])} review={r.range}/>

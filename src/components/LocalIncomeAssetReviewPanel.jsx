@@ -1,3 +1,4 @@
+import FieldRoster from './FieldRoster.jsx';
 import {PortfolioContext,PortfolioReview} from './PortfolioReview.jsx';
 import LeaseReview from './LeaseReview.jsx';
 import React,{useState,useRef,useLayoutEffect,useEffect} from 'react';
@@ -55,6 +56,7 @@ export default function LocalIncomeAssetReviewPanel(){
  <label className="mt-3 block text-xs">{t('استيراد ملف العقود وسجل الإيجارات والتقييمات وسياسة المراجعة','Import leases, rent roll, assessments and review policy')}<input ref={fileRef} type="file" data-testid="income-review-file" accept=".json,application/json" disabled={busy||!caseId.trim()||!property.trim()||!date} onChange={e=>load(e.target.files?.[0])} className="mt-1 block w-full"/></label>
  <p className="mt-2 text-xs text-slate-400">{t('تعاد مطابقة العقود الأصلية مع سجل الإيجارات. لا تحفظ الملفات تلقائيًا ولا ترفع إلى الخادم.','Original lease records are reconciled again to the rent roll. Files are not automatically stored or uploaded.')}</p>
  <button type="button" data-testid="income-review-reset" onClick={()=>{clear();setAssets([]);}} className="mt-2 rounded border border-slate-700 px-3 py-2 text-xs">{t('مسح التحليل','Clear review')}</button>
+ <FieldRoster assets={assets} caseId={caseId.trim()} asOf={date} t={t} en={en}/>
  {caseId.trim()&&date&&<PortfolioReview key={JSON.stringify([caseId,date,linkedCase?.name,linkedCase?.mode])} scope={{caseId:caseId.trim(),asOf:date}} assets={assets} setAssets={setAssets} en={en} t={t}/>}
  {busy&&<p role="status" className="text-xs">{t('جارٍ التحقق المحلي','Checking locally')}</p>}
  {result&&<p data-testid="income-review-status" data-status={result.status} className="mt-3 text-xs">{ok?t('مطابقة حسابية مكتملة — مراجعة مستقلة مطلوبة','Arithmetic reconciliation complete — independent review required'):t('معلّق — لم تعرض النتائج','HOLD — results suppressed')}</p>}
