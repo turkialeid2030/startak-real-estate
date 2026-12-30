@@ -1,12 +1,15 @@
 'use strict';
-const {matchedAccount}=require('../income/multi-tenant-review');
+const {matchedAccount,matchedPartition}=require('../income/multi-tenant-review');
 const {roundDiv}=require('../engines/financial/precision');
 const {toHalalas}=require('../validation/governed-sar-halala');
 const {evaluatePortfolioDecision}=require('../valuation-intelligence/portfolio-decision-cockpit');
 const {xnpv,solveDatedXirr}=require('../valuation-intelligence/dated-returns');
 const {fee,digits}=require('../income/acquisition-financing');
 const {normalized}=require('../income/lease-period-review');
-const {optimizeCapital}=require('./capital-allocation');
+const {terms,allocations}=require('./partner-distributions');
+const {statement,reconcile}=require('./shared-statements');
+const {landStudy}=require('./portfolio-land');
+const {optimizeCapital,MAX_ASSETS}=require('./capital-allocation');
 const PROJECTS=['RENOVATE','REHAB','EXPAND','REDEVELOP'];
 const snapshots=new WeakSet();
 function check(ok,code='INPUT'){if(!ok)throw Error(code);}
@@ -29,7 +32,7 @@ function freeze(x){
  return x;
 }
 function validate(items){
- check(items.length>0&&items.length<=8,'SIZE');
+ check(items.length>0&&items.length<=MAX_ASSETS,'SIZE');
  const sets=new Map(),first=items[0];
  const unique=(k,v)=>{
   const seen=sets.get(k)??new Set(),id=key(v);
@@ -39,13 +42,14 @@ function validate(items){
   check(snapshots.has(a),'SOURCE');
   check(['caseId','asOf','start','basis'].every(k=>a[k]===first[k])&&
    a.dates.length===first.dates.length&&a.dates.every((d,i)=>d===first.dates[i]),'PERIOD');
-  for(const k of ['property','title','packet','roll','account','actualRef'])unique(k,a[k]);
+  for(const k of ['property','title','packet','roll','actualRef'])unique(k,a[k]);
   if(a.debt)unique('loan',a.loan);
   for(const l of a.leases)unique('lease',l.hash);
  }
+ return reconcile(items,key);
 }
 // The only entry point for the in-memory portfolio is a reviewed property.
-// Copy selected numeric results and references; never retain bank rows or files.
+// Only the optional encrypted archive retains source inputs for revalidation.
 function captureAsset(items,out,report,rows,raw){
  try{
   const st=report?.strategies,f=out?.forecast;
@@ -65,7 +69,8 @@ function captureAsset(items,out,report,rows,raw){
    terminal:o.terminal??f.scenarios.find(s=>s.code==='BASE').terminal.noi,cap:o.capBps??f.assumptions.exitBps,
    years:o.schedule.map(y=>({date:y.date,noi:y.noi,operating:y.operating,reserve:y.reserve,capex:y.capex,payment:y.payment}))
   }));
-  const snapshot=freeze({caseId,account:matchedAccount(out),property:propertyRef,title:key(raw.title),city:key(raw.city),sector:key(raw.sector),
+  const snapshot=freeze({caseId,terms:terms(raw.terms,key,parse),
+   statement:statement(raw.shared,raw.shared&&matchedPartition(out),key,parse),account:matchedAccount(out),property:propertyRef,title:key(raw.title),city:key(raw.city),sector:key(raw.sector),
    asOf:asOfDate,start:report.scope.periodStart,basis:key(report.scope.measurementBasisRef),value,valueRef:key(raw.valueRef),
    debt:st.principal,loan:st.current.ref,actualRef:report.actual.ref,actual:report.actual.noi,cash:out.cash.cash,
    overdue:out.cash.overdue,packet:incomeEvidencePacketHashSha256,roll:rentRollHashSha256,leases,
@@ -147,7 +152,9 @@ function aggregate(items,selection,keyName,p,equity){
 function reviewPortfolio(items,raw){
  const guards={transactionAuthorized:false,spendingAuthorized:false,sourceVerified:false,valuationUpdated:false};
  try{
-  validate(items);
+  const statements=validate(items);
+  if(statements.some(x=>!x.complete))return {...guards,status:'HOLD',field:'INCOMPLETE',statements};
+  const land=landStudy(items,raw.land,key);
   const p=policy(raw),assets=[...items].sort((a,b)=>key(a.property).localeCompare(key(b.property)));
   const value=sum(assets,a=>a.value),debt=sum(assets,a=>a.debt),equity=value-debt;
   const weights={asset:shares(assets.map(a=>[a.property,a.value])),city:shares(assets.map(a=>[a.city,a.value])),
@@ -180,6 +187,7 @@ function reviewPortfolio(items,raw){
    annualRent:sum(assets,a=>sum(a.leases,l=>l.rent)),reserve:sum(current,m=>m.reserve)};
   const metrics=selection=>({base:aggregate(assets,selection,'base',p,equity),stress:aggregate(assets,selection,'stress',p,equity)});
   return {...guards,status:'REVIEW',policy:p,asOf:assets[0].asOf,summary,weights,flags,options,gates,
+   statements,land,partnership:{baseline:allocations(assets,current),after:best?allocations(assets,best.selected):null},
    cockpit,baseline:metrics(current),budget,best,after:best?metrics(best.selected):null,examined:allocation.examined};
  }catch(e){return {...guards,status:'HOLD',field:e.message};}
 }

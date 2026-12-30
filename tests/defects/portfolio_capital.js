@@ -11,7 +11,7 @@ assert(Object.isFrozen(one.options[0].years[0]));
 assert.equal(a.capture([one]).field,'property');
 assert.equal(run({},[{...one}]).field,'SOURCE');
 assert.equal(run({},[]).field,'SIZE');
-assert.equal(run({},Array(9).fill(one)).field,'SIZE');
+assert.equal(run({},Array(24).fill(one)).field,'SIZE');
 const c=property(3);
 c.meta.confirmed=false;
 assert.equal(c.capture().field,'CONFIRM');

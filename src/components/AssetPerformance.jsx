@@ -5,7 +5,7 @@ const {reviewAsset}=require('../income/asset-performance');
 function Source({children}){
  return <bdi className="break-all" data-user-content="" translate="no">{children}</bdi>;
 }
-export default function AssetPerformance({out,rows,en,t,money,List}){
+export default function AssetPerformance({register,out,rows,en,t,money,List}){
  const [raw,set]=useState({}),[result,show]=useState(null);
  const f=out.forecast;
  const names={
@@ -158,7 +158,7 @@ export default function AssetPerformance({out,rows,en,t,money,List}){
      </details>
     </div>)}
    </section>}
-   {study?.status==='REVIEW'&&<AddToPortfolio out={out} report={report} rows={rows} t={t}/>}
+   {study?.status==='REVIEW'&&<AddToPortfolio raw={raw} register={register} out={out} report={report} rows={rows} t={t}/>}
    <p>{t('المصادر مدخلة محليًا. لا تمثل النتائج اعتمادًا للتقييم أو الإنفاق أو البيع.','Local inputs. No valuation, spending or sale approval.')}</p>
    <details><summary>{t('سجل المراجعة بالهللة','Trace in halalas')}</summary>
     <pre dir="ltr" translate="no" data-user-content="" className="max-h-64 overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(report,null,2)}</pre>

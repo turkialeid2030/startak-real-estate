@@ -1,0 +1,84 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const {partnership,land,policy}=require('../fixtures/synthetic-partnership');
+const {property}=require('../fixtures/synthetic-portfolio');
+const {reviewPortfolio}=require('../../src/portfolio/asset-capital');
+const {sealPortfolio,restorePortfolio}=require('../../src/portfolio/portfolio-archive');
+const {optimizeCapital}=require('../../src/portfolio/capital-allocation');
+const a=partnership(1),b=partnership(2);
+const one=a.add().snapshot,two=b.add([one]).snapshot;
+assert.equal(reviewPortfolio([one],policy).field,'INCOMPLETE');
+const assets=[one,two],form={...policy,land};
+const result=reviewPortfolio(assets,form);
+assert.equal(result.status,'REVIEW');
+assert.equal(result.statements[0].count,6);
+assert.equal(result.statements[0].credit,result.summary.cash);
+assert.equal(result.land.plans.length,5);
+assert.equal(result.land.plans[0].results[0].revenue,2700);
+assert.equal(result.land.plans[1].results[0].revenue,32400);
+assert.equal(result.land.plans[2].results[0].target,result.land.plans[2].results[1].target);
+assert.equal(result.land.plans[1].results[1].negotiation,1150);
+assert.deepEqual(result.best,reviewPortfolio(assets,policy).best);
+assert.equal(reviewPortfolio(assets,{...form,land:{...land,title:'TITLE-١'}}).field,'LAND_DUPLICATE');
+const broken=JSON.parse(land.plans);
+broken[3].conflict=true;
+const plans=reviewPortfolio(assets,{...form,land:{...land,plans:JSON.stringify(broken)}}).land.plans;
+assert.equal(plans.filter(p=>p.results?.length===2).length,4);
+for(const [scope,group] of Object.entries(result.partnership)){
+ for(const path of ['base','stress']){
+  const sum=k=>group.totals.reduce((n,x)=>n+x[path][k],0);
+  assert.equal(sum('value'),result.summary.value);
+  assert.equal(sum('debt'),result.summary.debt);
+  assert.equal(sum('paid')-sum('calls'),result[scope][path].years.reduce((n,x)=>n+x.flow,0));
+  assert.equal(sum('paid'),sum('profitPaid')+sum('returned'));
+  assert.equal(sum('opening')+sum('upfront')+sum('reserve')+sum('calls'),sum('returned')+sum('unrecovered'));
+  for(const x of group.details){
+   const [p,q]=x[path].partners;
+   assert(Math.abs(p.profitPaid-(p.profitPaid+q.profitPaid)*.40)<2);
+   assert.equal(p.years[0].profitPaid,0);
+   assert.equal(p.opening,133320000);
+  }
+ }
+}
+const mismatch=partnership(4);
+mismatch.payload.bankRentStatement.balances.openingMinor++;
+mismatch.payload.bankRentStatement.balances.closingMinor++;
+assert.equal(reviewPortfolio([one,mismatch.add([one]).snapshot],policy).field,'INCOMPLETE');
+const bad=partnership(3);
+bad.meta.terms.partners[0].profit='41';
+assert.equal(bad.add().field,'PARTNERS');
+bad.meta.terms.partners[0].profit='40';
+bad.meta.terms.partners[1].id=' a ';
+assert.equal(bad.add().field,'PARTNERS');
+bad.meta.terms.partners[1].id='B';
+bad.meta.shared.opening='0';
+assert.equal(bad.add().field,'STATEMENT');
+bad.meta.shared.opening='100';
+bad.payload.bankRentStatement.entries[0].reference=a.payload.bankRentStatement.entries[0].reference.toLowerCase();
+assert.equal(bad.add([one]).field,'MOVEMENT');
+const large=Array.from({length:22},(_,i)=>property(i+10).capture().snapshot);
+const full=reviewPortfolio(large,form);
+assert.equal(full.status,'REVIEW');assert.equal(full.best.selected.length,22);
+large.push(property(32).capture().snapshot);
+assert.equal(reviewPortfolio(large,form).field,'SIZE');
+assert.equal(reviewPortfolio(large,policy).best.selected.length,23);
+assert.equal(property(33).capture(large).field,'SIZE');
+const items=Array.from({length:14},(_,i)=>[0,2**i].map(cost=>({cost,baseDelta:cost,stressDelta:cost,holds:[]})));
+assert.throws(()=>optimizeCapital(items,20000),/COMPLEXITY/);
+(async()=>{
+ const scope={caseId:one.caseId,asOf:one.asOf},pass=randomUUID();
+ const file=await sealPortfolio(assets,form,scope,pass);
+ assert(!Buffer.from(file).includes(one.property));
+ assert.notDeepEqual(file,await sealPortfolio(assets,form,scope,pass));
+ const restored=await restorePortfolio(file,scope,pass);
+ assert.deepEqual(reviewPortfolio(restored.assets,restored.form),result);
+ await assert.rejects(restorePortfolio(file,{...scope,caseId:'OTHER'},pass));
+ await assert.rejects(restorePortfolio(file,{...scope,asOf:'2026-10-30'},pass));
+ await assert.rejects(restorePortfolio(file,scope,randomUUID()));
+ let current=0;
+ await assert.rejects(restorePortfolio(file,scope,pass,()=>++current<=2));
+ file[50]^=1;
+ await assert.rejects(restorePortfolio(file,scope,pass));
+ console.log('Partner, bank partition, land, allocation and encrypted replay checks completed on synthetic inputs');
+})().catch(e=>{console.error(e);process.exitCode=1;});

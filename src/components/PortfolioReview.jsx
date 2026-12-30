@@ -1,5 +1,7 @@
-import React,{createContext,useContext,useState} from 'react';
+import {Ownership,PortfolioArchive,LandInput,PartnerReport} from './PortfolioPartners.jsx';
+import React,{createContext,useContext,useState,useLayoutEffect} from 'react';
 const {captureAsset,reviewPortfolio}=require('../portfolio/asset-capital');
+const {remember}=require('../portfolio/portfolio-archive');
 export const PortfolioContext=createContext(null);
 const button='rounded border border-teal-500 px-3 py-2 text-teal-100';
 const source=s=><bdi data-user-content="" translate="no" className="break-all">{s}</bdi>;
@@ -11,7 +13,7 @@ function Inputs({labels,form,change}){
     value={form[k]??''} onChange={e=>change({...form,[k]:e.target.value})}/>
   </label>)}</div>;
 }
-export function AddToPortfolio({out,report,rows,t}){
+export function AddToPortfolio({raw,register,out,report,rows,t}){
  const ctx=useContext(PortfolioContext);
  const [form,set]=useState({}),[error,fail]=useState('');
  if(!ctx)return null;
@@ -19,13 +21,20 @@ export function AddToPortfolio({out,report,rows,t}){
  const labels={title:t('معرّف ملكية فريد','Unique title ID'),cityName:t('المدينة','City'),sectorName:t('القطاع','Sector'),
   value:t('القيمة الحالية بالريال','Current value in SAR'),valueRef:t('مرجع القيمة بتاريخ التحليل','As-of valuation reference')};
  const add=()=>{
-  const v=captureAsset(assets,out,report,rows,{...form,city:form.cityName,sector:form.sectorName});
-  if(v.status==='REVIEW'){setAssets([...assets,v.snapshot]);fail('');}else fail(v.field);
+  const meta={...form,city:form.cityName,sector:form.sectorName};
+  const v=captureAsset(assets,out,report,rows,meta);
+  if(v.status==='REVIEW'){
+   remember(v.snapshot,{source:ctx.source,register,raw,meta});
+   setAssets([...assets,v.snapshot]);set({});fail('');
+  }else fail(v.field);
  };
  const reasons={
   SOURCE:t('يلزم كشف مطابق وتوقع احتفاظ قابل للمراجعة','Reconcile the bank statement and complete hold projections'),
   PERIOD:t('وحّد الحالة والتواريخ والأفق وأساس القياس','Align case, dates, horizon and accounting basis'),
-  VALUE:labels.value,SIZE:t('الحد ثمانية عقارات','Eight properties maximum'),CONFIRM:t('أكّد النطاق','Confirm scope'),
+  VALUE:labels.value,SIZE:t('الحد ٢٣ أصلًا','Maximum 23 assets'),
+  PARTNERS:t('راجع عقد الشراكة ومجاميع النسب ورموز الشركاء','Check agreement, shares and partner IDs'),
+  STATEMENT:t('راجع أرصدة الكشف وحركاته وإجمالياته','Check statement balances, movements and totals'),
+  MOVEMENT:t('مرجع حركة مكرر في الحساب','Duplicate bank movement'),CONFIRM:t('أكّد النطاق','Confirm scope'),
   REFERENCE:t('أكمل المراجع والتصنيف','Complete references and classification'),
   account:t('الحساب مشترك ويحتاج فصلًا','Separate the shared bank account'),loan:t('قرض مكرر','Duplicate debt'),
   actualRef:t('تقرير مالي مكرر','Duplicate financial report'),title:t('ملكية مكررة','Duplicate title')};
@@ -33,14 +42,19 @@ export function AddToPortfolio({out,report,rows,t}){
   <summary>{t('إضافة نسخة ثابتة للمحفظة','Add a snapshot to the portfolio')}</summary>
   {assets.some(a=>a.property===out.identity.propertyRef)?<p>{t('محفوظ في هذه الجلسة. احذف النسخة من المحفظة قبل تحديثها.','In this session. Remove the snapshot before replacing it.')}</p>:<>
    <Inputs labels={labels} form={form} change={v=>{set({...v,confirmed:false});fail('');}}/>
-   <label className="block"><input type="checkbox" checked={!!form.confirmed} onChange={e=>set({...form,confirmed:e.target.checked})}/> {t('أؤكد الملكية الكاملة والقيمة بتاريخ التحليل واستقلال الحساب والدين وتوحيد معرفات المستأجرين والمدن والقطاعات.','I confirm full ownership, as-of value, separate accounts and debt, consistent tenant IDs, cities and sectors.')}</label>
+   <Ownership form={form} edit={v=>{set(v);fail('');}} t={t}/>
+   <label className="block"><input type="checkbox" checked={!!form.confirmed} onChange={e=>set({...form,confirmed:e.target.checked})}/> {t('أؤكد اكتمال حصص الملكية وصحة القسمة والكشف وقيمة اليوم واستقلال الدين وتوحيد المعرفات. دون شراكة أو كشف مشترك أفترض الملكية الكاملة والحساب المستقل.','I confirm complete shares, distribution terms, statements, as-of value, separate debt and consistent IDs. Unmarked assets are wholly owned with separate accounts.')}</label>
    <button type="button" className={button} onClick={add}>{t('أضف للمحفظة أعلى التحليل','Add to portfolio above')}</button>
    {error&&<p role="alert">{reasons[error]??t('راجع تكرار العقار أو أدلة الدخل','Check for duplicate property or income evidence')}</p>}
   </>}
  </details>;
 }
-export function PortfolioReview({assets,setAssets,t,en}){
+export function PortfolioReview({scope,assets,setAssets,t,en}){
  const [form,set]=useState({}),[saved,save]=useState(null);
+ useLayoutEffect(()=>{save(null);if(!assets.length)set({});},[assets]);
+ const archive=<PortfolioArchive assets={assets} form={form} scope={scope} t={t}
+  replace={v=>{set(v.form);setAssets(v.assets);save(null);}}/>;
+ if(!assets.length)return archive;
  const r=saved?.items===assets?saved.result:null;
  const labels={ref:t('مرجع سياسة الاستثمار','Policy reference'),capital:t('السيولة الحرة بالريال','Free cash in SAR'),
   floor:t('حد نقدي محمي بالريال','Protected cash floor in SAR'),discount:t('العائد المطلوب ٪','Required return %'),
@@ -48,7 +62,11 @@ export function PortfolioReview({assets,setAssets,t,en}){
   costRise:t('زيادة مصاريف التشغيل ٪','Operating cost increase %'),exitRise:t('ارتفاع الرسملة بنقاط مئوية','Exit cap rise in percentage points'),
   asset:t('حد الأصل ٪','Single asset limit %'),city:t('حد المدينة ٪','City limit %'),sector:t('حد القطاع ٪','Sector limit %'),
   tenant:t('حد المستأجر من الإيجار ٪','Tenant rent limit %'),dscr:t('أدنى تغطية دين لكل أصل (مرة)','Minimum DSCR per asset (×)')};
- const names={HOLD:t('احتفاظ','Hold'),RENOVATE:t('ترميم','Renovate'),REHAB:t('تأهيل','Rehabilitate'),
+ const names={LAND:t('راجع هوية الأرض وتاريخ المصدر والاستخدام','Check land identity, source date and use'),
+  LAND_DUPLICATE:t('الأرض مكررة في المحفظة','Duplicate land identity'),SIZE:t('الحد ٢٣ أصلًا بما فيها الأرض','Maximum 23 including land'),
+  COMPLEXITY:t('تجاوزت المفاضلة حد الحساب الآمن. قلل البدائل.','Calculation limit reached. Reduce alternatives.'),
+  INCOMPLETE:t('كشف مشترك غير مكتمل. راجع عدد الحركات والدائن والمدين.','Incomplete shared statement. Check count, credits and debits.'),
+  HOLD:t('احتفاظ','Hold'),RENOVATE:t('ترميم','Renovate'),REHAB:t('تأهيل','Rehabilitate'),
   EXPAND:t('توسعة','Expand'),REDEVELOP:t('إعادة تطوير','Redevelop'),DSCR:t('ضعف التغطية','Coverage breach'),
   EXIT:t('عجز عند التخارج','Exit shortfall'),RETURN:t('لا تحسن في أحد السيناريوهين','No gain in one or both scenarios'),
   COCKPIT:t('تعليق مراجعة المحفظة','Portfolio review on hold'),INFEASIBLE:t('لا بديل يفي بالتمويل والقيود','No feasible funded combination'),...labels};
@@ -72,17 +90,20 @@ export function PortfolioReview({assets,setAssets,t,en}){
  </div>;
  const s=r?.summary;
  return <section data-portfolio="" className="mt-3 space-y-3 rounded-lg border border-teal-700 bg-slate-950 p-3 text-xs leading-relaxed">
-  <h4 className="text-sm font-bold text-teal-200">{t('المحفظة وتخصيص رأس المال','Portfolio and capital allocation')} · {assets.length}/8</h4>
-  <p>{t('نسخ ثابتة في الذاكرة فقط. غيّر مرجع العقار لإضافة أصل آخر. تغيير الحالة أو التاريخ أو مسح التحليل يفرغ المحفظة.','In-memory snapshots. Change property reference to add another. Changing case or date, or clearing review, empties the portfolio.')}</p>
+  <h4 className="text-sm font-bold text-teal-200">{t('المحفظة وتخصيص رأس المال','Portfolio and capital allocation')} · {assets.length+(form.land?1:0)}/23</h4>
+  <p>{t('نسخ مؤقتة حتى الحفظ المشفر. غيّر مرجع العقار لإضافة أصل آخر. تغيير الحالة أو التاريخ أو مسح التحليل يفرغ المحفظة.','Temporary until encrypted export. Change property reference to add another. Changing case or date, or clearing review, empties the portfolio.')}</p>
+  {archive}
   {assets.map(a=><div key={a.property} className="flex items-center justify-between gap-2">
    <div className="min-w-0">{source(a.property)} · {source(a.city)} · {source(a.sector)}<br/>{money(a.value)} · {source(a.valueRef)}</div>
    <button type="button" className={button} onClick={()=>setAssets(assets.filter(x=>x!==a))}>{t('حذف','Remove')}</button>
   </div>)}
   <details><summary>{t('السيولة والحدود واختبار الضغط','Liquidity, limits and stress assumptions')}</summary>
    <Inputs labels={labels} form={form} change={v=>{set(v);save(null);}}/>
+   <LandInput t={t} value={form.land} set={v=>{const next={...form};if(v)next.land=v;else delete next.land;set(next);save(null);}}/>
   </details>
   <button type="button" data-capital-run="" className={button} onClick={()=>save({items:assets,result:reviewPortfolio(assets,form)})}>{t('راجع التخصيص','Review allocation')}</button>
-  {r?.status==='HOLD'&&<p role="alert">{t('راجع المدخلات','Check inputs')} · {labels[r.field]??(r.field==='REFERENCE'?labels.ref:t('النطاق والمبالغ','Scope and amounts'))}</p>}
+  {r?.status==='HOLD'&&<p role="alert">{t('راجع المدخلات','Check inputs')} · {names[r.field]??(r.field==='REFERENCE'?labels.ref:t('النطاق والمبالغ','Scope and amounts'))}</p>}
+  {r?.status==='HOLD'&&r.statements?.filter(x=>!x.complete).map(x=><p key={x.properties[0]}>{source(x.control.ref)} · {x.count}/{x.control.count} · {t('دائن متبقٍ','Missing credits')} {money(x.control.credit-x.credit)} · {t('مدين متبقٍ','Missing debits')} {money(x.control.debit-x.debit)} · {t('فرق الافتتاح','Opening gap')} {money(x.control.opening-x.opening)} · {t('فرق الإقفال','Closing gap')} {money(x.control.closing-x.closing)}</p>)}
   {s&&<div data-capital-result="" className="space-y-3">
    <p>{source(r.policy.ref)} · {r.asOf} · {t('جميع المبالغ بالريال','All amounts in SAR')}</p>
    <p>{t('القيمة','Value')} {money(s.value)} · {t('الدين','Debt')} {money(s.debt)} · LTV {pct(s.ltv)} · {t('حقوق الملكية','Equity')} {money(s.equity)}</p>
@@ -99,6 +120,7 @@ export function PortfolioReview({assets,setAssets,t,en}){
     {metrics(t('بعد التخصيص المقترح','After proposed allocation'),r.after)}
     {r.after.stress.npv<0&&<p className="text-amber-200">{t('حتى مع التخصيص، العائد المضغوط دون المطلوب.','Even with allocation, stressed returns fall short of target.')}</p>}
    </div>:<p className="text-amber-200">{t('التخصيص معلق','Allocation held')} · {r.gates.map(k=>names[k]).join(' · ')}</p>}
+   <PartnerReport report={r} t={t} money={money} pct={pct}/>
    <details><summary>{t('مراجعة التحسين والتخارج حسب الأصل','Improvement and exit review by asset')}</summary>
     {r.flags.map(a=><div key={a.property}>{option(a.hold)}
      <p>{t('مرجع الفترة','Actuals reference')} {source(a.actualRef)} · {t('الدين','Debt')} {source(a.loan)} · {money(a.debt)}</p>
