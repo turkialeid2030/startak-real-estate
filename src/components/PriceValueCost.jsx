@@ -6,6 +6,7 @@ import {EvidenceActions} from './EvidenceActions';
 import {RangeReview,Ceiling} from './RangeReview';
 import React from 'react';
 import {ReportAudit} from './ReportAudit';
+const {routes}=require('../lifecycle/study-scope');
 const {marketReview}=require('../lifecycle/price-value-cost');
 const text={
  checked:['تمت المراجعة دون قيد','Reviewed without restriction'],restricted:['يوجد قيد','Restricted'],
@@ -38,7 +39,7 @@ const text={
  duplicate:['تكرار العقار أو الصفقة','Duplicate property or trade'],missing:['بيانات ناقصة أو غير صالحة','Missing or invalid data'],
  self:['الأصل أو الصفقة محل الدراسة','Subject or own transaction'],size:['راجع القائمة بحد ١٠٠ صف','Check list, maximum 100 rows'],
  notSale:['ليست صفقة منفذة','Not an executed sale'],date:['خارج الفترة السابقة','Outside prior window'],
- land:['أرض','Land'],commercial:['تجاري','Commercial'],complex:['مجمع','Complex'],warehouse:['مستودع','Warehouse'],
+ land:['أرض','Land'],villa:['فيلا سكنية','Residential villa'],commercial:['تجاري','Commercial'],complex:['مجمع','Complex'],warehouse:['مستودع','Warehouse'],
  hotel:['فندق','Hotel'],station:['محطة','Station'],
  linked:['مجموعة صفقات مرتبطة مستبعدة','Linked transaction group excluded'],
  districtUnknown:['يلزم اسم حي محدد','A named district is required'],
@@ -128,7 +129,7 @@ export function PriceValueCost({x,change,en,fmt,packet,report,plans=[]}){
      {f('area',t('المساحة م²','Area m²'),'number')} {amounts(f)}{f('knownOn',t('تاريخ إتاحة الدليل','Evidence available on'),'date')}</div>
     {r.detailed&&s.kind==='sale'&&<div className={grid}>
      {f('saleLocation',t('موقع المقارنة كما في الدليل','Documented location'))}
-     {f('saleClass',t('فئة المقارنة','Comparable class'),['land','warehouse','hotel','station','complex','commercial'])}
+     {f('saleClass',t('فئة المقارنة','Comparable class'),Object.keys(routes))}
      {f('saleUse',t('الاستخدام الموثق','Documented use'))}
      {f('saleRight',t('الحق العقاري للمقارنة','Comparable legal interest'))}
      {f('rightsRef',t('مرجع مراجعة الحقوق والخصائص','Rights and attributes review reference'))}

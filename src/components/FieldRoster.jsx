@@ -59,9 +59,10 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
  return <details className="my-3 space-y-3 rounded border border-teal-600 p-3 text-sm leading-relaxed" data-field-roster="">
   <summary className="font-bold">{t('مطابقة الأصول الـ٢٢ وأرض طيبة','Reconcile 22 properties and Taiba land')}</summary>
   <p>{t('أدخل الحالة والتاريخ أعلاه. استعد محفظة الدخل أو أضف أصولها قبل فحص السجل. تُلغى النتيجة إذا تغيّرت المحفظة.','Enter the case and date above. Restore or add income assets first. Changing the portfolio clears this review.')}</p>
+  {(!caseId||!asOf)&&<p data-roster-preflight="" role="status">{t('يمكن فحص النواقص الآن دون إدخال حالة أو تاريخ افتراضي. أعد تحميل السجل بعد إدخال بيانات القياس الفعلية للمطابقة.','Check gaps without a placeholder case or date. Reload the file after entering the actual case and review date to reconcile.')}</p>}
   <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
   <label className="block">{t('ملف الأكاديمية المحلي بصيغة JSON حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
-   <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" disabled={!caseId||!asOf} onChange={e=>read(e.target.files[0])}/>
+   <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" onChange={e=>read(e.target.files[0])}/>
   </label>
   <button className={button} type="button" onClick={()=>{file.current.value='';read(null);}}>{t('مسح المطابقة','Clear reconciliation')}</button>
   {state?.invalid&&<p role="alert">{t('راجع صيغة الملف وحجمه. يلزم ٢٢ أصلًا وأرض مستقلة وخمسة بدائل.','Check file format and size. Expected 22 assets, separate land and five alternatives.')}</p>}
@@ -74,8 +75,9 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
      [t('مقارنات اجتازت فحص التركز','Concentration checks clear'),c.marketChecks+'/23'],[t('بدائل محسوبة','Calculated plans'),c.plans+'/5']].map(([label,value])=>
      <div className="rounded bg-slate-800 p-2" key={label}>{label}<b className="block text-sm text-teal-200"><bdi>{value}</bdi></b></div>)}
    </div>
-   {r.cards.map(({slot,issues,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
-    <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
+   {r.cards.map(({slot,villa,issues,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+    <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
+    {villa&&<p data-villa-evidence="">{t('طابق الصك والعقد وعدد وحدات الفيلا والإيجار الشهري. يلزم فصل الأقساط عن الدخل وإثبات صفقات فلل مماثلة.','Reconcile title, lease, villa count and monthly rent. Separate instalments from income and document comparable villa sales.')}</p>}
     <p className="text-amber-200">{reasons(issues)}</p>
     <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
     {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}

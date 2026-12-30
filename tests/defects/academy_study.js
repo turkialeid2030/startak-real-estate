@@ -39,4 +39,13 @@ assert.equal(linked.capitalized,400);assert.equal(linked.debt.loan,500);
 assert.equal(linked.debt.equity[0],-515);
 assert.equal(linkedReview(x,p,10,record).debt,null);
 assert.equal(linkedReview(terms,p,10,{...record,propertyRef:'other'}).debt,null);
-console.log('Academy analytical contracts verified');
+
+// A residential villa uses a monthly rate per rentable unit, never a price per m².
+const villa={...x,kind:'villa'},rent={...p,method:'unit',capacity:2,rate:1500,occupancy:75};
+assert.equal(scenario(villa,rent,10).revenue,27000);
+for(const method of ['lease','sale','pallet','instalment']){
+ assert(scenario(villa,{...rent,method},10).issues.includes('method'));
+}
+assert(scenario(villa,{...rent,capacity:1.5},10).issues.includes('capacity'));
+assert(scenario(villa,{...rent,occupancy:null},10).issues.includes('occupancy'));
+console.log('Academy arithmetic and villa routing verified');

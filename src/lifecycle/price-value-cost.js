@@ -57,7 +57,7 @@ function marketReview(x){
  // standard to the entire pool, including rows added after the review began.
  const dimensions={saleLocation:m.location,saleClass:x.kind,saleUse:x.use,saleRight:m.right};
  const fields=[...Object.keys(dimensions),'rightsRef','rightsOn','linkRef','projectRef'];
- const detailed=m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
+ const detailed=x.kind==='villa'||m.detailedSales===true||list.some(row=>row&&fields.some(k=>Object.hasOwn(row,k)));
  const subjectSources=new Set([x.source,m.value?.source,m.value?.checkRef,m.cost?.source,m.capRef,m.independenceRef]
   .filter(reference).map(norm));
  const reserved=new Set([...subjectSources,...refs.keys(),...parcels.keys(),...[x.propertyRef,x.source,m.price?.source,

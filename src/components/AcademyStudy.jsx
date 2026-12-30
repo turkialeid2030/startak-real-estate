@@ -26,7 +26,7 @@ const fields={
  duplicate:['اسم أو مرجع مكرر','Duplicate name or reference'],conflict:['تعارض في المصدر','Source conflict'],
  price:['سعر المتر المفترض','Assumed unit price'],range:['راجع نطاق الأرقام','Review numeric bounds'],
  land:['أرض','Land'],warehouse:['مستودع','Warehouse'],hotel:['فندق','Hotel'],station:['محطة','Station'],
- complex:['مجمع','Complex'],commercial:['تجاري','Commercial'],
+ villa:['فيلا سكنية','Residential villa'],complex:['مجمع','Complex'],commercial:['تجاري','Commercial'],
  lease:['تأجير بالمتر','Area lease'],pallet:['تشغيل بالطبلية','Pallet operations'],room:['غرف فندقية','Rooms'],
  litre:['هامش الوقود','Fuel contribution'],unit:['تأجير وحدات','Unit leases'],sale:['تطوير وبيع','Development for sale']
 };
@@ -91,6 +91,7 @@ export default function AcademyStudy({record,study,asset,deal,packet,en,fmt,down
    <p>{packet?t('راجع أسباب التعليق في نتيجة الملف أدناه','Review file holds below'):t('ملف الحيازة أو الشراكة غير مكتمل','Holding or partnership incomplete')}</p>
    <h4>{t('فروض مستقلة بالريال قبل التمويل والضريبة','Independent assumptions in SAR before debt and tax')}</h4>
    <p>{t('سعر الشراء للمتر من مساحة الأرض. النشاط من الطاقة التشغيلية. التدفقات شهرية ثابتة والبيع في الشهر الأخير. لا قيمة نهائية ولا قرار شراء.','Acquisition uses land area. Operations use capacity. Flat monthly flows and final month sale. No final valuation or purchase decision.')}</p>
+   {x.kind==='villa'&&<p data-villa-guidance="">{t('أدخل عدد الفلل القابلة للتأجير كوحدات مستقلة وإيجار الفيلا الشهري قبل تطبيق الإشغال. لا تستخدم مبلغ الدفعة أو إيجار المتر.','Enter the number of rentable villas and monthly rent per villa before occupancy. Do not enter an instalment or a rate per square metre.')}</p>}
    <div className={grid}>{['scenarioSource','area','discount','first','second','limit','termsSource'].map(k=>input(k))}</div>
    <PriceValueCost x={x} packet={packet} report={report} plans={plans} change={v=>edit("market",v)} en={en} fmt={fmt}/>
    {plans.map((p,i)=><details key={i} data-plan={i} className="border-t border-slate-600 py-2">

@@ -58,4 +58,24 @@ assert.equal(crowded.balance.reason,'unstable');
 assert.equal(crowded.balance.days.value,1015000);
 assert.deepEqual(crowded.balance,reverse.balance);
 assert.equal(crowded.balance.finalValue,null);
-console.log('Synthetic roster, identity isolation, income links, shared accounts, land and grouped sale sensitivity verified');
+
+const villaFile=sample();
+const villa=villaFile.assets[0];
+villa.kind='villa';
+villa.market=structuredClone(villaFile.taiba.market);
+const beforeScope=inspectRoster(JSON.stringify(villaFile));
+assert.equal(beforeScope.cards[0].villa,true);
+assert(beforeScope.cards.every(c=>!c.identityClear&&!c.linked&&c.issues.includes('caseId')));
+assert.equal(beforeScope.counts.plans,0);
+assert.equal(inspect({...villaFile,caseId:'OTHER'},items).cards[0].linked,false);
+assert.deepEqual(inspect(villaFile,items).cards[0].methods,['unit']);
+assert.equal(inspect(villaFile,items).cards[0].market.exclusions.saleClass,5);
+for(const sale of villa.market.sales)sale.saleClass='villa';
+assert.equal(inspect(villaFile,items).cards[0].market.count,5);
+villa.market.sales[0].kind='offer';
+assert.equal(marketReview(villa).datedIndication,null);
+villa.market.sales=villa.market.sales.map(({propertyRef,source,date,amount,area,matched})=>
+ ({propertyRef,source,date,amount,area,matched,kind:'sale'}));
+assert.equal(marketReview(villa).count,0);
+assert.equal(marketReview(villa).indication,null);
+console.log('Synthetic roster, identity isolation, income links, villas and grouped sale sensitivity verified');

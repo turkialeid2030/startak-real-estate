@@ -83,7 +83,7 @@ function inspectRoster(text,scope,assets=[]){
   issue(issues,'area',Number.isFinite(row.area)&&row.area>=.01&&row.area<=1e10);
   const property=key(row.propertyRef),title=key(row.title);
   const matches=links.filter(a=>[key(a.property),key(a.title)].some(k=>k===property||k===title));
-  const linked=matches.length===1&&key(matches[0].property)===property&&key(matches[0].title)===title&&
+  const linked=caseOk&&matches.length===1&&key(matches[0].property)===property&&key(matches[0].title)===title&&
    matches[0].caseId===scope?.caseId&&matches[0].asOf===row.asOf;
   issue(issues,'collision',!matches.length||(!isTaiba&&linked));
   const identityClear=!issues.some(k=>['caseId','asOf','propertyRef','title','identityChecked','duplicate','collision'].includes(k));
@@ -99,7 +99,7 @@ function inspectRoster(text,scope,assets=[]){
     issue(issues,'statement',a.statementComplete);
    }
   }
-  return {slot:i+1,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
+  return {slot:i+1,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
  });
  const plans=landCases(input.taiba,input.plans,!cards[22].issues.length&&cards.every(c=>c.identityClear));
  const countsOut={identified:cards.filter(c=>c.identityClear).length,documented:cards.filter(c=>!c.issues.length).length,
