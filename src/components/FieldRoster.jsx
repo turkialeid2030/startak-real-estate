@@ -1,4 +1,5 @@
 import React,{useLayoutEffect,useRef,useState} from 'react';
+import {ReplacementReview,OpportunityRadar} from './ReplacementReview.jsx';
 const {inspectRoster,template,MAX_BYTES}=require('../portfolio/field-roster');
 const button='min-h-11 rounded border border-teal-700 px-3 py-2';
 function labels(t){
@@ -40,9 +41,9 @@ export function ClusterReview({balance:b,t,fmt}){
   {b.divergencePct!==null&&<p>{t('الفرق بين أعلى وأدنى قراءة نسبة للأعلى','Spread across all three readings relative to the maximum')} {fmt(b.divergencePct)}%</p>}
  </details>;
 }
-function blank(){
- const url=URL.createObjectURL(new Blob([JSON.stringify(template(),null,2)],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download='academy-field-intake.json';document.body.appendChild(a);
+function blank(extended=false){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(template(extended),null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=extended===true?'replacement-intake.json':'academy-field-intake.json';document.body.appendChild(a);
  try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }
 export default function FieldRoster({assets,caseId,asOf,t,en}){
@@ -57,8 +58,14 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
   try{
    if(!f.size||f.size>MAX_BYTES)throw Error();
    const data=await f.text();
-   if(id===token.current)set({report:inspectRoster(data,{caseId,asOf},assets)});
+   if(id===token.current)set({id,data,report:inspectRoster(data,{caseId,asOf},assets)});
   }catch{if(id===token.current)set({invalid:true});}
+ };
+ const simulate=(slot,code,input)=>{
+  const draft=JSON.parse(state.data);
+  const row=slot===23?draft.taiba:draft.assets[slot-1];
+  Object.assign(row.replacement.options[code],input);
+  return inspectRoster(JSON.stringify(draft),{caseId,asOf},assets).cards[slot-1].replacement.options.find(p=>p.code===code);
  };
  const r=state?.report,c=r?.counts,n=labels(t);
  const show=v=>v==null?'—':new Intl.NumberFormat(en?'en-SA':'ar-SA',{maximumFractionDigits:2}).format(v);
@@ -69,6 +76,8 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
   <p>{t('أدخل الحالة والتاريخ أعلاه. استعد محفظة الدخل أو أضف أصولها قبل فحص السجل. تُلغى النتيجة إذا تغيّرت المحفظة.','Enter the case and date above. Restore or add income assets first. Changing the portfolio clears this review.')}</p>
   {(!caseId||!asOf)&&<p data-roster-preflight="" role="status">{t('يمكن فحص النواقص الآن دون إدخال حالة أو تاريخ افتراضي. أعد تحميل السجل بعد إدخال بيانات القياس الفعلية للمطابقة.','Check gaps without a placeholder case or date. Reload the file after entering the actual case and review date to reconcile.')}</p>}
   <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
+  <button className={button} type="button" data-replacement-template="" onClick={()=>blank(true)}>{t('قالب تعظيم القيمة والإحلال','Replacement study template')}</button>
+  <p>{t('أضف قسم replacement للأصل المطلوب فقط. المبالغ بالريال والنسب من مئة. تبقى البيانات محلية.','Add replacement only to the asset under study. Use SAR and percentages out of 100. Data stays local.')}</p>
   <label className="block">{t('ملف الأكاديمية المحلي بصيغة JSON حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
    <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" onChange={e=>read(e.target.files[0])}/>
   </label>
@@ -85,7 +94,8 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
    </div>
    <p data-controls-matched="">{t('مطابقة الصك وبنود الدخل عند انطباقها','Deed and applicable income controls matched')} <bdi>{r.controlsMatched}/23</bdi></p>
    <p>{t('هذه مطابقة لمدخلات الملف مع السجلات المحلية. تبقى صحة المستندات والاعتماد للمراجعة المستقلة.','Checks compare supplied records with local snapshots. Document authenticity and approval require independent review.')}</p>
-   {r.cards.map(({slot,villa,issues,proofGaps,reconciled,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+   <OpportunityRadar report={r} t={t} show={show}/>
+   {r.cards.map(({slot,villa,replacement,issues,proofGaps,reconciled,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
     <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {reconciled?t('مطابقة حسابية','Controls matched'):t('نواقص ','Gaps ')+new Set([...issues,...proofGaps]).size}</summary>
     {villa&&<p data-villa-evidence="">{t('طابق الصك والعقد وعدد وحدات الفيلا والإيجار الشهري. يلزم فصل الأقساط عن الدخل وإثبات صفقات فلل مماثلة.','Reconcile title, lease, villa count and monthly rent. Separate instalments from income and document comparable villa sales.')}</p>}
     <p className="text-amber-200">{reasons(issues)}</p>
@@ -93,6 +103,7 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
     {reconciled&&<p data-proof-matched="">{t('تطابقت بنود الفحص حسابيًا','Control lines match arithmetically')}</p>}
     <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
     {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}
+    <ReplacementReview key={state.id} simulate={(code,values)=>simulate(slot,code,values)} review={replacement} t={t} en={en} show={show}/>
     {m.ordinary!=null&&<p>{t('الوسيط / حسب المشروع / حسب اليوم بالريال','Median / project / day in SAR')} {show(m.ordinary)} / {show(m.byProject)} / {show(m.byDay)}</p>}
    </details>)}
    {r.plans.map(p=><div key={p.slot} data-field-plan={p.slot}>

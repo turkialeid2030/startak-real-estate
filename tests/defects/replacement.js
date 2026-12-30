@@ -1,0 +1,113 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {example,scope}=require('../fixtures/synthetic-replacement');
+const {inspectRoster,template}=require('../../src/portfolio/field-roster');
+const {property}=require('../fixtures/synthetic-portfolio');
+const {codes}=require('../../src/portfolio/replacement-review');
+const check=(edit=()=>{})=>{
+ const file=example(),s=file.taiba.replacement;
+ edit(s,s.options.rebuild,file);
+ return inspectRoster(JSON.stringify(file),scope);
+};
+const review=fn=>check(fn).cards[22].replacement;
+const plan=fn=>review(fn).options.find(p=>p.code==='rebuild');
+assert.equal(template(true).assets[0].replacement.monthlyNet.length,120);
+const baseline=review();
+assert.deepEqual(baseline.issues,[]);
+assert.deepEqual(baseline.leaders,['hold']);
+assert.equal(baseline.reviews.length,16);
+assert(!baseline.externalProviderCallAuthorized&&!baseline.transactionAuthorized&&!baseline.productionAuthorized);
+assert(!JSON.stringify(baseline).includes('TEST-'));
+const result=plan();
+assert.equal(result.ledger.length,11);
+assert.deepEqual(result.ledger.map(l=>l.flow),[-10000000,-10540000,-540000,...Array(7).fill(1755000),23692500]);
+assert.equal(result.npv,-5827809.23);
+assert.equal(result.costLimit,13842314.78);
+assert(Math.abs(result.requiredGross-3954064.66)<.02);
+assert(result.requiredOccupancy>100);
+assert(Math.abs(result.irr-.06988489145)<1e-9);
+assert.equal(result.lost,1080000);
+assert.equal(result.risk.draws,256);
+assert.deepEqual(result.risk,plan().risk);
+assert(result.risk.p10<=result.risk.median&&result.risk.median<=result.risk.p90);
+const stress=plan((s,p)=>Object.assign(p,{works:3,first:65,displaced:100000,cap:7}));
+assert(Math.abs(stress.npv+6795961.75)<.02);
+assert(plan((s,p)=>p.first=60).npv<result.npv);
+assert.equal(plan((s,p)=>p.waqf=false).reason,'barred');
+assert.equal(plan((s,p)=>p.legal=false).npv,undefined);
+assert.equal(plan((s,p)=>p.physical=null).reason,'evidence');
+assert.equal(plan((s,p)=>p.sourceDate='2027-10-31').reason,'evidence');
+assert.equal(plan((s,p)=>p.cost=-1).reason,'numbers');
+assert.equal(plan((s,p)=>p.works=9).reason,'time');
+assert.equal(plan((s,p)=>p.share=50).reason,'terms');
+assert.equal(plan((s,p)=>p.netSale=1).reason,'terms');
+assert.equal(plan((s,p)=>p.retained=1).reason,'time');
+assert.equal(plan((s,p)=>p.occupancy=85).reason,'numbers');
+for(const fn of [s=>s.capital=null,s=>s.stress.cost=null,s=>s.siteArea++,s=>s.caseId='STALE',
+ s=>s.monthlyNet.pop(),s=>s.monthlyNet[7]=null,s=>s.landNOI=null,s=>s.options.extra={},
+ (s,p,f)=>f.assets[1].identityConflict=true,(s,p,f)=>f.taiba.proof=null]){
+ assert.equal(review(fn).options.length,0);
+}
+assert.deepEqual(review(s=>delete s.options.phase).leaders,[]);
+assert.equal(plan(s=>s.capital=1000000).reason,'capital');
+assert.equal(plan(s=>s.capital=20000000).reason,'stressFunding');
+const cash=plan(s=>{s.reserve=0;s.monthlyNet[0]=-500;s.monthlyNet[1]=500;});
+assert.equal(cash.shortMonth,1);
+assert.equal(cash.reserveNeeded,500);
+assert.equal(cash.reason,'reserve');
+assert.equal(plan(s=>{s.reserve=0;s.monthlyNet[24]=-500;}).reason,'stressFunding');
+const positive=check((s,p)=>p.cost=10000000);
+assert.deepEqual(positive.radar.map(r=>r.slot),[23]);
+assert.deepEqual(positive.radar[0].leaders,['rebuild']);
+const all=review((s,p)=>{
+ for(const code of codes)if(code!=='rebuild')s.options[code]={...p,works:0,upfront:100,termsRef:'TEST-TERMS'};
+ s.options.wait.wait=2;
+ Object.assign(s.options.phase,{works:2,retained:50});
+ s.options.partner.share=50;
+ s.options.reinvest.netSale=6750000;
+});
+assert.equal(all.options.length,10);
+assert(all.options.every(p=>!p.reason));
+const by=k=>all.options.find(o=>o.code===k);
+assert.equal(by('phase').lost,540000);
+assert.equal(by('partner').stable,1147500);
+assert.equal(by('reinvest').ledger[0].flow,-13250000);
+assert.equal(by('wait').ledger[2].flow,-20000000);
+assert.equal(by('wait').ledger[1].flow,0);
+assert.equal(by('operate').firstOperationalYear,1);
+const repairs=plan(s=>s.repairs=100000);
+assert.equal(repairs.ledger[1].avoidedRepairs,100000);
+assert(repairs.npv>result.npv);
+const file=example(),r=file.assets[0],fixture=property(1);
+fixture.raw.actual.expenses='150000.01';
+const {bankRentStatement:bank,costs,periodStart}=fixture.payload;
+r.proof={title:r.title,propertyRef:r.propertyRef,areaSqm:r.area,recordedOn:r.asOf,deedRef:'DEED-A',reviewRef:'REVIEW-A',
+ bankRef:'BANK-A',costRef:'COST-A',asOf:r.asOf,currency:'SAR',costs,periodStart,...bank.balances,entries:bank.entries,
+ leases:fixture.rows.map(l=>({leaseId:l.leaseId,hash:l.leaseEvidenceHashSha256}))};
+r.replacement={...file.taiba.replacement,propertyRef:r.propertyRef,landNOI:1,landValue:1};
+const snapshot=fixture.capture().snapshot;
+const linked=()=>inspectRoster(JSON.stringify(file),scope,[snapshot]).cards[0].replacement;
+assert.equal(linked().productivity.noi,snapshot.actual/100);
+assert.equal(linked().productivity.value,snapshot.value/100);
+assert.equal(linked().productivity.rentGap,-220000);
+r.proof.entries[0].amountMinor++;
+assert.deepEqual(linked().issues,['controls']);
+console.log('Synthetic replacement checks: incremental flows, stress, 10 paths, 120 months, identity and live portfolio controls');
+{
+ const {reviewReplacement}=require('../../src/ai/replacement-handoff');
+ const data=example(),scopeFor={...scope,propertyRef:data.taiba.propertyRef};
+ const handoff=(s=scopeFor)=>reviewReplacement(s,JSON.stringify(data),[],23,'rebuild',{}, {});
+ const one=handoff();
+ assert.equal(one.reviews.length,16);
+ assert(one.reviews.every(v=>v.state==='MISSING_INPUT'&&!v.binding));
+ assert.equal(one.decision,'HOLD_NOT_AUTHORIZED');
+ assert.throws(()=>handoff({...scopeFor,propertyRef:'OTHER'}));
+ data.taiba.replacement.reserve++;
+ assert.notEqual(handoff().studyHash,one.studyHash);
+ data.taiba.replacement.options.rebuild.waqf=false;
+ assert.throws(()=>handoff());
+}
+assert.deepEqual(review(s=>s.life=5).issues,['life']);
+assert.deepEqual(review(s=>{s.life=5;s.continuityRef='TEST-REPAIRS';}).issues,[]);
+assert.deepEqual(review((s,p)=>{p.legal=false;delete p.legalRef;}).issues,['incomplete']);
+console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, study binding and economic life checks');

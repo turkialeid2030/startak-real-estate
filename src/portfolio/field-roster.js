@@ -5,13 +5,14 @@ const {marketReview,validProjectRef:valid}=require('../lifecycle/price-value-cos
 const {key,dated}=require('../lifecycle/study-scope');
 const {portfolioLinks}=require('./asset-capital');
 const {checkDeed,registryHolds,sharedLeaseHolds}=require('./field-evidence');
+const {replacementReview,emptyStudy,radar}=require('./replacement-review');
 const MAX_BYTES=4*1024*1024;
 const plain=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const reference=v=>typeof v==='string'&&v.length<=160&&valid(v);
 const issue=(list,name,ok)=>{if(!ok&&!list.includes(name))list.push(name);};
 function check(ok){if(!ok)throw Error('ROSTER');}
-function template(){
- const base=()=>({propertyRef:null,title:null,kind:null,use:null,source:null,sourceDate:null,asOf:null,area:null,
+function template(includeReplacement=false){
+ const base=()=>({...(includeReplacement===true?{replacement:emptyStudy()}:{}),propertyRef:null,title:null,kind:null,use:null,source:null,sourceDate:null,asOf:null,area:null,
   proof:null,identityChecked:false,rightsChecked:false,locationEvidence:null,useEvidence:null,incomeEvidence:null,
   annualExpensesEvidence:null,actualRef:null,valueRef:null,market:{location:null,right:null,sales:[]}});
  const plan=()=>({name:null,basis:null,method:null,months:null,delay:null,capacity:null,rate:null,occupancy:null,
@@ -124,10 +125,19 @@ function inspectRoster(text,scope,assets=[]){
   card.methods=[];card.reconciled=false;
   claimed.delete(i);
  }
- const plans=landCases(input.taiba,input.plans,!cards[22].issues.length&&cards.every(c=>c.identityClear));
+ const clear=cards.every(c=>c.identityClear);
+ const plans=landCases(input.taiba,input.plans,!cards[22].issues.length&&clear);
+ // Evaluate only after deed, bank, shared lease and roster conflict propagation.
+ rows.forEach((row,i)=>{
+  if(row.replacement==null)return;
+  const link=claimed.get(i);
+  const snapshot=link?assets[links.indexOf(link)]:null;
+  const card=i===22&&!clear?{...cards[i],identityClear:false}:cards[i];
+  cards[i].replacement=replacementReview({...row,caseId:scope?.caseId},card,snapshot);
+ });
  const countsOut={identified:cards.filter(c=>c.identityClear).length,documented:cards.filter(c=>!c.issues.length).length,
   incomeLinks:cards.filter(c=>c.income&&c.linked&&!c.issues.length).length,unlisted:links.length-claimed.size,
   marketChecks:cards.filter(c=>c.market.reason===null).length,plans:plans.filter(p=>!p.issues.length).length};
- return {cards,plans,controlsMatched:cards.filter(c=>c.reconciled).length,counts:countsOut,transactionAuthorized:false,independentlyVerified:false,finalValue:null};
+ return {cards,plans,radar:radar(cards),controlsMatched:cards.filter(c=>c.reconciled).length,counts:countsOut,transactionAuthorized:false,independentlyVerified:false,finalValue:null};
 }
 module.exports={template,inspectRoster,MAX_BYTES};
