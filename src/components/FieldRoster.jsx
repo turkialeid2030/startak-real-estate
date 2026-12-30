@@ -56,7 +56,7 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
  const show=v=>v==null?'—':new Intl.NumberFormat(en?'en-SA':'ar-SA',{maximumFractionDigits:2}).format(v);
  const reasons=keys=>keys.map(k=>n[k]??k).join(' · ');
  const head=typeof __STARTAK_BUILD_METADATA__==='undefined'?null:__STARTAK_BUILD_METADATA__.sourceCommit;
- return <details className="my-3 space-y-3 rounded border border-teal-700 p-3 text-xs leading-relaxed" data-field-roster="">
+ return <details className="my-3 space-y-3 rounded border border-teal-600 p-3 text-sm leading-relaxed" data-field-roster="">
   <summary className="font-bold">{t('مطابقة الأصول الـ٢٢ وأرض طيبة','Reconcile 22 properties and Taiba land')}</summary>
   <p>{t('أدخل الحالة والتاريخ أعلاه. استعد محفظة الدخل أو أضف أصولها قبل فحص السجل. تُلغى النتيجة إذا تغيّرت المحفظة.','Enter the case and date above. Restore or add income assets first. Changing the portfolio clears this review.')}</p>
   <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
@@ -75,7 +75,7 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
      <div className="rounded bg-slate-800 p-2" key={label}>{label}<b className="block text-sm text-teal-200"><bdi>{value}</bdi></b></div>)}
    </div>
    {r.cards.map(({slot,issues,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
-    <summary>{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
+    <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
     <p className="text-amber-200">{reasons(issues)}</p>
     <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
     {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}

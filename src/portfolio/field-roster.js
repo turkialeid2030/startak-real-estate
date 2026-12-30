@@ -14,7 +14,7 @@ function template(){
   identityChecked:false,rightsChecked:false,locationEvidence:null,useEvidence:null,incomeEvidence:null,
   annualExpensesEvidence:null,actualRef:null,valueRef:null,market:{location:null,right:null,sales:[]}});
  const plan=()=>({name:null,basis:null,method:null,months:null,delay:null,capacity:null,rate:null,occupancy:null,
-  works:null,reserve:null,expenses:null,exit:null,conflict:false});
+  works:null,reserve:null,expenses:null,exit:null,conflict:null});
  return {caseId:null,assets:Array.from({length:22},base),taiba:{...base(),kind:'land',first:1200,second:1000,
   discount:12,limit:null,scenarioSource:null},plans:Array.from({length:5},plan)};
 }

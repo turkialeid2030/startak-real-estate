@@ -35,6 +35,8 @@ for(const [k,v] of Object.entries({propertyRef:'SYNTH-PROPER\u00adTY-٢',title:'
  }
 }
 assert.equal(edit(x=>x.plans[0].conflict=true).counts.plans,4);
+assert.equal(template().plans[0].conflict,null);
+assert.equal(edit(x=>x.plans[0].conflict=template().plans[0].conflict).counts.plans,4);
 assert.equal(edit(x=>x.taiba.discount=0).counts.plans,0);
 assert.equal(edit(x=>x.taiba.market.sales[0].propertyRef=x.assets[0].propertyRef).cards[22].market.reason,'overlap');
 const base=marketReview(file.taiba);
