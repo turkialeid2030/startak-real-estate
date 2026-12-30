@@ -11,7 +11,8 @@ const {statement,reconcile}=require('./shared-statements');
 const {landStudy}=require('./portfolio-land');
 const {optimizeCapital,MAX_ASSETS}=require('./capital-allocation');
 const PROJECTS=['RENOVATE','REHAB','EXPAND','REDEVELOP'];
-const snapshots=new WeakSet();
+const {controls,checkIncome}=require('./field-evidence');
+const snapshots=new WeakMap();
 function check(ok,code='INPUT'){if(!ok)throw Error(code);}
 function safe(n){check(Number.isSafeInteger(n)&&Math.abs(n)<=1e14,'RANGE');return n;}
 const sum=(xs,f)=>xs.reduce((n,x)=>safe(n+safe(f(x))),0);
@@ -77,7 +78,7 @@ function captureAsset(items,out,report,rows,raw){
    flags:report.warnings.map(w=>w.code),dates:f.annual.map(y=>y.date),options,
    saleCost:f.assumptions.saleCostBps,sell:st.options.find(o=>o.code==='SELL')?.pv??null,
    excluded:st.held.map(v=>v.code)});
-  snapshots.add(snapshot);
+  snapshots.set(snapshot,freeze(controls(out,report.actual,matchedPartition(out))));
   validate([...items,snapshot]);
   return {status:'REVIEW',snapshot};
  }catch(e){return {status:'HOLD',field:e.message};}
@@ -195,6 +196,7 @@ function portfolioLinks(items){
  const statements=validate(items);
  const pending=new Set(statements.filter(s=>!s.complete).flatMap(s=>s.properties));
  return items.map(a=>({property:a.property,title:a.title,asOf:a.asOf,caseId:a.caseId,
+  reviewProof:proof=>checkIncome(proof,a,snapshots.get(a)),
   valueRef:a.valueRef,actualRef:a.actualRef,statementComplete:!pending.has(a.property)}));
 }
 module.exports={captureAsset,reviewPortfolio,portfolioLinks};

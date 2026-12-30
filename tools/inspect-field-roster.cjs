@@ -21,7 +21,8 @@ function run(){
  if(bytes>MAX_BYTES)throw Error();
  // Without separately entered case and date, no real-world binding is asserted.
  const review=inspectRoster(new TextDecoder('utf-8',{fatal:true}).decode(data.subarray(0,bytes)));
- return {head,scopeBound:false,counts:review.counts,slots:review.cards.map(({slot,issues})=>({slot,issues})),
+ return {head,scopeBound:false,counts:review.counts,controlsMatched:review.controlsMatched,
+  slots:review.cards.map(({slot,issues,proofGaps})=>({slot,issues,proofGaps})),
   alternatives:review.plans.map(({slot,issues})=>({slot,issues})),independentlyVerified:false,transactionAuthorized:false};
 }
 try{console.log(JSON.stringify(run(),null,2));}

@@ -79,3 +79,48 @@ villa.market.sales=villa.market.sales.map(({propertyRef,source,date,amount,area,
 assert.equal(marketReview(villa).count,0);
 assert.equal(marketReview(villa).indication,null);
 console.log('Synthetic roster, identity isolation, income links, villas and grouped sale sensitivity verified');
+
+// Matching references alone must never count as reconciliation.
+assert.equal(review.controlsMatched,0);
+assert.equal(beforeScope.controlsMatched,0);
+const fixture=property(1);
+fixture.raw.actual.expenses='150000.01';
+const exact=fixture.capture().snapshot;
+const {periodStart,bankRentStatement:bank,costs}=fixture.payload;
+const withProof=sample();
+const first=withProof.assets[0];
+first.proof={propertyRef:first.propertyRef,title:first.title,deedRef:'DEED-1',areaSqm:first.area,
+ recordedOn:scope.asOf,periodStart,asOf:scope.asOf,currency:'SAR',reviewRef:'REVIEW',bankRef:'BANK',costRef:'COSTS',
+ leases:fixture.rows.map(r=>({leaseId:r.leaseId,hash:r.leaseEvidenceHashSha256})),
+ entries:bank.entries.map(({reference,date,direction,amountMinor})=>({reference,date,direction,amountMinor})).reverse(),
+ ...bank.balances,costs};
+const compareProof=mutate=>{
+ const data=structuredClone(withProof);
+ mutate(data.assets[0].proof,data);
+ return inspect(data,[exact]);
+};
+const complete=compareProof(()=>{});
+assert.equal(complete.controlsMatched,1);
+assert.equal(complete.cards[0].reconciled,true);
+assert(!JSON.stringify(complete).includes('SYNTH-BANK'));
+assert(inspect(withProof,[items[0]]).cards[0].proofGaps.includes('expenseGap'));
+for(const [code,change] of [
+ ['deed',p=>p.areaSqm++],['deed',p=>p.recordedOn='2027-01-01'],
+ ['deed',p=>p.title='other'],['deed',(_,data)=>data.assets[1].proof={deedRef:'DEED-١'}],
+ ['period',p=>p.periodStart='2026-01-01'],['period',p=>p.reviewRef='bank'],
+ ['period',p=>p.currency='USD'],['contracts',p=>p.leases.pop()],
+ ['contracts',p=>p.leases[1]=p.leases[0]],['contracts',p=>p.leases[0].hash='OTHER'],
+ ['collections',p=>p.closingMinor++],['collections',p=>p.entries[0].date='2025-01-01'],
+ ['collections',p=>p.entries[0].direction='DEBIT'],
+ ['collections',p=>{p.entries[0].amountMinor++;p.entries[1].amountMinor--;}],
+ ['costs',p=>p.costs[0].kind='RESERVE'],['costs',p=>p.costs[1].leaseId=null],
+ ['costs',p=>{p.costs[0].amountMinor++;p.costs[1].amountMinor--;}],['costs',p=>p.costs=null]
+]){
+ const result=compareProof(change);
+ assert(result.cards[0].proofGaps.includes(code),code);
+ assert.equal(result.controlsMatched,0);
+ assert.equal(result.counts.incomeLinks,0);
+ assert.equal(result.counts.unlisted,1);
+ assert.equal(result.finalValue,null);
+}
+console.log('Deed, lease, bank movement and expense controls verified with synthetic inputs');

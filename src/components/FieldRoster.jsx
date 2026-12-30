@@ -3,6 +3,12 @@ const {inspectRoster,template,MAX_BYTES}=require('../portfolio/field-roster');
 const button='min-h-11 rounded border border-teal-700 px-3 py-2';
 function labels(t){
  return {
+  deed:t('مطابقة مرجع الصك والهوية والمساحة والتاريخ','Check deed, identity, area and date'),
+  period:t('توحيد الفترة والعملة وفصل مراجع المراجعة','Align period, currency and independent references'),
+  contracts:t('مطابقة العقود وبصماتها','Match lease IDs and hashes'),
+  collections:t('مطابقة التحصيل والرد والأرصدة','Match collections, refunds and balances'),
+  costs:t('مطابقة بنود التشغيل والاحتياطي','Match operating and reserve lines'),
+  expenseGap:t('فرق مصروفات التشغيل مع تقرير الفترة','Operating costs differ from period report'),
   caseId:t('مطابقة معرّف الحالة','Match case ID'),asOf:t('تاريخ القياس','Review date'),source:t('مرجع المصدر','Source'),
   sourceDate:t('تاريخ مصدر صالح حتى القياس','Source date by review'),propertyRef:t('معرّف العقار','Property ID'),
   title:t('معرّف الملكية','Title ID'),kind:t('نوع الأصل','Asset class'),use:t('الاستخدام','Use'),
@@ -70,15 +76,19 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
    <p>{t('المراجعة محلية. أرقام الصفوف تتبع ترتيب الملف. لا تثبت المراجع صحة المستند أو قيمة نهائية.','Local review in file order. References do not authenticate documents or establish final values.')}</p>
    <p>{t('نسخة الحساب','Build')} <bdi>{head?.slice(0,9)??'—'}</bdi></p>
    <div className="grid grid-cols-2 gap-2">
-    {[[t('هويات متطابقة','Identified'),c.identified+'/23'],[t('بيانات مكتملة','Complete records'),c.documented+'/23'],
+    {[[t('هويات متطابقة','Identified'),c.identified+'/23'],[t('مدخلات السجل المستوفاة','Roster inputs complete'),c.documented+'/23'],
      [t('أصول دخل مرتبطة','Linked income assets'),c.incomeLinks],[t('خارج السجل','Unlisted snapshots'),c.unlisted],
      [t('مقارنات اجتازت فحص التركز','Concentration checks clear'),c.marketChecks+'/23'],[t('بدائل محسوبة','Calculated plans'),c.plans+'/5']].map(([label,value])=>
      <div className="rounded bg-slate-800 p-2" key={label}>{label}<b className="block text-sm text-teal-200"><bdi>{value}</bdi></b></div>)}
    </div>
-   {r.cards.map(({slot,villa,issues,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
-    <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {issues.length?t('نواقص ','Gaps ')+issues.length:t('مكتمل حسابيًا','Inputs reconciled')}</summary>
+   <p data-controls-matched="">{t('مطابقة الصك وبنود الدخل عند انطباقها','Deed and applicable income controls matched')} <bdi>{r.controlsMatched}/23</bdi></p>
+   <p>{t('هذه مطابقة لمدخلات الملف مع السجلات المحلية. تبقى صحة المستندات والاعتماد للمراجعة المستقلة.','Checks compare supplied records with local snapshots. Document authenticity and approval require independent review.')}</p>
+   {r.cards.map(({slot,villa,issues,proofGaps,reconciled,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+    <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {reconciled?t('مطابقة حسابية','Controls matched'):t('نواقص ','Gaps ')+new Set([...issues,...proofGaps]).size}</summary>
     {villa&&<p data-villa-evidence="">{t('طابق الصك والعقد وعدد وحدات الفيلا والإيجار الشهري. يلزم فصل الأقساط عن الدخل وإثبات صفقات فلل مماثلة.','Reconcile title, lease, villa count and monthly rent. Separate instalments from income and document comparable villa sales.')}</p>}
     <p className="text-amber-200">{reasons(issues)}</p>
+    {proofGaps.some(k=>!issues.includes(k))&&<p data-proof-gaps="">{t('أدلة مطلوبة','Evidence needed')} · {reasons(proofGaps.filter(k=>!issues.includes(k)))}</p>}
+    {reconciled&&<p data-proof-matched="">{t('تطابقت بنود الفحص حسابيًا','Control lines match arithmetically')}</p>}
     <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
     {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}
     {m.ordinary!=null&&<p>{t('الوسيط / حسب المشروع / حسب اليوم بالريال','Median / project / day in SAR')} {show(m.ordinary)} / {show(m.byProject)} / {show(m.byDay)}</p>}

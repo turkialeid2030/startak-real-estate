@@ -4,6 +4,7 @@ const {roster,scenario}=require('../lifecycle/academy');
 const {marketReview,validProjectRef:valid}=require('../lifecycle/price-value-cost');
 const {key,dated}=require('../lifecycle/study-scope');
 const {portfolioLinks}=require('./asset-capital');
+const {checkDeed}=require('./field-evidence');
 const MAX_BYTES=4*1024*1024;
 const plain=v=>!!v&&typeof v==='object'&&!Array.isArray(v);
 const reference=v=>typeof v==='string'&&v.length<=160&&valid(v);
@@ -11,7 +12,7 @@ const issue=(list,name,ok)=>{if(!ok&&!list.includes(name))list.push(name);};
 function check(ok){if(!ok)throw Error('ROSTER');}
 function template(){
  const base=()=>({propertyRef:null,title:null,kind:null,use:null,source:null,sourceDate:null,asOf:null,area:null,
-  identityChecked:false,rightsChecked:false,locationEvidence:null,useEvidence:null,incomeEvidence:null,
+  proof:null,identityChecked:false,rightsChecked:false,locationEvidence:null,useEvidence:null,incomeEvidence:null,
   annualExpensesEvidence:null,actualRef:null,valueRef:null,market:{location:null,right:null,sales:[]}});
  const plan=()=>({name:null,basis:null,method:null,months:null,delay:null,capacity:null,rate:null,occupancy:null,
   works:null,reserve:null,expenses:null,exit:null,conflict:null});
@@ -67,6 +68,11 @@ function inspectRoster(text,scope,assets=[]){
   if(!id)continue;
   reserved.add(id);counts.set(id,(counts.get(id)??0)+1);
  }
+ const deedCounts=new Map();
+ for(const row of rows){
+  const id=key(row.proof?.deedRef);
+  if(id)deedCounts.set(id,(deedCounts.get(id)??0)+1);
+ }
  const claimed=new Set();
  const cards=rows.map((row,i)=>{
   const issues=[...common[i].issues];
@@ -86,25 +92,33 @@ function inspectRoster(text,scope,assets=[]){
   const linked=caseOk&&matches.length===1&&key(matches[0].property)===property&&key(matches[0].title)===title&&
    matches[0].caseId===scope?.caseId&&matches[0].asOf===row.asOf;
   issue(issues,'collision',!matches.length||(!isTaiba&&linked));
-  const identityClear=!issues.some(k=>['caseId','asOf','propertyRef','title','identityChecked','duplicate','collision'].includes(k));
+  const deed=checkDeed(row)&&deedCounts.get(key(row.proof.deedRef))===1;
+  if(row.proof!=null&&!deed)issues.push('deed');
+  const identityClear=!issues.some(k=>['caseId','asOf','propertyRef','title','identityChecked','duplicate','collision','deed'].includes(k));
   const market=issues.length?{reason:'scope',count:0}:assessMarket(row,reserved);
-  const income=!isTaiba&&(row.kind!=='land'||!!matches.length);
+  const income=!isTaiba&&(row.kind!=='land'||!!matches.length||reference(row.incomeEvidence)||
+   ['leases','entries','costs'].some(k=>row.proof?.[k]!=null));
   if(income){
    for(const k of ['incomeEvidence','annualExpensesEvidence','actualRef','valueRef'])issue(issues,k,reference(row[k]));
    issue(issues,'snapshot',linked);
    if(linked){
-    const a=matches[0];claimed.add(a);
+    const a=matches[0];
     issue(issues,'actualRef',key(row.actualRef)===key(a.actualRef));
     issue(issues,'valueRef',key(row.valueRef)===key(a.valueRef));
     issue(issues,'statement',a.statementComplete);
    }
   }
-  return {slot:i+1,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
+  const proofGaps=deed?[]:['deed'];
+  if(income)proofGaps.push(...(linked?matches[0].reviewProof(row.proof):['contracts','collections','costs']));
+  const reconciled=!issues.length&&!proofGaps.length;
+  if(row.proof!=null)for(const code of proofGaps)if(!issues.includes(code))issues.push(code);
+  if(income&&linked&&!issues.length)claimed.add(matches[0]);
+  return {slot:i+1,proofGaps,reconciled,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
  });
  const plans=landCases(input.taiba,input.plans,!cards[22].issues.length&&cards.every(c=>c.identityClear));
  const countsOut={identified:cards.filter(c=>c.identityClear).length,documented:cards.filter(c=>!c.issues.length).length,
   incomeLinks:cards.filter(c=>c.income&&c.linked&&!c.issues.length).length,unlisted:links.length-claimed.size,
   marketChecks:cards.filter(c=>c.market.reason===null).length,plans:plans.filter(p=>!p.issues.length).length};
- return {cards,plans,counts:countsOut,transactionAuthorized:false,independentlyVerified:false,finalValue:null};
+ return {cards,plans,controlsMatched:cards.filter(c=>c.reconciled).length,counts:countsOut,transactionAuthorized:false,independentlyVerified:false,finalValue:null};
 }
 module.exports={template,inspectRoster,MAX_BYTES};
