@@ -79,3 +79,47 @@ assert.equal(neg.limit,null);assert.ok(neg.dcf>0);
 const noExit=run((p,r,f)=>f.exit.potentialMinor=0).forecast.scenarios[0];
 assert.equal(noExit.dcf,null);assert.equal(noExit.limit,null);
 console.log('Multi-tenant synthetic coverage, allocation, arrears, vacancy, XIRR, DCF and halala boundary checks passed');
+
+// One deposit settles parts of two receipts. A second deposit covers
+// the remaining halala. Equal aggregate cash does not prove the links.
+{
+ function split(change=()=>{}){
+  return run(({bankRentStatement:{entries}})=>{
+   const [x,y]=entries;
+   const part=(ledgerEventId,amountMinor)=>({ledgerEventId,amountMinor});
+   x.allocations=[part(x.ledgerEventId,x.amountMinor-1),part(y.ledgerEventId,y.amountMinor)];
+   y.allocations=[part(x.ledgerEventId,1)];
+   x.amountMinor+=y.amountMinor-1;
+   y.amountMinor=1;
+   delete x.ledgerEventId;
+   delete y.ledgerEventId;
+   change(x,y,entries[2]);
+  });
+ }
+ const combined=split();
+ assert(combined.cash.matched);
+ assert.equal(combined.netCash,a.netCash);
+ const bank=require('../../src/income/multi-tenant-review').matchedPartition(combined);
+ const {checkIncome}=require('../../src/portfolio/field-evidence');
+ const verify=entries=>checkIncome({entries},{},{entries:bank.entries}).includes('collections');
+ const proof=structuredClone(bank.entries);
+ proof[0].allocations.reverse();
+ assert(!verify(proof));
+ proof[0].allocations[0].amountMinor++;
+ proof[0].allocations[1].amountMinor--;
+ assert(verify(proof));
+ delete proof[0].allocations;
+ assert(verify(proof));
+ for(const change of [
+  x=>x.allocations[0].amountMinor--,x=>x.allocations=null,x=>x.allocations=[],
+  x=>x.allocations[0].amountMinor=0,x=>x.ledgerEventId='RL1',
+  x=>{x.allocations[0].amountMinor++;x.allocations[1].amountMinor--;},
+  x=>x.allocations[1].ledgerEventId='RL1',x=>x.allocations[1].ledgerEventId='UNKNOWN',
+  (_,y)=>y.date='2026-10-30',(_,y)=>y.direction='DEBIT',
+  (_,y,z)=>y.allocations[0].ledgerEventId=z.ledgerEventId,(_,y)=>y.reference='synth-bank-l١'
+ ]){
+  const bad=split(change);
+  assert(bad.blockers.includes('COLLECTIONS'));
+  assert.equal(bad.netCash,null);
+ }
+}

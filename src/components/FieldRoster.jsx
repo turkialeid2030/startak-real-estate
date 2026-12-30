@@ -3,6 +3,8 @@ const {inspectRoster,template,MAX_BYTES}=require('../portfolio/field-roster');
 const button='min-h-11 rounded border border-teal-700 px-3 py-2';
 function labels(t){
  return {
+  registry:t('تعارض الهوية أو الصك السابق والحالي أو المخطط والقطعة. أوقف إسناد الدخل حتى المراجعة.','Identity, title history or parcel conflict. Hold income attribution for review.'),
+  sharedLease:t('راجع أطراف العقد المشترك وأساس التقسيم ونصيب كل أصل من الإيجار السنوي','Review shared lease participants, allocation basis and annual rent per asset'),
   deed:t('مطابقة مرجع الصك والهوية والمساحة والتاريخ','Check deed, identity, area and date'),
   period:t('توحيد الفترة والعملة وفصل مراجع المراجعة','Align period, currency and independent references'),
   contracts:t('مطابقة العقود وبصماتها','Match lease IDs and hashes'),

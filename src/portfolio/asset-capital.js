@@ -196,6 +196,7 @@ function portfolioLinks(items){
  const statements=validate(items);
  const pending=new Set(statements.filter(s=>!s.complete).flatMap(s=>s.properties));
  return items.map(a=>({property:a.property,title:a.title,asOf:a.asOf,caseId:a.caseId,
+  matchesRent:(hash,minor)=>a.leases.some(l=>l.hash===hash&&l.rent===minor),
   reviewProof:proof=>checkIncome(proof,a,snapshots.get(a)),
   valueRef:a.valueRef,actualRef:a.actualRef,statementComplete:!pending.has(a.property)}));
 }

@@ -45,7 +45,7 @@ function validateRows(rows,bank=false){
  check(Array.isArray(rows)&&rows.length<=500);
  const ids=new Set(),refs=new Set();
  for(const r of rows){
-  if(bank)only(r,['id','reference','date','direction','amountMinor','ledgerEventId']);
+  if(bank)only(r,['id','reference','date','direction','amountMinor','ledgerEventId','allocations']);
   else{
    check(Object.hasOwn(fields,r.type));
    only(r,['caseId','id','date','type','sourceRef','reviewRef',...fields[r.type]]);

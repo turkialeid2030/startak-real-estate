@@ -172,5 +172,5 @@ function reviewProperty(rows,result,asOfDate,text){
 module.exports={matchedAccount:out=>matchedAccounts.get(out)?.accountRef,
  matchedPartition:out=>{
   const bank=matchedAccounts.get(out);
-  return bank&&{...bank.balances,entries:bank.entries.map(({reference,amountMinor,direction,date})=>({reference,amountMinor,direction,date}))};
+  return bank&&{...bank.balances,entries:bank.entries.map(({reference,amountMinor,direction,date,allocations})=>({reference,amountMinor,direction,date,...(allocations?{allocations}:{})}))};
  },reviewProperty,propertyTemplate};

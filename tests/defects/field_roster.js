@@ -124,3 +124,56 @@ for(const [code,change] of [
  assert.equal(result.finalValue,null);
 }
 console.log('Deed, lease, bank movement and expense controls verified with synthetic inputs');
+
+function registry(p,priorTitle='PRIOR-1'){
+ Object.assign(p,{priorTitle,planRef:'PLAN-1',parcelRef:'LOT-1'});
+ p.registry={sourceRef:'REGISTER-1',currentTitle:p.title,propertyRef:p.propertyRef,
+  priorTitle,planRef:p.planRef,parcelRef:p.parcelRef,checkedOn:scope.asOf,areaSqm:p.areaSqm};
+}
+assert.equal(compareProof(p=>registry(p)).controlsMatched,1);
+for(const change of [
+ r=>r.areaSqm++,r=>r.checkedOn='2027-01-01',r=>r.currentTitle='OTHER',
+ r=>r.sourceRef='DEED-١',r=>r.priorTitle=r.currentTitle,r=>r.parcelRef='OTHER'
+]){
+ const result=compareProof(p=>{registry(p);change(p.registry);});
+ assert(result.cards[0].issues.includes('registry'));
+ assert.equal(result.counts.plans,0);
+ assert.equal(result.controlsMatched,0);
+}
+const crossed=compareProof((p,data)=>registry(p,data.assets[1].title));
+assert(crossed.cards.slice(0,2).every(c=>!c.identityClear&&c.issues.includes('registry')));
+assert(crossed.cards[2].identityClear);
+assert.equal(compareProof((p,d)=>d.assets[0].identityConflict=true).counts.incomeLinks,0);
+
+{
+ const other=property(2);
+ other.raw.actual.expenses='150000.01';
+ const pair=[exact,other.capture().snapshot];
+ const owners=structuredClone(withProof);
+ const second=owners.assets[1];
+ second.proof={...structuredClone(first.proof),propertyRef:second.propertyRef,title:second.title,
+  areaSqm:second.area,deedRef:'DEED-2',leases:other.rows.map(r=>({leaseId:r.leaseId,hash:r.leaseEvidenceHashSha256}))};
+ for(const {proof:p} of owners.assets.slice(0,2)){
+  p.sharedLeases=[{leaseId:p.leases[0].leaseId,contractRef:'MASTER',basisRef:'SCHEDULE',assetCount:2,
+   propertyRefs:owners.assets.slice(0,2).map(row=>row.propertyRef),
+   annualMinor:120000000,shareMinor:60000000}];
+ }
+ const result=inspect(owners,pair);
+ assert.equal(result.controlsMatched,2,JSON.stringify(result.cards.slice(0,2)));
+ assert(!JSON.stringify(result).includes('MASTER'));
+ for(const change of [
+  p=>p.shareMinor--,p=>p.assetCount=3,p=>p.annualMinor++,p=>p.leaseId='MISSING',
+  p=>p.basisRef='OTHER',p=>p.contractRef='OTHER',(_,a)=>a.identityConflict=true,
+  (_,a)=>delete a.proof.sharedLeases,
+  (_,a,b)=>{registry(a.proof);registry(b.proof,'PRIOR-2');},
+  (p,a,b)=>{p.shareMinor++;b.proof.sharedLeases[0].shareMinor--;}
+ ]){
+  const d=structuredClone(owners),[a,b]=d.assets;
+  change(a.proof.sharedLeases[0],a,b);
+  const result=inspect(d,pair);
+  assert.equal(result.controlsMatched,0,String(change));
+  assert.equal(result.counts.incomeLinks,0);
+  assert.equal(result.counts.unlisted,2);
+  assert(result.cards[2].identityClear);
+ }
+}
