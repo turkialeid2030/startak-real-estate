@@ -85,7 +85,7 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
   {state?.invalid&&<p role="alert">{t('راجع صيغة الملف وحجمه. يلزم ٢٢ أصلًا وأرض مستقلة وخمسة بدائل.','Check file format and size. Expected 22 assets, separate land and five alternatives.')}</p>}
   {r&&<section data-roster-result="" className="space-y-2">
    <p>{t('المراجعة محلية. أرقام الصفوف تتبع ترتيب الملف. لا تثبت المراجع صحة المستند أو قيمة نهائية.','Local review in file order. References do not authenticate documents or establish final values.')}</p>
-   <p>{t('نسخة الحساب','Build')} <bdi>{head?.slice(0,9)??'—'}</bdi></p>
+   <p>{t('نسخة الحساب','Build')} <bdi translate="no">{head?.slice(0,9)??'—'}</bdi></p>
    <div className="grid grid-cols-2 gap-2">
     {[[t('هويات متطابقة','Identified'),c.identified+'/23'],[t('مدخلات السجل المستوفاة','Roster inputs complete'),c.documented+'/23'],
      [t('أصول دخل مرتبطة','Linked income assets'),c.incomeLinks],[t('خارج السجل','Unlisted snapshots'),c.unlisted],
