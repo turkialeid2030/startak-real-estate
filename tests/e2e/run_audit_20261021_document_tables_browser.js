@@ -30,7 +30,7 @@ async function download(page,button){const pending=page.waitForEvent('download')
       // (which changes the browser's cache/network path). Preserve the remote
       // fallback for externally served previews and never relax their CSP.
       if(!preview.local)await context.route(BASE+'/?ownerView=advanced',async route=>{const response=await route.fetch(),headers=response.headers();if(!headers['content-security-policy'])headers['content-security-policy']=policy;await route.fulfill({response,headers});});
-      const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+      const navigation=await require('./document-preview-navigation').openDocumentPreview(page,BASE+'/?ownerView=advanced',preview.local,policy);
       if(preview.local)assert.equal(navigation?.headers()['content-security-policy'],policy,'local TLS response must enforce the unchanged production CSP');
       await expect(page.getByTestId('local-document-evidence-intake')).toBeVisible({timeout:30000});
       const caseId=`SYNTHETIC-TABLE-${name}-${width}`;
@@ -119,7 +119,7 @@ async function download(page,button){const pending=page.waitForEvent('download')
       await expect(page.getByTestId('document-table-result')).toHaveAttribute('data-status','AMBIGUOUS');checks++;
       await expect(page.getByTestId('table-cell-2-2').getByRole('button')).toBeDisabled();checks++;
       await page.getByTestId('table-rows').fill('90; 10');await page.getByTestId('table-build').click();await expect(page.getByTestId('table-error')).toHaveAttribute('data-code','TABLE_GRID_INVALID');checks++;
-      await restore(exported);await page.reload({waitUntil:'domcontentloaded'});await expect(page.getByTestId('document-tables')).toHaveCount(0);checks++;
+      await restore(exported);await page.reload({waitUntil:preview.local?'load':'domcontentloaded'});await expect(page.getByTestId('document-tables')).toHaveCount(0);checks++;
       await expect(page.getByTestId('document-case-id')).toBeVisible({timeout:15000});await page.getByTestId('document-case-id').fill(caseId);await upload();
       await expect(page.getByTestId('saved-evidence-journal')).toBeVisible();checks++;
       const reopened=await download(page,page.getByTestId('export-evidence-journal'));ok(reopened.recordHashSha256===journal.recordHashSha256,'selected cell source record survives browser page reload');

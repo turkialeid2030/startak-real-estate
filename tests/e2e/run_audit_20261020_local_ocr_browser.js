@@ -46,7 +46,7 @@ async function secureLoopbackPreview(header){
     await context.route(BASE+'/?ownerView=advanced',applyPolicy);
     await context.route(BASE+'/assets/ocr/**',applyPolicy);
    }
-   const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+   const navigation=await require('./document-preview-navigation').openDocumentPreview(page,BASE+'/?ownerView=advanced',localTlsPreview,header);
    ok(Boolean(navigation?.headers()['content-security-policy']),'navigation has enforced CSP');
    if(localTlsPreview)ok(navigation.headers()['content-security-policy']===header,'local TLS serves exact production CSP');
    const panel=page.getByTestId('local-document-evidence-intake');
