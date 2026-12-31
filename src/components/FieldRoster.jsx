@@ -15,6 +15,7 @@ function labels(t){
   movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
   fieldTrail:t('طابق الصك والقطعة والحق والعقود الموقعة وأصول السندات وفواتير التشغيل','Match the deed, parcel, rights, signed leases, original receipts and operating invoices'),
   leaseStatus:t('طابق المساحة والحق في التأجير وحالة كل عقد ووحداته خلال الفترة','Check area, leasing rights, contract status and units for this period'),
+  balanceCutoffs:t('طابق الذمم والمبالغ غير المخصصة والإيراد المؤجل أول الفترة وآخرها لكل عقد','Reconcile opening and closing receivables, unallocated cash and deferred rent by lease'),
   scheduleBinding:t('طابق الأقساط وصفحات العقد النافذ مع المطالبات وتخصيص السندات','Match active lease instalments and pages to charges and receipt allocations'),
   statementPeriod:t('طابق فترة كشف البنك وجميع حركاته وأرصدته مع سجل التحصيل','Reconcile the bank period, all movements and balances with the receipt register'),
   serviceReview:t('راجع فرق جدول الدفعات وأساس الأتعاب لكل سند','Resolve payment schedule and fee basis differences for each receipt'),
@@ -126,6 +127,12 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
         [t('التغير في الذمم','Change in receivables'),settlement.receivables],
         [t('التغير في المبالغ غير المخصصة','Change in unallocated cash'),settlement.advances],
         [t('صافي المطالبات','Net billings'),settlement.billed],
+        ...(settlement.cutoffs?[
+         [t('المؤجل أول الفترة','Opening deferred rent'),settlement.cutoffs.openingDeferred],
+         [t('المكتسب من المؤجل السابق','Released from opening balance'),settlement.cutoffs.released],
+         [t('التأجيل الجديد','New deferrals'),settlement.cutoffs.deferred],
+         [t('المؤجل آخر الفترة','Closing deferred rent'),settlement.cutoffs.closingDeferred]
+        ]:[]),
         [t('إيجار الفترة','Period rent'),settlement.rent],
         [t('الإيراد بعد التسوية','Reconciled revenue'),settlement.revenue],
         [t('مصروفات التشغيل','Operating expenses'),settlement.operating],

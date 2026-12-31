@@ -139,6 +139,11 @@ for(const mutate of [
    taxMinor:0,serviceMinor,grossMinor:e.amountMinor+serviceMinor,
    parts:[{allocationId:part.id,receiptId:part.receiptId,rentMinor:part.amountMinor,taxMinor:0,serviceMinor}]};
  });
+ trail.cutoffs={propertyRef:trail.propertyRef,accountRef:bank.accountRef,periodStart,asOf:trail.asOf,
+  openingRef:'OPENING-BOOK',closingRef:'CLOSING-BOOK',reviewRef:'BALANCE-REVIEW',
+  leases:fixture.rows.map(l=>({leaseId:l.leaseId,contractHash:l.leaseEvidenceHashSha256,sourceRef:'BOOK-'+l.leaseId,
+   opening:{outstandingMinor:0,unallocatedMinor:0,deferredMinor:0},
+   closing:{outstandingMinor:l.leaseId==='L2'?1000000:0,unallocatedMinor:0,deferredMinor:0}}))};
  const matched=incomeCard();
  assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1,scheduleRows:3},JSON.stringify(matched.issues));
  for(const [gap,changes] of Object.entries({
@@ -151,6 +156,11 @@ for(const mutate of [
    t=>t.statement.closingMinor++,t=>t.statement.creditMinor++,t=>t.statement.rows[0].amountMinor++,
    t=>delete t.statement.rows[3].reasonRef,t=>t.statement.rows[3].reference=t.statement.rows[0].reference,
    t=>t.statement.rows[0].kind='EXCLUDED',t=>t.statement.rows[3].date='2021-01-01'],
+  balanceCutoffs:[t=>delete t.cutoffs,t=>t.cutoffs.periodStart=t.asOf,t=>t.cutoffs.leases.pop(),
+   t=>t.cutoffs.leases[0].opening.outstandingMinor++,t=>t.cutoffs.leases[1].closing.unallocatedMinor++,
+   t=>t.cutoffs.leases[0].contractHash=hash('prior'),t=>t.cutoffs.openingRef=t.cutoffs.closingRef,
+   t=>t.cutoffs.leases[0].closing.deferredMinor++,t=>t.cutoffs.leases.reverse()[0].leaseId=t.cutoffs.leases[1].leaseId,
+   t=>{t.cutoffs.leases[0].closing.outstandingMinor++;t.cutoffs.leases[1].closing.outstandingMinor--;}],
   scheduleBinding:[t=>delete t.schedule,t=>t.schedule.pop(),t=>t.schedule[0].contractHash=hash('previous'),
    t=>t.schedule[0].dueDate='2026-10-02',t=>t.schedule[0].page=0,t=>t.schedule[0].periodEndExclusive=t.asOf,
    t=>t.schedule[0].reference=t.schedule[1].reference,t=>t.schedule[0].grossMinor++,
@@ -229,4 +239,38 @@ console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, 
  land.incomeReviewRequired=true;
  assert(checkLand().income&&checkLand().proofGaps.includes('settlement'));
  assert(!checkLand().reconciled);
+}
+
+// Equal opening and closing balances must not cancel the evidence for either leg.
+{
+ const {reconcileCutoffs}=require('../../src/portfolio/income-cutoffs');
+ const zero={outstandingMinor:0,unallocatedMinor:0};
+ const term={leaseId:'LEASE',hash:'SYNTH-CONTRACT',opening:zero,closing:zero,cash:120000,rent:120000,
+  segments:[{start:'2025-01-01',through:'2027-12-31',annualMinor:120000}]};
+ const dates=['2025-09-01','2026-03-01','2026-09-01','2027-03-01'];
+ const charges=dates.slice(0,3).map((date,i)=>({id:'C'+i,date,leaseId:term.leaseId,amountMinor:60000,
+  periodStart:date,periodEndExclusive:dates[i+1],creditedMinor:0}));
+ const c={terms:[term],charges};
+ const balances={...zero,deferredMinor:20000};
+ const p={propertyRef:'TEST',periodStart:'2026-01-01',asOf:'2026-12-31',
+  fieldTrail:{cutoffs:{periodStart:'2026-01-01',asOf:'2026-12-31',propertyRef:'TEST',accountRef:'RENT',
+   openingRef:'OPEN',closingRef:'CLOSE',reviewRef:'REVIEW',leases:[{leaseId:'LEASE',contractHash:term.hash,
+    sourceRef:'BOOK',opening:balances,closing:balances}]}},
+  settlement:{accountRef:'RENT',adjustments:[{kind:'RELEASED',chargeId:'C0',leaseId:'LEASE',amountMinor:20000},
+   {kind:'DEFERRED',chargeId:'C2',leaseId:'LEASE',amountMinor:20000}]}};
+ const run=(data,controls)=>reconcileCutoffs(data,controls,()=>{});
+ assert.deepEqual(run(p,c),{openingDeferred:20000,released:20000,deferred:20000,closingDeferred:20000});
+ for(const mutate of [
+  (a,b)=>a.settlement.adjustments.splice(0),
+  (a,b)=>a.settlement.adjustments.reverse()[0].chargeId='C1',
+  (a,b)=>a.settlement.adjustments[1].leaseId='OTHER',
+  (a,b)=>a.settlement.adjustments.forEach(x=>x.amountMinor++),
+  (a,b)=>b.charges[0].creditedMinor=1,
+  (a,b)=>b.charges[2].amountMinor++,
+  (a,b)=>b.terms[0].segments[0].through='2026-12-31'
+ ]){
+  const data=structuredClone(p),controls=structuredClone(c);
+  mutate(data,controls);assert.throws(()=>run(data,controls));
+ }
+ console.log('Synthetic equal carry-over: both movements required, mismatched lease, timing and amount held');
 }

@@ -1,4 +1,5 @@
 'use strict';
+const {reconcileCutoffs}=require('./income-cutoffs');
 const {key,dated}=require('../lifecycle/study-scope');
 const {validProjectRef}=require('../lifecycle/price-value-cost');
 const record=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -114,7 +115,7 @@ function checkSchedule(p,c,claim){
  const allocations=new Map(c.allocations.filter(x=>receipts.has(x.receiptId)).map(x=>[x.id,x]));
  const referenced=new Set([...allocations.values()].map(a=>a.chargeId));
  const pending=new Map(c.charges.filter(x=>referenced.has(x.id)||x.date>=p.periodStart||
-  (x.periodStart<=p.asOf&&x.periodEndExclusive>p.periodStart)).map(x=>[x.id,x]));
+  x.periodEndExclusive>p.periodStart).map(x=>[x.id,x]));
  check(Array.isArray(rows)&&rows.length>0&&rows.length===pending.size);
  const positions=new Set();
  for(const row of rows){
@@ -259,13 +260,19 @@ function reconcileOperatingIncome(proof,snapshot,c){
     default:check(false);
    }
   }
+  let cutoffs;
+  if(trail){
+   gap='balanceCutoffs';
+   cutoffs=reconcileCutoffs(proof,c,claim);
+   gap='revenueGap';
+  }
   const revenue=add(rent,revenueChange);
   check(rent===c.periodRent&&revenue===c.periodRevenue);
   gap='expenseGap';
   const noi=add(revenue,-c.operating);
   check(c.expensesAgree&&noi===snapshot.actual);
   return {net,receivables,advances,billed,rent,revenue,operating:c.operating,noi,
-   movements:lines.length,...(trail?{trail}:{}),independentlyVerified:false,postingAuthorized:false};
+   movements:lines.length,...(trail?{trail,cutoffs}:{}),independentlyVerified:false,postingAuthorized:false};
  }catch{return {gap};}
 }
 module.exports={reconcileOperatingIncome};
