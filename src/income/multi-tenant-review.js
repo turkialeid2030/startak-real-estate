@@ -1,5 +1,5 @@
 'use strict';
-const matchedAccounts=new WeakMap();
+const matchedAccounts=new WeakMap(),periodSchedules=new WeakMap();
 const {assertPlainJson}=require('../validation/plain-json-boundary');
 const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {toHalalas}=require('../validation/governed-sar-halala');
@@ -101,9 +101,19 @@ function collections(data,rows,asOfDate,period){
    overdue:charges.length?sum(charges.filter(x=>x.overdueDays>0).map(x=>x.outstandingMinor)):null};
  });
  const complete=totals.every(r=>r.cash!==null&&r.outstanding!==null);
- return {totals,bank,matched:bank==='MOVEMENTS_AND_BALANCES'&&complete,
+ const result={totals,bank,matched:bank==='MOVEMENTS_AND_BALANCES'&&complete,
   cash:complete?sum(totals.map(r=>r.cash)):null,overdue:totals.every(r=>r.overdue!=null)?sum(totals.map(r=>r.overdue)):null,
   opening:bridge.openingMinor,closing:bridge.closingMinor,sourceRef:bankRentStatement?.sourceRef};
+ if(result.matched){
+  const reversed=new Set(ledger.reversedIds);
+  periodSchedules.set(result,{
+   charges:ledger.chargeRows.map(({id,leaseId,reference,date,dueDate,periodStart,periodEndExclusive,amountMinor})=>
+    ({id,leaseId,reference,date,dueDate,periodStart,periodEndExclusive,amountMinor})),
+   allocations:receivablesLedger.events.filter(e=>e.type==='ALLOCATION'&&!reversed.has(e.id))
+    .map(({id,receiptId,chargeId,amountMinor})=>({id,receiptId,chargeId,amountMinor}))
+  });
+ }
+ return result;
 }
 function reviewProperty(rows,result,asOfDate,text){
  const out={status:'IDENTITY',lines:[],blockers:[],forecast:null,transactionAuthorized:false,
@@ -161,7 +171,7 @@ function reviewProperty(rows,result,asOfDate,text){
   const largest=[...tenants].sort((a,b)=>b[1]-a[1])[0];
   Object.assign(out,{status:'REVIEW',identity:expected,period,sourceRef:data.sourceRef,reviewRef:data.reviewRef,lines,costs,cash,rents,income,netCash,
    largestTenant:largest[0],largestRent:largest[1],vacancyArea:(total-occupied)/1e6});
-  if(cash?.matched)matchedAccounts.set(out,{...data.bankRentStatement,
+  if(cash?.matched)matchedAccounts.set(out,{...data.bankRentStatement,...periodSchedules.get(cash),
    terms:ordered.map(r=>({leaseId:r.leaseId,unitRef:r.unitRef,start:r.start,expiry:r.expiry,hash:r.leaseEvidenceHashSha256})),
    receipts:data.receivablesLedger.events.filter(e=>e.type==='RECEIPT')
     .map(({id,leaseId,reference,date,amountMinor,sourceRef})=>({id,leaseId,reference,date,amountMinor,sourceRef}))});
@@ -175,7 +185,8 @@ function reviewProperty(rows,result,asOfDate,text){
 module.exports={matchedAccount:out=>matchedAccounts.get(out)?.accountRef,
  matchedPartition:out=>{
   const bank=matchedAccounts.get(out);
-  return bank&&{...bank.balances,terms:bank.terms.map(v=>({...v})),receipts:bank.receipts.map(v=>({...v})),statementRef:bank.sourceRef,statementReviewer:bank.reviewRef,
+  return bank&&{...bank.balances,charges:bank.charges.map(v=>({...v})),allocations:bank.allocations.map(v=>({...v})),
+   terms:bank.terms.map(v=>({...v})),receipts:bank.receipts.map(v=>({...v})),statementRef:bank.sourceRef,statementReviewer:bank.reviewRef,
    entries:bank.entries.map(({reference,amountMinor,direction,date,ledgerEventId,allocations})=>
     ({reference,amountMinor,direction,date,...(allocations?{allocations}:{ledgerEventId})}))};
  },reviewProperty,propertyTemplate};

@@ -122,6 +122,7 @@ function inspectRoster(text,scope,assets=[]){
    if(fieldRequired){
     if(!row.proof?.fieldTrail?.register)proofGaps.push('leaseStatus');
     if(!row.proof?.fieldTrail?.statement)proofGaps.push('statementPeriod');
+    if(!row.proof?.fieldTrail?.schedule?.length)proofGaps.push('scheduleBinding');
    }
    if(!row.proof?.settlement)proofGaps.push('settlement');
    else if(linked&&matches[0].statementComplete){

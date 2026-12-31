@@ -105,6 +105,47 @@ function checkRegister(p,c,claim){
  return {records:ids.size,active:active.size};
 }
 
+// Only compare schedule rows to the immutable charge and allocation records.
+// A service credit can be negative. Neither tax nor services are rental income.
+function checkSchedule(p,c,claim){
+ const f=p.fieldTrail,rows=f.schedule;
+ const active=new Map(f.register.contracts.filter(x=>x.status==='ACTIVE').map(x=>[x.leaseId,x]));
+ const receipts=new Map(f.receipts.map(r=>[r.id,r.amountMinor]));
+ const allocations=new Map(c.allocations.filter(x=>receipts.has(x.receiptId)).map(x=>[x.id,x]));
+ const referenced=new Set([...allocations.values()].map(a=>a.chargeId));
+ const pending=new Map(c.charges.filter(x=>referenced.has(x.id)||x.date>=p.periodStart||
+  (x.periodStart<=p.asOf&&x.periodEndExclusive>p.periodStart)).map(x=>[x.id,x]));
+ check(Array.isArray(rows)&&rows.length>0&&rows.length===pending.size);
+ const positions=new Set();
+ for(const row of rows){
+  const charge=pending.get(row.chargeId),lease=active.get(row.leaseId);
+  check(charge&&lease&&row.leaseId===charge.leaseId&&row.contractHash===lease.hash&&
+   row.dueDate===charge.dueDate&&row.periodStart===charge.periodStart&&row.periodEndExclusive===charge.periodEndExclusive&&
+   row.reference===charge.reference&&minor(row.page)>0&&minor(row.installment)>0);
+  const position=JSON.stringify([lease.leaseId,row.installment]);
+  check(!positions.has(position));positions.add(position);pending.delete(row.chargeId);
+  claim(row.sourceRef);
+  check(minor(row.rentMinor)===charge.amountMinor&&minor(row.taxMinor)>=0&&
+   add(add(row.rentMinor,row.taxMinor),row.serviceMinor)===minor(row.grossMinor)&&row.grossMinor>0);
+  check(Array.isArray(row.parts)&&row.parts.length<=allocations.size);
+  let paid=0,tax=0,service=0;
+  for(const part of row.parts){
+   const a=allocations.get(part.allocationId);
+   check(a&&a.chargeId===row.chargeId&&a.receiptId===part.receiptId&&a.amountMinor===part.rentMinor);
+   allocations.delete(part.allocationId);
+   check(minor(part.taxMinor)>=0&&minor(part.serviceMinor)===Math.sign(row.serviceMinor)*Math.abs(part.serviceMinor));
+   paid=add(paid,a.amountMinor);tax=add(tax,part.taxMinor);service=add(service,part.serviceMinor);
+   receipts.set(a.receiptId,add(receipts.get(a.receiptId),add(part.taxMinor,part.serviceMinor)));
+  }
+  check(paid<=row.rentMinor&&tax<=row.taxMinor&&Math.abs(service)<=Math.abs(row.serviceMinor));
+  if(paid===row.rentMinor)check(tax===row.taxMinor&&service===row.serviceMinor);
+  else if(row.taxMinor||row.serviceMinor)claim(row.balanceReviewRef);
+ }
+ check(!pending.size&&!allocations.size);
+ for(const receipt of f.receipts)check(receipt.scheduledMinor===receipts.get(receipt.id));
+ return rows.length;
+}
+
 // Compare the full statement with the rental subset. Unrelated entries need
 // their own classification and must never enter the rent or NOI calculation.
 function checkStatement(p,s,c,claim){
@@ -198,6 +239,8 @@ function reconcileOperatingIncome(proof,snapshot,c){
     claim(d.sourceRef);claim(d.resolutionRef);differences++;
    }
    trail.differences=differences;
+   gap='scheduleBinding';
+   trail.scheduleRows=checkSchedule(proof,c,claim);
   }
   gap='revenueGap';
   const receivables=add(c.closingAR.outstandingMinor,-c.openingAR.outstandingMinor);

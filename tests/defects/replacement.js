@@ -129,8 +129,18 @@ for(const mutate of [
  for(const item of trail.receipts)item.scheduledMinor=item.feeBasisMinor=item.amountMinor;
  trail.receipts[0].scheduledMinor+=100;
  trail.receipts[0].difference={status:'RESOLVED',scheduleDeltaMinor:100,feeBasisDeltaMinor:0,sourceRef:'SERVICE-A',resolutionRef:'SERVICE-B'};
+ const events=fixture.payload.receivablesLedger.events;
+ trail.schedule=events.filter(e=>e.type==='CHARGE').map((e,i)=>{
+  const part=events.find(v=>v.type==='ALLOCATION'&&v.chargeId===e.id);
+  const serviceMinor=i===0?100:0;
+  return {chargeId:e.id,leaseId:e.leaseId,reference:e.reference,contractHash:reg.contracts[i].hash,
+   page:2,installment:1,sourceRef:'SIGNED-SCHEDULE-'+i,periodStart:e.periodStart,
+   periodEndExclusive:e.periodEndExclusive,dueDate:e.dueDate,rentMinor:e.amountMinor,
+   taxMinor:0,serviceMinor,grossMinor:e.amountMinor+serviceMinor,
+   parts:[{allocationId:part.id,receiptId:part.receiptId,rentMinor:part.amountMinor,taxMinor:0,serviceMinor}]};
+ });
  const matched=incomeCard();
- assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1},JSON.stringify(matched.issues));
+ assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1,scheduleRows:3},JSON.stringify(matched.issues));
  for(const [gap,changes] of Object.entries({
   leaseStatus:[t=>delete t.register,t=>t.register.contracts.pop(),t=>t.register.rightToLease=false,
    t=>t.register.areaSqm++,t=>t.register.contracts[0].hash='other',t=>t.register.contracts[0].unitRef='other',
@@ -141,6 +151,14 @@ for(const mutate of [
    t=>t.statement.closingMinor++,t=>t.statement.creditMinor++,t=>t.statement.rows[0].amountMinor++,
    t=>delete t.statement.rows[3].reasonRef,t=>t.statement.rows[3].reference=t.statement.rows[0].reference,
    t=>t.statement.rows[0].kind='EXCLUDED',t=>t.statement.rows[3].date='2021-01-01'],
+  scheduleBinding:[t=>delete t.schedule,t=>t.schedule.pop(),t=>t.schedule[0].contractHash=hash('previous'),
+   t=>t.schedule[0].dueDate='2026-10-02',t=>t.schedule[0].page=0,t=>t.schedule[0].periodEndExclusive=t.asOf,
+   t=>t.schedule[0].reference=t.schedule[1].reference,t=>t.schedule[0].grossMinor++,
+   t=>t.schedule[0].rentMinor++,t=>t.schedule[0].taxMinor--,t=>t.schedule[0].parts.pop(),
+   t=>t.schedule[0].parts[0].receiptId=t.schedule[1].parts[0].receiptId,
+   t=>t.schedule[0].parts[0].serviceMinor--,t=>t.schedule[1].parts[0].rentMinor++,
+   t=>t.schedule[1].parts[0].allocationId=t.schedule[0].parts[0].allocationId,
+   t=>{t.receipts[0].scheduledMinor--;t.receipts[0].difference.scheduleDeltaMinor--; }],
   serviceReview:[t=>delete t.receipts[0].difference,t=>delete t.receipts[1].feeBasisMinor,
    t=>t.receipts[0].scheduledMinor++,t=>t.receipts[0].difference.status='OPEN',
    t=>t.receipts[0].difference.scheduleDeltaMinor=-100,t=>t.receipts[1].feeBasisMinor--]
@@ -151,6 +169,13 @@ for(const mutate of [
    assert(!card.reconciled&&!card.settlement&&!card.replacement.productivity&&card.issues.includes(gap),String(change));
   }
  }
+ // A signed credit must reduce the gross schedule, never rental income.
+ const credit=r.proof.fieldTrail=structuredClone(trail);
+ credit.schedule[0].parts[0].serviceMinor=credit.schedule[0].serviceMinor=-900;
+ credit.schedule[0].grossMinor=credit.schedule[0].rentMinor-900;
+ credit.receipts[0].scheduledMinor=credit.receipts[0].amountMinor-900;
+ credit.receipts[0].difference.scheduleDeltaMinor=-900;
+ assert.equal(incomeCard().settlement?.noi,matched.settlement.noi);
  assert(!JSON.stringify(matched).includes(trail.statementSha256));
  for(const change of [
   t=>t.title='ANOTHER',t=>t.areaSqm++,t=>t.contracts[0].propertyRef='OTHER',t=>t.contracts[0].hash='bad',
