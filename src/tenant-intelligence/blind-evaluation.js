@@ -1,7 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
-const { assessTenant, TENANT_RESULT_STATUS } = require('./index');
+const { assessTenant, TENANT_RESULT_STATUS, getLeaseCalibrationReadiness } = require('./index');
 const PREDICTIVE = new Set([
   TENANT_RESULT_STATUS.TENANT_ANALYTICAL_FAVOURABLE,
   TENANT_RESULT_STATUS.TENANT_ANALYTICAL_CONDITIONAL,
@@ -61,6 +61,11 @@ function qualifyHoldout({ cases, excludedGroups, excludedTenants, frozenPolicyHa
 // Run only after structural admission. The existing engine is invoked
 // without labels. Abstentions and errors remain in the fixed denominator.
 function predictHoldout(manifest) {
+  const calibration = getLeaseCalibrationReadiness();
+  if (!calibration.predictiveReady) {
+    return {predictionReady:false,eligible:false,errors:[calibration.reason],
+      independentlyVerified:false,accuracy:null,calibration};
+  }
   const admission = qualifyHoldout(manifest);
   if (!admission.eligible) return admission;
   const predictions = manifest.cases.map(c=>{
@@ -78,6 +83,8 @@ function predictHoldout(manifest) {
 // Custodian must preserve the prediction hash outside this process before
 // revealing the reference. Passing counts never certify external provenance.
 function scoreHoldout(run, sealedPredictionHash, reference) {
+  if (!getLeaseCalibrationReadiness().predictiveReady)
+    throw new Error('COMMITMENT_OR_COUNT_MISMATCH: OWNER_CALIBRATION_REQUIRED');
   if (!run?.eligible || !Array.isArray(run.predictions) || run.predictions.length!==100 ||
       !token(sealedPredictionHash) || sealedPredictionHash!==digest(run.predictions) ||
       run.predictionsHash!==sealedPredictionHash ||
