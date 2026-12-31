@@ -162,6 +162,7 @@ function reviewProperty(rows,result,asOfDate,text){
   Object.assign(out,{status:'REVIEW',identity:expected,period,sourceRef:data.sourceRef,reviewRef:data.reviewRef,lines,costs,cash,rents,income,netCash,
    largestTenant:largest[0],largestRent:largest[1],vacancyArea:(total-occupied)/1e6});
   if(cash?.matched)matchedAccounts.set(out,{...data.bankRentStatement,
+   terms:ordered.map(r=>({leaseId:r.leaseId,unitRef:r.unitRef,start:r.start,expiry:r.expiry,hash:r.leaseEvidenceHashSha256})),
    receipts:data.receivablesLedger.events.filter(e=>e.type==='RECEIPT')
     .map(({id,leaseId,reference,date,amountMinor,sourceRef})=>({id,leaseId,reference,date,amountMinor,sourceRef}))});
   if(!out.blockers.length){
@@ -174,7 +175,7 @@ function reviewProperty(rows,result,asOfDate,text){
 module.exports={matchedAccount:out=>matchedAccounts.get(out)?.accountRef,
  matchedPartition:out=>{
   const bank=matchedAccounts.get(out);
-  return bank&&{...bank.balances,receipts:bank.receipts.map(v=>({...v})),statementRef:bank.sourceRef,statementReviewer:bank.reviewRef,
+  return bank&&{...bank.balances,terms:bank.terms.map(v=>({...v})),receipts:bank.receipts.map(v=>({...v})),statementRef:bank.sourceRef,statementReviewer:bank.reviewRef,
    entries:bank.entries.map(({reference,amountMinor,direction,date,ledgerEventId,allocations})=>
     ({reference,amountMinor,direction,date,...(allocations?{allocations}:{ledgerEventId})}))};
  },reviewProperty,propertyTemplate};

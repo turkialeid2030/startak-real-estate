@@ -14,6 +14,9 @@ function labels(t){
   settlement:t('أرفق تسوية الدخل وأغلق الاستثناءات بمراجع مستقلة','Supply the income reconciliation and document all exceptions'),
   movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
   fieldTrail:t('طابق الصك والقطعة والحق والعقود الموقعة وأصول السندات وفواتير التشغيل','Match the deed, parcel, rights, signed leases, original receipts and operating invoices'),
+  leaseStatus:t('طابق المساحة والحق في التأجير وحالة كل عقد ووحداته خلال الفترة','Check area, leasing rights, contract status and units for this period'),
+  statementPeriod:t('طابق فترة كشف البنك وجميع حركاته وأرصدته مع سجل التحصيل','Reconcile the bank period, all movements and balances with the receipt register'),
+  serviceReview:t('راجع فرق جدول الدفعات وأساس الأتعاب لكل سند','Resolve payment schedule and fee basis differences for each receipt'),
   provisionalIncome:t('استبدل إشارة البحث بدليل الدخل بعد التحقق','Verify the lead and supply the income evidence'),
   revenueGap:t('طابق الإيراد المستحق مع العقود والتحصيل والتسويات','Reconcile earned revenue with contracts, cash and adjustments'),
   expenseGap:t('فرق مصروفات التشغيل مع تقرير الفترة','Operating costs differ from period report'),
@@ -110,6 +113,11 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
      <b>{t('تسوية صافي الدخل التشغيلي بالريال','Operating income reconciliation in SAR')}</b>
      {settlement.trail&&<p data-field-trail="">
       {t('سندات مطابقة حسابيًا','Receipts reconciled')} {show(settlement.trail.receipts)} · {t('بنود مصروفات التشغيل','Operating cost lines')} {show(settlement.trail.expenseLines)}
+      <span className="block" data-period-review="">
+       {t('العقود النافذة وفق السجل','Active leases per register')} {show(settlement.trail.register.active)} / {show(settlement.trail.register.records)}
+       {' · '}{t('حركات الكشف','Statement rows')} {show(settlement.trail.statementRows)}
+       {' · '}{t('فروق موثّقة','Documented differences')} {show(settlement.trail.differences)}
+      </span>
      </p>}
      <dl className="grid grid-cols-2 gap-2">
       {[[t('صافي التحصيل بعد الرد','Net receipts after refunds'),settlement.net],

@@ -64,6 +64,76 @@ function checkFieldTrail(p,c,claim){
  return {receipts:allocated.size,expenseLines:operating.length};
 }
 
+// A sealed copy is not proof that the lease is still effective. Cover every
+// ledger lease exactly once, and require a disposition for superseded copies.
+function checkRegister(p,c,claim){
+ const f=p.fieldTrail,r=f.register;
+ check(record(r)&&r.propertyRef===p.propertyRef&&r.title===p.title&&r.asOf===p.asOf&&
+  r.deedSha256===f.deedSha256&&r.parcelRef===f.parcelRef&&r.planRef===f.planRef&&
+  r.rightsRef===f.rightsRef&&r.areaSqm===p.areaSqm&&r.rightToLease===true);
+ claim(r.extractRef);claim(r.reviewRef);
+ check(Array.isArray(r.contracts)&&r.contracts.length===r.recordCount&&r.recordCount<=500);
+ const pending=new Map(c.terms.map(t=>[t.leaseId,t]));
+ const ids=new Set(),units=new Set(),active=new Map();
+ for(const row of r.contracts){
+  check(record(row)&&ref(row.leaseId)&&!ids.has(key(row.leaseId))&&row.title===p.title&&
+   dated(row.start)&&dated(row.expiry)&&row.start<=row.expiry);
+  ids.add(key(row.leaseId));claim(row.statusRef);
+  if(row.status==='NOT_EFFECTIVE'){
+   check(!pending.has(row.leaseId)&&dated(row.disposedOn)&&row.disposedOn<=p.asOf);
+   claim(row.dispositionRef);
+   continue;
+  }
+  if(row.status==='ENDED'){
+   check(!pending.has(row.leaseId)&&dated(row.endedOn)&&row.endedOn>=row.start&&
+    row.endedOn<=row.expiry&&row.endedOn<p.periodStart);
+   claim(row.dispositionRef);
+   continue;
+  }
+  const term=pending.get(row.leaseId);
+  check(row.status==='ACTIVE'&&term&&term.unitRef===row.unitRef&&ref(row.unitRef)&&!units.has(key(row.unitRef))&&
+   term.start===row.start&&term.expiry===row.expiry&&row.start<=p.periodStart&&row.expiry>=p.asOf&&
+   row.hash===term.hash&&dated(row.sealedOn)&&row.sealedOn<=p.asOf);
+  units.add(key(row.unitRef));active.set(row.leaseId,row);
+  pending.delete(row.leaseId);
+ }
+ check(!pending.size&&active.size>0);
+ for(const receipt of f.receipts){
+  const lease=active.get(receipt.leaseId);
+  check(lease&&lease.start<=receipt.date&&receipt.date<=lease.expiry);
+ }
+ return {records:ids.size,active:active.size};
+}
+
+// Compare the full statement with the rental subset. Unrelated entries need
+// their own classification and must never enter the rent or NOI calculation.
+function checkStatement(p,s,c,claim){
+ const f=p.fieldTrail,b=f.statement;
+ check(record(b)&&b.statementSha256===f.statementSha256&&b.sourceRef===s.statementRef&&
+  b.accountRef===s.accountRef&&b.currency==='SAR'&&b.periodStart===p.periodStart&&b.asOf===p.asOf);
+ claim(b.reviewRef);
+ check(Array.isArray(b.rows)&&b.rows.length===b.rowCount&&b.rowCount<=5000);
+ const entries=new Map(c.entries.map(e=>[key(e.reference),e])),seen=new Set();
+ let credit=0,debit=0;
+ for(const line of b.rows){
+  check(record(line)&&ref(line.reference)&&!seen.has(key(line.reference))&&
+   dated(line.date)&&line.date>=b.periodStart&&line.date<=b.asOf&&minor(line.amountMinor)>0);
+  seen.add(key(line.reference));
+  if(line.direction==='CREDIT')credit=add(credit,line.amountMinor);
+  else{check(line.direction==='DEBIT');debit=add(debit,line.amountMinor);}
+  const entry=entries.get(key(line.reference));
+  if(!entry){
+   check(line.kind==='EXCLUDED');claim(line.reasonRef);
+   continue;
+  }
+  check(line.kind==='RENT'&&entry.date===line.date&&entry.amountMinor===line.amountMinor&&entry.direction===line.direction);
+  entries.delete(key(line.reference));
+ }
+ check(!entries.size&&credit===b.creditMinor&&debit===b.debitMinor&&
+  add(add(minor(b.openingMinor),credit),-debit)===minor(b.closingMinor));
+ return b.rowCount;
+}
+
 // A reconciliation is never an instruction to move money or certify ownership.
 // Rebuild receivables and cash from the live packet; ignore no unexplained plug.
 function reconcileOperatingIncome(proof,snapshot,c){
@@ -111,6 +181,24 @@ function reconcileOperatingIncome(proof,snapshot,c){
   check(!actual.size&&net===snapshot.cash&&add(c.opening,net)===c.closing);
   gap='fieldTrail';
   const trail=proof.fieldTrail===undefined?null:checkFieldTrail(proof,c,claim);
+  if(trail){
+   gap='leaseStatus';
+   trail.register=checkRegister(proof,c,claim);
+   gap='statementPeriod';
+   trail.statementRows=checkStatement(proof,s,c,claim);
+   gap='serviceReview';
+   let differences=0;
+   for(const receipt of proof.fieldTrail.receipts){
+    const {scheduledMinor,feeBasisMinor}=receipt;
+    check(minor(scheduledMinor)>=0&&minor(feeBasisMinor)>=0);
+    if(scheduledMinor===receipt.amountMinor&&feeBasisMinor===receipt.amountMinor)continue;
+    const d=receipt.difference;
+    check(record(d)&&d.status==='RESOLVED'&&d.scheduleDeltaMinor===scheduledMinor-receipt.amountMinor&&
+     d.feeBasisDeltaMinor===feeBasisMinor-receipt.amountMinor);
+    claim(d.sourceRef);claim(d.resolutionRef);differences++;
+   }
+   trail.differences=differences;
+  }
   gap='revenueGap';
   const receivables=add(c.closingAR.outstandingMinor,-c.openingAR.outstandingMinor);
   const advances=add(c.closingAR.unallocatedMinor,-c.openingAR.unallocatedMinor);

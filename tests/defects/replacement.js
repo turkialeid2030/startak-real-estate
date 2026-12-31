@@ -123,8 +123,34 @@ for(const mutate of [
   receipts:fixture.payload.receivablesLedger.events.filter(v=>v.type==='RECEIPT')
    .map(e=>({...e,receiptSha256:hash(e.id)}))
  };
+ const reg=trail.register={propertyRef:trail.propertyRef,title:trail.title,asOf:trail.asOf,deedSha256:trail.deedSha256,parcelRef:trail.parcelRef,planRef:trail.planRef,rightsRef:trail.rightsRef,areaSqm:trail.areaSqm,rightToLease:true,extractRef:'REGISTRY-A',reviewRef:'REGISTRY-B',recordCount:4,contracts:fixture.rows.map(l=>({title:trail.title,leaseId:l.leaseId,unitRef:l.unitRef,start:l.start,expiry:l.expiry,hash:l.leaseEvidenceHashSha256,sealedOn:l.start,status:'ACTIVE',statusRef:'STATUS-'+l.leaseId}))};
+ reg.contracts.push({...reg.contracts[0],leaseId:'OLD-LEASE',status:'NOT_EFFECTIVE',statusRef:'STATUS-OLD',dispositionRef:'VOID-CERT',disposedOn:trail.periodStart});
+ trail.statement={statementSha256:trail.statementSha256,sourceRef:bank.sourceRef,accountRef:bank.accountRef,currency:'SAR',periodStart,asOf:trail.asOf,reviewRef:'BANK-REVIEW-SEPARATE',rowCount:4,openingMinor:0,closingMinor:98999999,creditMinor:99000000,debitMinor:1,rows:[...bank.entries.map(e=>({...e,kind:'RENT'})),{reference:'NON-RENT',kind:'EXCLUDED',direction:'DEBIT',amountMinor:1,date:trail.asOf,reasonRef:'DOC-OTHER'}]};
+ for(const item of trail.receipts)item.scheduledMinor=item.feeBasisMinor=item.amountMinor;
+ trail.receipts[0].scheduledMinor+=100;
+ trail.receipts[0].difference={status:'RESOLVED',scheduleDeltaMinor:100,feeBasisDeltaMinor:0,sourceRef:'SERVICE-A',resolutionRef:'SERVICE-B'};
  const matched=incomeCard();
- assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2},JSON.stringify(matched.issues));
+ assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1},JSON.stringify(matched.issues));
+ for(const [gap,changes] of Object.entries({
+  leaseStatus:[t=>delete t.register,t=>t.register.contracts.pop(),t=>t.register.rightToLease=false,
+   t=>t.register.areaSqm++,t=>t.register.contracts[0].hash='other',t=>t.register.contracts[0].unitRef='other',
+   t=>t.register.contracts[0].expiry='2025-02-01',t=>t.register.contracts[3].status='ACTIVE',
+   t=>delete t.register.contracts[3].dispositionRef,t=>t.register.contracts[3].statusRef=t.register.reviewRef,
+   t=>Object.assign(t.register.contracts[3],{status:'ENDED',endedOn:t.periodStart})],
+  statementPeriod:[t=>delete t.statement,t=>t.statement.periodStart='2023-01-01',t=>t.statement.rows.pop(),
+   t=>t.statement.closingMinor++,t=>t.statement.creditMinor++,t=>t.statement.rows[0].amountMinor++,
+   t=>delete t.statement.rows[3].reasonRef,t=>t.statement.rows[3].reference=t.statement.rows[0].reference,
+   t=>t.statement.rows[0].kind='EXCLUDED',t=>t.statement.rows[3].date='2021-01-01'],
+  serviceReview:[t=>delete t.receipts[0].difference,t=>delete t.receipts[1].feeBasisMinor,
+   t=>t.receipts[0].scheduledMinor++,t=>t.receipts[0].difference.status='OPEN',
+   t=>t.receipts[0].difference.scheduleDeltaMinor=-100,t=>t.receipts[1].feeBasisMinor--]
+ })){
+  for(const change of changes){
+   const v=r.proof.fieldTrail=structuredClone(trail);change(v);
+   const card=incomeCard();
+   assert(!card.reconciled&&!card.settlement&&!card.replacement.productivity&&card.issues.includes(gap),String(change));
+  }
+ }
  assert(!JSON.stringify(matched).includes(trail.statementSha256));
  for(const change of [
   t=>t.title='ANOTHER',t=>t.areaSqm++,t=>t.contracts[0].propertyRef='OTHER',t=>t.contracts[0].hash='bad',

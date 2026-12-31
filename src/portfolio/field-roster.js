@@ -119,6 +119,10 @@ function inspectRoster(text,scope,assets=[]){
   if(income&&(row.replacement!=null||settlementRequested)){
    if(key(row.incomeEvidence).endsWith('-review-only'))proofGaps.push('provisionalIncome');
    if(fieldRequired&&(!row.proof?.fieldTrail||(row.incomeReviewRequired!==undefined&&typeof row.incomeReviewRequired!=='boolean')))proofGaps.push('fieldTrail');
+   if(fieldRequired){
+    if(!row.proof?.fieldTrail?.register)proofGaps.push('leaseStatus');
+    if(!row.proof?.fieldTrail?.statement)proofGaps.push('statementPeriod');
+   }
    if(!row.proof?.settlement)proofGaps.push('settlement');
    else if(linked&&matches[0].statementComplete){
     const result=matches[0].settlement(row.proof);
