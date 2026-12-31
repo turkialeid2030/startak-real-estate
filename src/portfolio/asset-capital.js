@@ -1,6 +1,6 @@
 'use strict';
 const {reconcileOperatingIncome}=require('./operating-settlement');
-const {matchedAccount,matchedPartition}=require('../income/multi-tenant-review');
+const {matchedAccount,matchedPartition,reviewCollections}=require('../income/multi-tenant-review');
 const {roundDiv}=require('../engines/financial/precision');
 const {toHalalas}=require('../validation/governed-sar-halala');
 const {evaluatePortfolioDecision}=require('../valuation-intelligence/portfolio-decision-cockpit');
@@ -79,7 +79,8 @@ function captureAsset(items,out,report,rows,raw){
    flags:report.warnings.map(w=>w.code),dates:f.annual.map(y=>y.date),options,
    saleCost:f.assumptions.saleCostBps,sell:st.options.find(o=>o.code==='SELL')?.pv??null,
    excluded:st.held.map(v=>v.code)});
-  snapshots.set(snapshot,freeze(controls(out,report.actual,matchedPartition(out))));
+  snapshots.set(snapshot,freeze({...controls(out,report.actual,matchedPartition(out)),
+   collectionReports:reports=>reviewCollections(out,reports,snapshot)}));
   validate([...items,snapshot]);
   return {status:'REVIEW',snapshot};
  }catch(e){return {status:'HOLD',field:e.message};}
@@ -198,6 +199,7 @@ function portfolioLinks(items){
  const pending=new Set(statements.filter(s=>!s.complete).flatMap(s=>s.properties));
  return items.map(a=>({property:a.property,title:a.title,asOf:a.asOf,caseId:a.caseId,
   matchesRent:(hash,minor)=>a.leases.some(l=>l.hash===hash&&l.rent===minor),
+  collectionReports:snapshots.get(a).collectionReports,
   settlement:proof=>reconcileOperatingIncome(proof,a,snapshots.get(a)),
   reviewProof:proof=>checkIncome(proof,a,snapshots.get(a)),
   valueRef:a.valueRef,actualRef:a.actualRef,statementComplete:!pending.has(a.property)}));

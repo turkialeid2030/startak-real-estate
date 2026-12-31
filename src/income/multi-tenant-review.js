@@ -5,7 +5,8 @@ const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {toHalalas}=require('../validation/governed-sar-halala');
 const {reviewTerms}=require('./lease-terms');
 const {validateRows,reconcileBank,normalized}=require('./lease-period-review');
-const {calculateReceivablesLedger}=require('../residential-income-acquisition/receivables-ledger');
+const {collectionReader,reviewReports}=require('../portfolio/collection-reports');
+const {replayReceivablesLedger}=require('../residential-income-acquisition/receivables-ledger');
 const {calculateReceivablesPeriodReconciliation}=require('../residential-income-acquisition/receivables-period-reconciliation');
 const {operatingIncome}=require('../engines/valuation/income-arithmetic');
 const {projectProperty}=require('./multi-tenant-projection');
@@ -88,7 +89,7 @@ function collections(data,rows,asOfDate,period){
   leases:rows.map(r=>({leaseId:r.leaseId,startDate:r.start,endDate:iso(day(r.expiry)+DAY)}))};
  const bridge=calculateReceivablesPeriodReconciliation(c,period);
  check(bridge.status==='ARITHMETIC_BRIDGE_COMPLETE');
- const ledger=calculateReceivablesLedger(c);
+ const {ledger:canonical,summary:ledger}=replayReceivablesLedger(receivablesLedger,c);
  const within=r=>r.date>=period.periodStart&&r.date<period.periodEndExclusive;
  const received=ledger.receiptRows.filter(within),refunds=ledger.refundRows.filter(within);
  const bank=reconcileBank(c,period,received.length+refunds.length);
@@ -107,7 +108,7 @@ function collections(data,rows,asOfDate,period){
  if(result.matched){
   const reversed=new Set(ledger.reversedIds);
   periodSchedules.set(result,{
-   boundaries:bridge.byLease,
+   boundaries:bridge.byLease,collectionAt:collectionReader(c,canonical.events),
    charges:ledger.chargeRows.map(({id,leaseId,reference,date,dueDate,periodStart,periodEndExclusive,amountMinor,creditedMinor})=>
     ({id,leaseId,reference,date,dueDate,periodStart,periodEndExclusive,amountMinor,creditedMinor})),
    allocations:receivablesLedger.events.filter(e=>e.type==='ALLOCATION'&&!reversed.has(e.id))
@@ -194,6 +195,7 @@ function reviewProperty(rows,result,asOfDate,text){
  return out;
 }
 module.exports={matchedAccount:out=>matchedAccounts.get(out)?.accountRef,
+ reviewCollections:(out,reports,snapshot)=>reviewReports(reports,snapshot,matchedAccounts.get(out)),
  matchedPartition:out=>{
   const bank=matchedAccounts.get(out);
   return bank&&{...bank.balances,charges:bank.charges.map(v=>({...v})),allocations:bank.allocations.map(v=>({...v})),

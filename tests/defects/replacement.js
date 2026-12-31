@@ -154,6 +154,29 @@ for(const mutate of [
   kind:'OPERATING',netMinor:e.amountMinor+300,taxMinor:100,grossMinor:e.amountMinor+400,
   recoverableMinor:100,otherShareMinor:200,outsidePeriodMinor:100
  }));
+ const report={propertyRef:r.propertyRef,sourceRef:'SYNTH-MONTH',currency:'SAR',periodStart,
+  leaseId:'L2',contractHash:fixture.rows.find(l=>l.leaseId==='L2').leaseEvidenceHashSha256,
+  monthStart:'2026-10-01',monthEnd:'2026-10-31',dataThrough:'2026-10-31',generatedOn:'2026-10-31',
+  dateBasis:'FIXED',latestDueDate:'2026-10-01',balanceBasis:'DUE',annualMinor:10000000,dueMinor:10000000,
+  monthlyMinor:9000000,cumulativeMinor:9000000,remainingMinor:1000000};
+ r.collectionReports=[report];
+ const checked=incomeCard();
+ assert.equal(checked.collectionReview.rows[0]?.overdue,1000000,JSON.stringify(checked.collectionReview));
+ assert.equal(checked.settlement?.noi,80999999);
+ assert(!JSON.stringify(checked).includes('SYNTH-MONTH'));
+ for(const patch of [{monthlyMinor:1},{latestDueDate:'2026-11-01'},{dataThrough:'2026-09-30'},
+  {dateBasis:'DYNAMIC'},{annualMinor:1},{dueMinor:1},{cumulativeMinor:1},{remainingMinor:0},
+  {currency:'USD'},{generatedOn:'2026-11-01'},{contractHash:'other'},{monthEnd:'2026-10-30'},
+  {propertyRef:'other'},{periodStart:'2026-01-01'},{monthStart:'2026-02-30'},{monthlyMinor:null}]){
+  r.collectionReports=[{...report,...patch}];
+  const card=incomeCard();
+  assert(card.collectionReview.held&&card.proofGaps.includes('collectionReport')&&!card.reconciled&&
+   !card.settlement&&!card.replacement.productivity,JSON.stringify(patch));
+ }
+ r.collectionReports=[report,{...report,sourceRef:'ANOTHER'}];
+ assert(incomeCard().collectionReview.invalid);
+ assert(inspectRoster(JSON.stringify(file),scope).cards[0].issues.includes('collectionSource'));
+ delete r.collectionReports;
  const matched=incomeCard();
  assert.deepEqual(matched.settlement?.expenseBasis,{gross:15000801,recoverable:200,otherShare:400,outsidePeriod:200,owner:15000001,fees:0});
  assert(!JSON.stringify(matched).includes('SYNTH-INVOICE'));
@@ -373,4 +396,35 @@ console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, 
  duplicate.expenseBasis.push({...f.expenseBasis[0],line:2,costRef:'C2',invoiceLineRef:'I2'});
  assert.throws(()=>check(duplicate,202));
  console.log('Synthetic invoice exclusions, fee rounding and duplicate fee hold verified');
+}
+
+// The next instalment is not overdue. A later reversal cannot rewrite June.
+{
+ const {collectionReader,reviewReports}=require('../../src/portfolio/collection-reports');
+ const leaseId='LEASE',caseId='CASE',start='2026-01-01',june='2026-06-30';
+ const event=(type,id,date,amountMinor,fields)=>({caseId,type,id,date,amountMinor,
+  sourceRef:'DOC-'+id,reviewRef:'AUDIT-'+id,reference:id,leaseId,reason:'TEST',...fields});
+ const events=[
+  event('CHARGE','D1',start,600,{dueDate:start,periodStart:start,periodEndExclusive:'2026-07-01'}),
+  event('RECEIPT','R1',start,650),
+  event('ALLOCATION','A1',start,600,{receiptId:'R1',chargeId:'D1'}),
+  event('REFUND','F1','2026-02-02',50,{receiptId:'R1'}),
+  event('CHARGE','D2','2026-05-01',600,{dueDate:'2026-07-31',periodStart:'2026-07-01',periodEndExclusive:'2027-01-01'}),
+  event('REVERSAL','V1','2026-07-01',null,{targetId:'A1'}),
+  event('CREDIT','K1','2026-07-02',100,{chargeId:'D1'})
+ ];
+ const snapshot={property:'PROP',start,asOf:'2026-12-31',leases:[{hash:'H',rent:1200}]};
+ const controls={terms:[{leaseId,hash:'H',start,expiry:snapshot.asOf}],collectionAt:collectionReader({
+  caseId,leases:[{leaseId,startDate:start,endDate:'2027-01-01'}]},events)};
+ const report={leaseId,propertyRef:'PROP',sourceRef:'JUNE',currency:'SAR',contractHash:'H',periodStart:start,
+  monthStart:'2026-06-01',monthEnd:june,dataThrough:june,generatedOn:june,dateBasis:'FIXED',latestDueDate:start,
+  balanceBasis:'ANNUAL',annualMinor:1200,dueMinor:600,monthlyMinor:0,cumulativeMinor:600,remainingMinor:600};
+ const july={...report,sourceRef:'JULY',monthStart:'2026-07-01',monthEnd:'2026-07-31',generatedOn:'2026-07-31',
+  latestDueDate:'2026-07-31',dataThrough:'2026-07-31',balanceBasis:'DUE',dueMinor:1100,remainingMinor:1100};
+ const result=reviewReports([july,report],snapshot,controls);
+ assert.equal(result.held,false,JSON.stringify(result));
+ assert.deepEqual(result.rows.map(v=>[v.annualRemainder,v.remaining,v.overdue]),[[600,1100,500],[600,0,0]]);
+ assert.deepEqual(reviewReports([{...report,monthlyMinor:600}],snapshot,controls).rows[0].errors,['monthly']);
+ assert(reviewReports([{...report,balanceBasis:'DUE'}],snapshot,controls).held);
+ assert(reviewReports([report,{...july,sourceRef:' june '}],snapshot,controls).invalid);
 }

@@ -4,6 +4,8 @@ const {inspectRoster,template,MAX_BYTES}=require('../portfolio/field-roster');
 const button='min-h-11 rounded border border-teal-700 px-3 py-2';
 function labels(t){
  return {
+  collectionReport:t('عُلّقت تسوية الدخل لمراجعة تقرير التحصيل','Income reconciliation held for collection report review'),
+  collectionSource:t('اربط تقرير التحصيل بأصل دخل وكشف مكتمل','Link the report to an income asset with a complete statement'),
   registry:t('تعارض الهوية أو الصك السابق والحالي أو المخطط والقطعة. أوقف إسناد الدخل حتى المراجعة.','Identity, title history or parcel conflict. Hold income attribution for review.'),
   sharedLease:t('راجع أطراف العقد المشترك وأساس التقسيم ونصيب كل أصل من الإيجار السنوي','Review shared lease participants, allocation basis and annual rent per asset'),
   deed:t('مطابقة مرجع الصك والهوية والمساحة والتاريخ','Check deed, identity, area and date'),
@@ -53,9 +55,43 @@ export function ClusterReview({balance:b,t,fmt}){
   {b.divergencePct!==null&&<p>{t('الفرق بين أعلى وأدنى قراءة نسبة للأعلى','Spread across all three readings relative to the maximum')} {fmt(b.divergencePct)}%</p>}
  </details>;
 }
+function CollectionReview({review,t,show}){
+ const labels={
+  coverage:t('استكمل مطالبات العقد التي تخص هذا الشهر','Provide lease charges covering this month'),
+  cutoff:t('ثبّت تاريخ البيانات عند نهاية الشهر وراجع تاريخ إعداد التقرير','Lock the data cutoff to month-end and check the report date'),
+  dueDate:t('راجع تاريخ آخر استحقاق','Check the latest due date'),
+  annual:t('راجع الأجرة السنوية في العقد','Check annual rent against the lease'),
+  due:t('راجع الأقساط المستحقة والتخفيضات','Check instalments due and credits'),
+  monthly:t('طابق تحصيل الشهر مع تواريخ السندات والردود','Check monthly cash against receipt and refund dates'),
+  cumulative:t('راجع بداية الفترة والتحصيل التراكمي','Check the period start and cumulative cash'),
+  balance:t('راجع أساس المتبقي وتخصيص الدفعات','Check the balance basis and payment allocations')
+ };
+ return <section data-collection-review="" className="my-2 space-y-2 rounded border border-teal-700 p-3">
+  <b>{t('تدقيق التحصيل والاستحقاقات','Collections and amounts due')}</b>
+  <p>{t('قراءة الدفتر بالريال حتى نهاية كل شهر. المتبقي السنوي لا يثبت تأخر السداد.','Month-end ledger amounts in SAR. An annual remainder alone does not establish arrears.')}</p>
+  {review.invalid&&<p role="alert">{t('راجع بنية الصفوف والتكرار وفترة القياس وهوية العقد','Check row format, duplicates, scope and lease identity')}</p>}
+  {review.rows.map(v=><div key={v.slot} data-collection-row={v.slot} className="border-t border-slate-700 pt-2">
+   <b>{t('صف','Row')} {show(v.slot)} · <bdi>{v.month}</bdi> · {v.annualBasis?t('أساس سنوي','Annual basis'):t('أساس المستحق','Due basis')}</b>
+   {v.errors.length>0&&<p className="text-amber-200" role="alert">{v.errors.map(k=>labels[k]).join(' · ')}</p>}
+   <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
+    {[[t('الأجرة السنوية','Annual rent'),v.annual],[t('المستحق خلال الفترة','Due in period'),v.due],
+     [t('تحصيل الشهر بعد الرد','Net cash this month'),v.monthly],[t('صافي التحصيل التراكمي','Cumulative net cash'),v.cumulative],
+     [t('المتبقي من السنوي','Annual remainder'),v.annualRemainder],[t('المستحق غير المسدد','Due and unpaid'),v.remaining],
+     [t('منه متأخر','Of which overdue'),v.overdue],[t('رصيد استحقاقات سابقة','Prior unpaid dues'),v.prior]
+    ].map(([label,value])=><div key={label} className="min-w-0 break-words"><dt>{label}</dt><dd><bdi>{show(value/100)}</bdi></dd></div>)}
+   </dl>
+  </div>)}
+ </section>;
+}
 function blank(extended=false){
- const url=URL.createObjectURL(new Blob([JSON.stringify(template(extended),null,2)],{type:'application/json'}));
- const a=document.createElement('a');a.href=url;a.download=extended===true?'replacement-intake.json':'academy-field-intake.json';document.body.appendChild(a);
+ const data=template(extended);
+ if(extended==='collections')data.assets[0].collectionReports=[{
+  propertyRef:null,leaseId:null,contractHash:null,sourceRef:null,currency:'SAR',periodStart:null,
+  monthStart:null,monthEnd:null,dataThrough:null,generatedOn:null,dateBasis:null,latestDueDate:null,
+  annualMinor:null,dueMinor:null,monthlyMinor:null,cumulativeMinor:null,remainingMinor:null,balanceBasis:null
+ }];
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+ const a=document.createElement('a');a.href=url;a.download=extended==='collections'?'collections-intake.json':extended===true?'replacement-intake.json':'academy-field-intake.json';document.body.appendChild(a);
  try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);}
 }
 export default function FieldRoster({assets,caseId,asOf,t,en}){
@@ -89,6 +125,8 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
   {(!caseId||!asOf)&&<p data-roster-preflight="" role="status">{t('يمكن فحص النواقص الآن دون إدخال حالة أو تاريخ افتراضي. أعد تحميل السجل بعد إدخال بيانات القياس الفعلية للمطابقة.','Check gaps without a placeholder case or date. Reload the file after entering the actual case and review date to reconcile.')}</p>}
   <button className={button} type="button" onClick={blank}>{t('تنزيل قالب فارغ','Download blank template')}</button>
   <button className={button} type="button" data-replacement-template="" onClick={()=>blank(true)}>{t('قالب تعظيم القيمة والإحلال','Replacement study template')}</button>
+  <button className={button} type="button" data-collection-template="" onClick={()=>blank('collections')}>{t('قالب تدقيق التحصيل','Collection audit template')}</button>
+  <p>{t('انقل صفوف التحصيل من الأصل الأول إلى الأصل المعني فقط. أدخل مبالغ التحصيل بالهللة بعد فصل الضريبة والخدمات.','Move collection rows from the first asset to the relevant asset only. Enter rent in halalas excluding tax and services.')}</p>
   <p>{t('أضف قسم الإحلال للأصل المطلوب فقط. المبالغ بالريال والنسب من مئة. تبقى البيانات محلية.','Add replacement only to the asset under study. Use SAR and percentages out of 100. Data stays local.')}</p>
   <label className="block">{t('ملف الأكاديمية المحلي بصيغة جيسون حتى ٤ ميبيبايت','Local Academy JSON up to 4 MiB')}
    <input type="file" ref={file} accept=".json,application/json" className="block w-full min-w-0" onChange={e=>read(e.target.files[0])}/>
@@ -107,12 +145,13 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
    <p data-controls-matched="">{t('مطابقة الصك وبنود الدخل عند انطباقها','Deed and applicable income controls matched')} <bdi>{r.controlsMatched}/23</bdi></p>
    <p>{t('هذه مطابقة لمدخلات الملف مع السجلات المحلية. تبقى صحة المستندات والاعتماد للمراجعة المستقلة.','Checks compare supplied records with local snapshots. Document authenticity and approval require independent review.')}</p>
    <OpportunityRadar report={r} t={t} show={show}/>
-   {r.cards.map(({slot,villa,replacement,issues,proofGaps,reconciled,settlement,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+   {r.cards.map(({slot,villa,replacement,issues,proofGaps,reconciled,settlement,collectionReview,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
     <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {reconciled?t('مطابقة حسابية','Controls matched'):t('نواقص ','Gaps ')+new Set([...issues,...proofGaps]).size}</summary>
     {villa&&<p data-villa-evidence="">{t('طابق الصك والعقد وعدد وحدات الفيلا والإيجار الشهري. يلزم فصل الأقساط عن الدخل وإثبات صفقات فلل مماثلة.','Reconcile title, lease, villa count and monthly rent. Separate instalments from income and document comparable villa sales.')}</p>}
     <p className="text-amber-200">{reasons(issues)}</p>
     {proofGaps.some(k=>!issues.includes(k))&&<p data-proof-gaps="">{t('أدلة مطلوبة','Evidence needed')} · {reasons(proofGaps.filter(k=>!issues.includes(k)))}</p>}
     {reconciled&&<p data-proof-matched="">{t('تطابقت بنود الفحص حسابيًا','Control lines match arithmetically')}</p>}
+    {collectionReview&&<CollectionReview review={collectionReview} t={t} show={show}/>}
     {settlement&&<div data-operating-settlement="" className="my-2 rounded border border-teal-700 p-3">
      <b>{t('تسوية صافي الدخل التشغيلي بالريال','Operating income reconciliation in SAR')}</b>
      {settlement.trail&&<p data-field-trail="">
