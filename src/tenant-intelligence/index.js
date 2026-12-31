@@ -481,6 +481,15 @@ const REFERENCE_LEASE = freeze({
   },
 });
 
+// V3 has no validated company decision bands. This explicit state is
+// consumed by holdout orchestration so a known-unready engine cannot
+// consume preserved test cases. It does not waive any existing controls.
+function getLeaseCalibrationReadiness() {
+  return freeze({ policyId: REFERENCE_LEASE.policyId,
+    version: REFERENCE_LEASE.version, predictiveReady: false,
+    reason: 'OWNER_CALIBRATION_REQUIRED' });
+}
+
 function screenDelegation(limits, total, years) {
   if (limits == null) return { status: 'LIMITS_REQUIRED', reasons: [] };
   const { maxTotalSAR, maxYears } = limits;
@@ -662,7 +671,8 @@ function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence,
       opening.supported = false;
     }
   }
-  policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
+  const calibration = getLeaseCalibrationReadiness();
+  if (!calibration.predictiveReady) policyIssues.push({ key: 'decisionBand', code: calibration.reason });
   if (reportedFixedSAR !== undefined && (!Number.isSafeInteger(reportedFixedSAR) || reportedFixedSAR !== nominalSAR))
     conflicts.push({key:'reportedFixedSAR',code:'FIXED_TOTAL_MISMATCH'});
   const delegation = screenDelegation(lease.limits, nominalSAR, years);
@@ -957,4 +967,5 @@ module.exports = {
   createTenantFactsFromUniversalEvidence,
   assessTenant,
   createTenantDecisionSupportEnvelope,
+  getLeaseCalibrationReadiness,
 };
