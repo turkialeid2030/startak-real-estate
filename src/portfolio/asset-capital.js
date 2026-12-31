@@ -1,4 +1,5 @@
 'use strict';
+const {reconcileOperatingIncome}=require('./operating-settlement');
 const {matchedAccount,matchedPartition}=require('../income/multi-tenant-review');
 const {roundDiv}=require('../engines/financial/precision');
 const {toHalalas}=require('../validation/governed-sar-halala');
@@ -197,6 +198,7 @@ function portfolioLinks(items){
  const pending=new Set(statements.filter(s=>!s.complete).flatMap(s=>s.properties));
  return items.map(a=>({property:a.property,title:a.title,asOf:a.asOf,caseId:a.caseId,
   matchesRent:(hash,minor)=>a.leases.some(l=>l.hash===hash&&l.rent===minor),
+  settlement:proof=>reconcileOperatingIncome(proof,a,snapshots.get(a)),
   reviewProof:proof=>checkIncome(proof,a,snapshots.get(a)),
   valueRef:a.valueRef,actualRef:a.actualRef,statementComplete:!pending.has(a.property)}));
 }

@@ -86,6 +86,31 @@ r.proof={title:r.title,propertyRef:r.propertyRef,areaSqm:r.area,recordedOn:r.asO
  leases:fixture.rows.map(l=>({leaseId:l.leaseId,hash:l.leaseEvidenceHashSha256}))};
 r.replacement={...file.taiba.replacement,propertyRef:r.propertyRef,landNOI:1,landValue:1};
 const snapshot=fixture.capture().snapshot;
+r.proof.bankRef=bank.sourceRef;
+r.proof.entries=r.proof.entries.map((e,i)=>({...e,evidenceRef:'SYNTH-RECEIPT-'+i}));
+const settlement=r.proof.settlement={basis:'ACCRUAL',periodStart,asOf:r.asOf,actualRef:r.actualRef,
+ accountRef:snapshot.account,statementRef:bank.sourceRef,reviewRef:'SYNTH-SETTLEMENT',
+ exceptions:[],exceptionCount:0,adjustments:[{kind:'CONCESSION',sourceRef:'SYNTH-REDUCTION',date:r.asOf,amountMinor:4000000}]};
+const incomeCard=()=>inspectRoster(JSON.stringify(file),scope,[snapshot]).cards[0];
+assert.equal(incomeCard().settlement?.noi,80999999,JSON.stringify(incomeCard().issues));
+assert.equal(incomeCard().settlement.billed,100000000);
+assert.equal(incomeCard().settlement.net,99000000);
+assert(!JSON.stringify(incomeCard()).includes('SYNTH-RECEIPT'));
+for(const mutate of [
+ p=>delete p.settlement,p=>p.settlement.adjustments[0].amountMinor--,
+ p=>p.settlement.adjustments[0].kind='UNKNOWN',p=>p.settlement.accountRef='UNRELATED',
+ p=>p.settlement.exceptionCount++,p=>p.settlement.reviewRef=bank.reviewRef,
+ p=>p.entries[0].ledgerEventId='WRONG',p=>p.entries[0].evidenceRef=p.entries[1].evidenceRef,
+ p=>p.settlement.exceptions.push({status:'PENDING'}),
+ p=>p.settlement.adjustments[0].date='2020-01-01',p=>p.entries[0].amountMinor++,
+ p=>p.settlement.adjustments[0].amountMinor=-1
+]){
+ const before=r.proof;r.proof=structuredClone(before);mutate(r.proof);
+ const held=incomeCard();
+ assert(!held.reconciled&&!held.settlement&&!held.replacement.productivity,String(mutate));
+ r.proof=before;
+}
+console.log('Synthetic accrual, bank movement, receipt reference and exception controls verified');
 const linked=()=>inspectRoster(JSON.stringify(file),scope,[snapshot]).cards[0].replacement;
 assert.equal(linked().productivity.noi,snapshot.actual/100);
 assert.equal(linked().productivity.value,snapshot.value/100);
@@ -111,3 +136,15 @@ assert.deepEqual(review(s=>s.life=5).issues,['life']);
 assert.deepEqual(review(s=>{s.life=5;s.continuityRef='TEST-REPAIRS';}).issues,[]);
 assert.deepEqual(review((s,p)=>{p.legal=false;delete p.legalRef;}).issues,['incomplete']);
 console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, study binding and economic life checks');
+
+{
+ const d=example(),land=d.assets[8];
+ land.kind='land';
+ land.incomeEvidence='PENDING-REVIEW-ONLY';
+ const checkLand=()=>inspectRoster(JSON.stringify(d),scope).cards[8];
+ assert(checkLand().income&&checkLand().proofGaps.includes('provisionalIncome'));
+ land.incomeEvidence=null;
+ land.incomeReviewRequired=true;
+ assert(checkLand().income&&checkLand().proofGaps.includes('settlement'));
+ assert(!checkLand().reconciled);
+}

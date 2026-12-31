@@ -98,7 +98,8 @@ function inspectRoster(text,scope,assets=[]){
   if(conflicts.has(row))issues.push('registry');
   const identityClear=!issues.some(k=>['caseId','asOf','propertyRef','title','identityChecked','duplicate','collision','deed','registry'].includes(k));
   const market=issues.length?{reason:'scope',count:0}:assessMarket(row,reserved);
-  const income=!isTaiba&&(row.kind!=='land'||!!matches.length||reference(row.incomeEvidence)||
+  const settlementRequested=row.incomeReviewRequired===true||row.proof?.settlement!=null||key(row.incomeEvidence).endsWith('-review-only');
+  const income=!isTaiba&&(row.kind!=='land'||settlementRequested||!!matches.length||reference(row.incomeEvidence)||
    ['leases','entries','costs'].some(k=>row.proof?.[k]!=null));
   if(income){
    for(const k of ['incomeEvidence','annualExpensesEvidence','actualRef','valueRef'])issue(issues,k,reference(row[k]));
@@ -113,16 +114,26 @@ function inspectRoster(text,scope,assets=[]){
   const proofGaps=deed?[]:['deed'];
   if(conflicts.has(row))proofGaps.push('registry');
   if(income)proofGaps.push(...(linked?matches[0].reviewProof(row.proof):['contracts','collections','costs']));
+  let settlement;
+  if(income&&(row.replacement!=null||settlementRequested)){
+   if(key(row.incomeEvidence).endsWith('-review-only'))proofGaps.push('provisionalIncome');
+   if(!row.proof?.settlement)proofGaps.push('settlement');
+   else if(linked&&matches[0].statementComplete){
+    const result=matches[0].settlement(row.proof);
+    if(result.gap&&!proofGaps.includes(result.gap))proofGaps.push(result.gap);
+    if(!result.gap)settlement=result;
+   }
+  }
   const reconciled=!issues.length&&!proofGaps.length;
   if(row.proof!=null)for(const code of proofGaps)if(!issues.includes(code))issues.push(code);
   if(income&&linked&&!issues.length)claimed.set(i,matches[0]);
-  return {slot:i+1,proofGaps,reconciled,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
+  return {slot:i+1,...(reconciled&&settlement?{settlement}:{}),proofGaps,reconciled,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
  });
  for(const i of sharedLeaseHolds(rows,cards,links)){
   const card=cards[i];
   card.issues.push('sharedLease');
   card.proofGaps.push('sharedLease');
-  card.methods=[];card.reconciled=false;
+  card.methods=[];card.reconciled=false;delete card.settlement;
   claimed.delete(i);
  }
  const clear=cards.every(c=>c.identityClear);

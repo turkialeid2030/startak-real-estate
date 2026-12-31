@@ -11,6 +11,10 @@ function labels(t){
   contracts:t('مطابقة العقود وبصماتها','Match lease IDs and hashes'),
   collections:t('مطابقة التحصيل والرد والأرصدة','Match collections, refunds and balances'),
   costs:t('مطابقة بنود التشغيل والاحتياطي','Match operating and reserve lines'),
+  settlement:t('أرفق تسوية الدخل وأغلق الاستثناءات بمراجع مستقلة','Supply the income reconciliation and document all exceptions'),
+  movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
+  provisionalIncome:t('استبدل إشارة البحث بدليل الدخل بعد التحقق','Verify the lead and supply the income evidence'),
+  revenueGap:t('طابق الإيراد المستحق مع العقود والتحصيل والتسويات','Reconcile earned revenue with contracts, cash and adjustments'),
   expenseGap:t('فرق مصروفات التشغيل مع تقرير الفترة','Operating costs differ from period report'),
   caseId:t('مطابقة معرّف الحالة','Match case ID'),asOf:t('تاريخ القياس','Review date'),source:t('مرجع المصدر','Source'),
   sourceDate:t('تاريخ مصدر صالح حتى القياس','Source date by review'),propertyRef:t('معرّف العقار','Property ID'),
@@ -95,12 +99,27 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
    <p data-controls-matched="">{t('مطابقة الصك وبنود الدخل عند انطباقها','Deed and applicable income controls matched')} <bdi>{r.controlsMatched}/23</bdi></p>
    <p>{t('هذه مطابقة لمدخلات الملف مع السجلات المحلية. تبقى صحة المستندات والاعتماد للمراجعة المستقلة.','Checks compare supplied records with local snapshots. Document authenticity and approval require independent review.')}</p>
    <OpportunityRadar report={r} t={t} show={show}/>
-   {r.cards.map(({slot,villa,replacement,issues,proofGaps,reconciled,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
+   {r.cards.map(({slot,villa,replacement,issues,proofGaps,reconciled,settlement,market:m})=><details key={slot} data-field-slot={slot} className="border-t border-slate-700 py-2">
     <summary className="min-h-11 cursor-pointer py-2">{slot===23?t('أرض طيبة','Taiba land'):t('الأصل ','Asset ')+slot}{villa&&t(' · فيلا سكنية',' · Residential villa')} · {reconciled?t('مطابقة حسابية','Controls matched'):t('نواقص ','Gaps ')+new Set([...issues,...proofGaps]).size}</summary>
     {villa&&<p data-villa-evidence="">{t('طابق الصك والعقد وعدد وحدات الفيلا والإيجار الشهري. يلزم فصل الأقساط عن الدخل وإثبات صفقات فلل مماثلة.','Reconcile title, lease, villa count and monthly rent. Separate instalments from income and document comparable villa sales.')}</p>}
     <p className="text-amber-200">{reasons(issues)}</p>
     {proofGaps.some(k=>!issues.includes(k))&&<p data-proof-gaps="">{t('أدلة مطلوبة','Evidence needed')} · {reasons(proofGaps.filter(k=>!issues.includes(k)))}</p>}
     {reconciled&&<p data-proof-matched="">{t('تطابقت بنود الفحص حسابيًا','Control lines match arithmetically')}</p>}
+    {settlement&&<div data-operating-settlement="" className="my-2 rounded border border-teal-700 p-3">
+     <b>{t('تسوية صافي الدخل التشغيلي بالريال','Operating income reconciliation in SAR')}</b>
+     <dl className="grid grid-cols-2 gap-2">
+      {[[t('صافي التحصيل بعد الرد','Net receipts after refunds'),settlement.net],
+        [t('التغير في الذمم','Change in receivables'),settlement.receivables],
+        [t('التغير في المبالغ غير المخصصة','Change in unallocated cash'),settlement.advances],
+        [t('صافي المطالبات','Net billings'),settlement.billed],
+        [t('إيجار الفترة','Period rent'),settlement.rent],
+        [t('الإيراد بعد التسوية','Reconciled revenue'),settlement.revenue],
+        [t('مصروفات التشغيل','Operating expenses'),settlement.operating],
+        [t('صافي الدخل التشغيلي','Net operating income'),settlement.noi]].map(([label,amount])=>
+        <div key={label} className="min-w-0 break-words"><dt>{label}</dt><dd><bdi>{show(amount/100)}</bdi></dd></div>)}
+     </dl>
+     <p>{t('مطابقة حسابية فقط. لا تثبت أصالة كشف البنك ولا تجيز الترحيل.','Arithmetic only. Bank authenticity and posting remain unapproved.')}</p>
+    </div>}
     <p>{t('مقارنات مقبولة','Eligible sales')} {m.count} · {n[m.reason]??t('مراجعة فقط','Review only')}</p>
     {Object.entries(m.exclusions??{}).map(([k,v])=><p key={k}>{k} · {v}</p>)}
     <ReplacementReview key={state.id} simulate={(code,values)=>simulate(slot,code,values)} review={replacement} t={t} en={en} show={show}/>

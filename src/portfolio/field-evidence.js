@@ -27,13 +27,16 @@ function matches(expected,rows,id,fields,extra=()=>true){
 function controls(out,actual,bank){
  return {
   leases:out.lines.filter(l=>l.leaseId).map(l=>({leaseId:l.leaseId,hash:l.leaseEvidenceHashSha256})),
+  statementRef:bank.statementRef,statementReviewer:bank.statementReviewer,
+  openingAR:{...out.cash.opening},closingAR:{...out.cash.closing},
+  periodRent:out.rents,periodRevenue:actual.revenue,operating:out.costs.operating,
   entries:bank.entries,opening:bank.openingMinor,closing:bank.closingMinor,
   costs:out.costs.trace.map(({ref,kind,amountMinor,leaseId})=>({ref,kind,amountMinor,leaseId})),
   expensesAgree:actual.expenses===out.costs.operating
  };
 }
 function sameParts(e,r){
- if(!e.allocations)return r.allocations===undefined;
+ if(!e.allocations)return r.allocations===undefined&&(r.ledgerEventId===undefined||r.ledgerEventId===e.ledgerEventId);
  return r.ledgerEventId==null&&matches(e.allocations,r.allocations,'ledgerEventId',['ledgerEventId','amountMinor']);
 }
 function checkIncome(p,s,c){
