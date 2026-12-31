@@ -12,6 +12,7 @@ function labels(t){
   collections:t('مطابقة التحصيل والرد والأرصدة','Match collections, refunds and balances'),
   costs:t('مطابقة بنود التشغيل والاحتياطي','Match operating and reserve lines'),
   settlement:t('أرفق تسوية الدخل وأغلق الاستثناءات بمراجع مستقلة','Supply the income reconciliation and document all exceptions'),
+  bankComponents:t('طابق إجمالي التحويل مع حصة الإيجار والضريبة والخدمات لكل سند','Reconcile gross transfers to rent, tax and services per receipt'),
   movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
   fieldTrail:t('طابق الصك والقطعة والحق والعقود الموقعة وأصول السندات وفواتير التشغيل','Match the deed, parcel, rights, signed leases, original receipts and operating invoices'),
   leaseStatus:t('طابق المساحة والحق في التأجير وحالة كل عقد ووحداته خلال الفترة','Check area, leasing rights, contract status and units for this period'),
@@ -127,6 +128,12 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
         [t('التغير في الذمم','Change in receivables'),settlement.receivables],
         [t('التغير في المبالغ غير المخصصة','Change in unallocated cash'),settlement.advances],
         [t('صافي المطالبات','Net billings'),settlement.billed],
+        ...(settlement.collections?[
+         [t('إجمالي التحويلات الواردة المرتبطة','Linked gross credits'),settlement.collections.gross],
+         [t('الإيجار المقبوض قبل الرد','Rent received before refunds'),settlement.collections.rent],
+         [t('الضريبة ضمن التحويلات','Tax in linked credits'),settlement.collections.tax],
+         [t('صافي الخدمات ضمن التحويلات','Net services in linked credits'),settlement.collections.service]
+        ]:[]),
         ...(settlement.cutoffs?[
          [t('المؤجل أول الفترة','Opening deferred rent'),settlement.cutoffs.openingDeferred],
          [t('المكتسب من المؤجل السابق','Released from opening balance'),settlement.cutoffs.released],

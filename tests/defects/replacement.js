@@ -144,7 +144,13 @@ for(const mutate of [
   leases:fixture.rows.map(l=>({leaseId:l.leaseId,contractHash:l.leaseEvidenceHashSha256,sourceRef:'BOOK-'+l.leaseId,
    opening:{outstandingMinor:0,unallocatedMinor:0,deferredMinor:0},
    closing:{outstandingMinor:l.leaseId==='L2'?1000000:0,unallocatedMinor:0,deferredMinor:0}}))};
+ const grossLine=trail.statement.rows[0];
+ grossLine.componentsRef='SYNTH-COMPONENT-A';
+ grossLine.components=[{receiptId:trail.receipts[0].id,rentMinor:grossLine.amountMinor,taxMinor:0,serviceMinor:100}];
+ grossLine.amountMinor+=100;trail.statement.creditMinor+=100;trail.statement.closingMinor+=100;
  const matched=incomeCard();
+ assert.deepEqual(matched.settlement?.collections,{gross:99000100,rent:99000000,tax:0,service:100,transfers:3});
+ assert.equal(matched.settlement.noi,80999999);
  assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1,scheduleRows:3},JSON.stringify(matched.issues));
  for(const [gap,changes] of Object.entries({
   leaseStatus:[t=>delete t.register,t=>t.register.contracts.pop(),t=>t.register.rightToLease=false,
@@ -152,10 +158,17 @@ for(const mutate of [
    t=>t.register.contracts[0].expiry='2025-02-01',t=>t.register.contracts[3].status='ACTIVE',
    t=>delete t.register.contracts[3].dispositionRef,t=>t.register.contracts[3].statusRef=t.register.reviewRef,
    t=>Object.assign(t.register.contracts[3],{status:'ENDED',endedOn:t.periodStart})],
-  statementPeriod:[t=>delete t.statement,t=>t.statement.periodStart='2023-01-01',t=>t.statement.rows.pop(),
+  statementPeriod:[t=>t.statement.rows[0].ledgerEventId=t.receipts[1].id,
+   t=>t.statement.rows[3].components=[],t=>t.statement.rows[0].allocations=[],t=>delete t.statement,t=>t.statement.periodStart='2023-01-01',t=>t.statement.rows.pop(),
    t=>t.statement.closingMinor++,t=>t.statement.creditMinor++,t=>t.statement.rows[0].amountMinor++,
    t=>delete t.statement.rows[3].reasonRef,t=>t.statement.rows[3].reference=t.statement.rows[0].reference,
    t=>t.statement.rows[0].kind='EXCLUDED',t=>t.statement.rows[3].date='2021-01-01'],
+  bankComponents:[t=>t.statement.rows[0].components[0].taxMinor++,
+   t=>t.statement.rows[0].componentsRef=t.statement.reviewRef,
+   t=>t.statement.rows[0].components[0].receiptId=t.receipts[1].id,
+   t=>{const p=t.statement.rows[0].components[0];p.taxMinor=100;p.serviceMinor=0;},
+   t=>{const l=t.statement.rows[0];delete l.components;delete l.componentsRef;
+    l.amountMinor-=100;t.statement.creditMinor-=100;t.statement.closingMinor-=100;}],
   balanceCutoffs:[t=>delete t.cutoffs,t=>t.cutoffs.periodStart=t.asOf,t=>t.cutoffs.leases.pop(),
    t=>t.cutoffs.leases[0].opening.outstandingMinor++,t=>t.cutoffs.leases[1].closing.unallocatedMinor++,
    t=>t.cutoffs.leases[0].contractHash=hash('prior'),t=>t.cutoffs.openingRef=t.cutoffs.closingRef,
@@ -185,6 +198,8 @@ for(const mutate of [
  credit.schedule[0].grossMinor=credit.schedule[0].rentMinor-900;
  credit.receipts[0].scheduledMinor=credit.receipts[0].amountMinor-900;
  credit.receipts[0].difference.scheduleDeltaMinor=-900;
+ credit.statement.rows[0].components[0].serviceMinor=-900;
+ credit.statement.rows[0].amountMinor-=1000;credit.statement.creditMinor-=1000;credit.statement.closingMinor-=1000;
  assert.equal(incomeCard().settlement?.noi,matched.settlement.noi);
  assert(!JSON.stringify(matched).includes(trail.statementSha256));
  for(const change of [
@@ -273,4 +288,35 @@ console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, 
   mutate(data,controls);assert.throws(()=>run(data,controls));
  }
  console.log('Synthetic equal carry-over: both movements required, mismatched lease, timing and amount held');
+}
+
+{
+ const {reconcileComponents}=require('../../src/portfolio/bank-components');
+ // One pooled bank credit and one partial receipt. Same gross total is
+ // insufficient when tax is shifted from one receipt to another.
+ const entries=[
+  {reference:'G-1',amountMinor:3000,direction:'CREDIT',allocations:[
+   {ledgerEventId:'A',amountMinor:1000},{ledgerEventId:'B',amountMinor:2000}]},
+  {reference:'G-2',amountMinor:1000,direction:'CREDIT',ledgerEventId:'B'}];
+ const f={receipts:[{id:'A',amountMinor:1000},{id:'B',amountMinor:3000}],schedule:[{parts:[
+  {receiptId:'A',taxMinor:150,serviceMinor:20},{receiptId:'B',taxMinor:450,serviceMinor:-20}]}],
+  statement:{rows:[
+   {reference:'G-1',amountMinor:3450,componentsRef:'TRACE-1',components:[
+    {receiptId:'B',rentMinor:2000,taxMinor:300,serviceMinor:-20},
+    {receiptId:'A',rentMinor:1000,taxMinor:150,serviceMinor:20}]},
+   {reference:'G-2',amountMinor:1150,componentsRef:'TRACE-2',components:[
+    {receiptId:'B',rentMinor:1000,taxMinor:150,serviceMinor:0}]}]}};
+ const review=x=>reconcileComponents(x,entries,()=>{});
+ assert.deepEqual(review(f),{gross:4600,rent:4000,tax:600,service:0,transfers:2});
+ for(const change of [
+  ([a,b])=>{a.taxMinor--;b.taxMinor++;},
+  ([a,b])=>{a.serviceMinor=b.serviceMinor=0;},
+  ([a,b])=>{a.rentMinor++;b.rentMinor--;},
+  ([a,b])=>{a.receiptId=b.receiptId;}
+ ]){
+  const copy=structuredClone(f);
+  change(copy.statement.rows[0].components);
+  assert.throws(()=>review(copy),/BANK_COMPONENTS/);
+ }
+ console.log('Synthetic split credits, mixed VAT and signed services verified');
 }

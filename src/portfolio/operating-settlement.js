@@ -1,4 +1,5 @@
 'use strict';
+const {reconcileComponents}=require('./bank-components');
 const {reconcileCutoffs}=require('./income-cutoffs');
 const {key,dated}=require('../lifecycle/study-scope');
 const {validProjectRef}=require('../lifecycle/price-value-cost');
@@ -165,10 +166,19 @@ function checkStatement(p,s,c,claim){
   else{check(line.direction==='DEBIT');debit=add(debit,line.amountMinor);}
   const entry=entries.get(key(line.reference));
   if(!entry){
-   check(line.kind==='EXCLUDED');claim(line.reasonRef);
+   check(line.kind==='EXCLUDED'&&line.components===undefined&&line.componentsRef===undefined&&line.ledgerEventId===undefined&&line.allocations===undefined);claim(line.reasonRef);
    continue;
   }
-  check(line.kind==='RENT'&&entry.date===line.date&&entry.amountMinor===line.amountMinor&&entry.direction===line.direction);
+  check(line.kind==='RENT'&&entry.date===line.date&&entry.direction===line.direction);
+  if(line.ledgerEventId!==undefined)check(line.ledgerEventId===entry.ledgerEventId);
+  if(line.allocations!==undefined){
+   check(Array.isArray(line.allocations)&&entry.allocations&&line.allocations.length===entry.allocations.length);
+   const remaining=new Map(entry.allocations.map(a=>[a.ledgerEventId,a.amountMinor]));
+   for(const a of line.allocations)check(remaining.get(a.ledgerEventId)===a.amountMinor&&remaining.delete(a.ledgerEventId));
+   check(!remaining.size);
+  }
+  if(line.components===undefined)check(entry.amountMinor===line.amountMinor&&line.componentsRef===undefined);
+  else check(entry.direction==='CREDIT');
   entries.delete(key(line.reference));
  }
  check(!entries.size&&credit===b.creditMinor&&debit===b.debitMinor&&
@@ -222,6 +232,7 @@ function reconcileOperatingIncome(proof,snapshot,c){
   }
   check(!actual.size&&net===snapshot.cash&&add(c.opening,net)===c.closing);
   gap='fieldTrail';
+  let collections;
   const trail=proof.fieldTrail===undefined?null:checkFieldTrail(proof,c,claim);
   if(trail){
    gap='leaseStatus';
@@ -242,6 +253,8 @@ function reconcileOperatingIncome(proof,snapshot,c){
    trail.differences=differences;
    gap='scheduleBinding';
    trail.scheduleRows=checkSchedule(proof,c,claim);
+   gap='bankComponents';
+   collections=reconcileComponents(proof.fieldTrail,c.entries,claim);
   }
   gap='revenueGap';
   const receivables=add(c.closingAR.outstandingMinor,-c.openingAR.outstandingMinor);
@@ -272,7 +285,7 @@ function reconcileOperatingIncome(proof,snapshot,c){
   const noi=add(revenue,-c.operating);
   check(c.expensesAgree&&noi===snapshot.actual);
   return {net,receivables,advances,billed,rent,revenue,operating:c.operating,noi,
-   movements:lines.length,...(trail?{trail,cutoffs}:{}),independentlyVerified:false,postingAuthorized:false};
+   movements:lines.length,...(trail?{trail,cutoffs,collections}:{}),independentlyVerified:false,postingAuthorized:false};
  }catch{return {gap};}
 }
 module.exports={reconcileOperatingIncome};
