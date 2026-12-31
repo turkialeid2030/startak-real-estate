@@ -21,6 +21,8 @@ function mountLeaseReview(host, tenants, asOf, en) {
   add(select, 'option', t('اختر المستأجر','Select tenant')).value = '';
   tenants.forEach((row, i) => {
     const option = add(select, 'option', row.tenantRef);
+    // Tenant references are user data, not translatable interface prose.
+    option.setAttribute('data-user-content','');
     option.value = String(i);
     option.disabled = row.leaseIds?.length !== 1;
   });
@@ -44,6 +46,7 @@ function mountLeaseReview(host, tenants, asOf, en) {
   const evidence = add(add(panel,'label',t('أدلة اختيارية بصيغة JSON ','Optional JSON evidence ')),'textarea','');
   evidence.className = 'block w-full bg-slate-900 p-2';
   evidence.placeholder = '{"tenantId":"…","leaseId":"…","annualRevenue":null,"tenantClass":null,"facts":[]}';
+  evidence.setAttribute('translate','no'); // preserve the machine-readable JSON example
   evidence.spellcheck = false;
   evidence.autocomplete = 'off';
   const button = add(panel,'button',t('فحص العقد','Review lease'));
@@ -176,7 +179,15 @@ function mountLeaseReview(host, tenants, asOf, en) {
           'Does not clear evidence or policy holds or grant authority; not a blind-holdout result.'));
       }
 
-      if (r.warnings.length) lines.push(t('تنبيهات التغطية والضغط ','Coverage and stress alerts ') + r.warnings.join(' · '));
+      if (r.warnings.length) {
+        const warningLabels = {
+          CASH_SHORTFALL:t('عجز التدفق النقدي','Cash shortfall'),
+          RENT_BREACH:t('تجاوز حد القدرة على الإيجار','Rent affordability breach'),
+          STRESS_BREACH:t('تجاوز حد الضغط المالي','Financial stress breach'),
+        };
+        lines.push(t('تنبيهات التغطية والضغط ','Coverage and stress alerts ') +
+          r.warnings.map(code=>warningLabels[code] || t('تنبيه يحتاج مراجعة','Alert requires review')).join(' · '));
+      }
       output.textContent = lines.join('\n');
     } catch {
       output.textContent = t('تعذّر الفحص. راجع الأرقام وهوية العقد والمستأجر وتواريخ الأدلة.',
