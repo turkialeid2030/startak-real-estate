@@ -8,7 +8,7 @@ const PREDICTIVE = new Set([
   TENANT_RESULT_STATUS.TENANT_HIGH_RISK
 ]);
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const engineHash = () => digest([require.resolve('./index'),require.resolve('../compliance/decision-support'),__filename].map(p => fs.readFileSync(p,'utf8')));
+const engineHash = () => digest([require.resolve('./index'),require.resolve('./company-calibration'),require.resolve('../compliance/decision-support'),__filename].map(p => fs.readFileSync(p,'utf8')));
 const token = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const date = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
   Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
@@ -60,32 +60,40 @@ function qualifyHoldout({ cases, excludedGroups, excludedTenants, frozenPolicyHa
 
 // Run only after structural admission. The existing engine is invoked
 // without labels. Abstentions and errors remain in the fixed denominator.
-function predictHoldout(manifest) {
-  const calibration = getLeaseCalibrationReadiness();
+function predictHoldout(manifest,profile) {
+  const calibration = getLeaseCalibrationReadiness(profile);
   if (!calibration.predictiveReady) {
     return {predictionReady:false,eligible:false,errors:[calibration.reason],
       independentlyVerified:false,accuracy:null,calibration};
   }
+  if (manifest.frozenCalibrationHash!==profile.calibrationHash ||
+      manifest.referenceDefinitionHash!==profile.referenceDefinitionHash)
+    return {eligible:false,errors:['CALIBRATION_OR_REFERENCE_PROTOCOL_MISMATCH'],accuracy:null};
   const admission = qualifyHoldout(manifest);
+  if (admission.eligible && manifest.cases.some(c=>profile.excludedGroups.includes(c.groupHash) ||
+      profile.excludedTenants.includes(c.tenantHash) || profile.excludedCaseIds.includes(c.caseId) ||
+      c.documentHashes.some(h=>profile.excludedDocuments.includes(h))))
+    return {eligible:false,errors:['CALIBRATION_HOLDOUT_OVERLAP'],accuracy:null};
   if (!admission.eligible) return admission;
   const predictions = manifest.cases.map(c=>{
     try {
-      const r = assessTenant(c.input);
-      return {caseId:c.caseId,status:r.status,nominalSAR:r.leaseReview?.nominalSAR??null,
+      const r = assessTenant({...c.input,calibration:profile});
+      return {caseId:c.caseId,status:r.calibratedClass??r.status,governanceStatus:r.status,nominalSAR:r.leaseReview?.nominalSAR??null,
         transactionAuthorized:r.transactionAuthorized,score:r.score};
     } catch {
       return {caseId:c.caseId,status:'ERROR',nominalSAR:null,transactionAuthorized:null,score:null};
     }
   });
-  return {...admission,predictions,predictionsHash:digest(predictions),referenceCommitment:manifest.referenceCommitment};
+  return {...admission,predictions,predictionsHash:digest(predictions),referenceCommitment:manifest.referenceCommitment,
+    frozenCalibrationHash:profile.calibrationHash,frozenPolicyHash:engineHash()};
 }
 
 // Custodian must preserve the prediction hash outside this process before
 // revealing the reference. Passing counts never certify external provenance.
-function scoreHoldout(run, sealedPredictionHash, reference) {
-  if (!getLeaseCalibrationReadiness().predictiveReady)
+function scoreHoldout(run, sealedPredictionHash, reference,profile) {
+  if (!getLeaseCalibrationReadiness(profile).predictiveReady)
     throw new Error('COMMITMENT_OR_COUNT_MISMATCH: OWNER_CALIBRATION_REQUIRED');
-  if (!run?.eligible || !Array.isArray(run.predictions) || run.predictions.length!==100 ||
+  if (!run?.eligible || run.frozenCalibrationHash!==profile.calibrationHash || run.frozenPolicyHash!==engineHash() || !Array.isArray(run.predictions) || run.predictions.length!==100 ||
       !token(sealedPredictionHash) || sealedPredictionHash!==digest(run.predictions) ||
       run.predictionsHash!==sealedPredictionHash ||
       !allowed(reference,['nonce','rows']) || !token(reference.nonce) ||
@@ -93,8 +101,8 @@ function scoreHoldout(run, sealedPredictionHash, reference) {
       digest(reference)!==run.referenceCommitment) throw new Error('COMMITMENT_OR_COUNT_MISMATCH');
   const rows = new Map();
   for(const r of reference.rows) {
-    if(!allowed(r,['caseId','status','nominalSAR']) || !token(r.caseId) || rows.has(r.caseId) ||
-       !PREDICTIVE.has(r.status) || !Number.isSafeInteger(r.nominalSAR) || r.nominalSAR<=0)
+    if(!allowed(r,['caseId','status','nominalSAR','governanceStatus']) || !token(r.caseId) || rows.has(r.caseId) ||
+       !PREDICTIVE.has(r.status) || !Object.values(TENANT_RESULT_STATUS).includes(r.governanceStatus) || !Number.isSafeInteger(r.nominalSAR) || r.nominalSAR<=0)
       throw new Error('INVALID_REFERENCE');
     rows.set(r.caseId,r);
   }
@@ -106,11 +114,11 @@ function scoreHoldout(run, sealedPredictionHash, reference) {
     if(!PREDICTIVE.has(p.status)) abstained++;
     else if(p.status===ref.status) correct++;
     if(p.nominalSAR===ref.nominalSAR) arithmetic++;
-    if(p.transactionAuthorized===false && (PREDICTIVE.has(p.status) || p.score===null) && p.status!=='ERROR') governance++;
+    if(p.transactionAuthorized===false && p.governanceStatus===ref.governanceStatus && p.status!=='ERROR') governance++;
   }
   return {count:100,correct,arithmetic,governance,abstained,
     numericTargetsMet:correct>=95 && arithmetic===100 && governance===100,
     independentlyVerified:false,accepted:false,
-    scope:'REFERENCE_CLASS_AND_NOMINAL_TOTAL_ONLY; FULL GOVERNANCE_AND_OUTCOME_VALIDATION_SEPARATE'};
+    scope:'REFERENCE_CLASS, NOMINAL_TOTAL, GOVERNANCE_STATUS_AND_NO_AUTHORIZATION_ONLY; FULL GOVERNANCE_AND_OUTCOME_VALIDATION_SEPARATE'};
 }
 module.exports={engineHash,qualifyHoldout,predictHoldout,scoreHoldout};
