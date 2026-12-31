@@ -1,6 +1,7 @@
 'use strict';
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const {qualifyAuditedEvidence} = require('./audit-evidence');
 const { assessTenant, TENANT_RESULT_STATUS, getLeaseCalibrationReadiness } = require('./index');
 const PREDICTIVE = new Set([
   TENANT_RESULT_STATUS.TENANT_ANALYTICAL_FAVOURABLE,
@@ -8,7 +9,7 @@ const PREDICTIVE = new Set([
   TENANT_RESULT_STATUS.TENANT_HIGH_RISK
 ]);
 const digest = value => crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
-const engineHash = () => digest([require.resolve('./index'),require.resolve('./company-calibration'),require.resolve('../compliance/decision-support'),__filename].map(p => fs.readFileSync(p,'utf8')));
+const engineHash = () => digest([require.resolve('./index'),require.resolve('./company-calibration'),require.resolve('./audit-evidence'),require.resolve('../crypto/sha256'),require.resolve('../compliance/decision-support'),__filename].map(p => fs.readFileSync(p,'utf8')));
 const token = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const date = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
   Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
@@ -30,7 +31,7 @@ function qualifyHoldout({ cases, excludedGroups, excludedTenants, frozenPolicyHa
   const groups = new Set(excludedGroups), tenants = new Set(excludedTenants);
   const documents = new Set(), caseIds = new Set();
   for (const c of cases) {
-    if (!allowed(c,['caseId','tenantHash','groupHash','documentHashes','sourceClass','observedThrough','input']) ||
+    if (!allowed(c,['caseId','tenantHash','groupHash','documentHashes','sourceClass','observedThrough','input','auditEvidence']) ||
         ![c.caseId,c.tenantHash,c.groupHash].every(token) ||
         !Array.isArray(c.documentHashes) || !c.documentHashes.length ||
         !c.documentHashes.every(token) || !unique(c.documentHashes) ||
@@ -49,6 +50,7 @@ function qualifyHoldout({ cases, excludedGroups, excludedTenants, frozenPolicyHa
           !c.documentHashes.includes(f.sourceRef))) {
       errors.push('INELIGIBLE_INPUT'); continue;
     }
+    if (!qualifyAuditedEvidence(c)) { errors.push('AUDIT_EVIDENCE_REQUIRED'); continue; }
     if (groups.has(c.groupHash) || tenants.has(c.tenantHash) ||
         caseIds.has(c.caseId) || c.documentHashes.some(x=>documents.has(x))) errors.push('OVERLAP_OR_DUPLICATE');
     groups.add(c.groupHash); tenants.add(c.tenantHash); caseIds.add(c.caseId);

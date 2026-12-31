@@ -1,10 +1,11 @@
 'use strict';
-const crypto = require('node:crypto');
+const {sha256Hex} = require('../crypto/sha256');
+const {qualifyAuditedEvidence} = require('./audit-evidence');
 const CLASSES = Object.freeze(['TENANT_HIGH_RISK','TENANT_ANALYTICAL_CONDITIONAL','TENANT_ANALYTICAL_FAVOURABLE']);
 const token = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const date = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) &&
   Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
-const digest = v => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+const digest = v => sha256Hex(JSON.stringify(v));
 const admitted = new WeakSet();
 const classify = (score, {lower,upper}) => CLASSES[score < lower ? 0 : score < upper ? 1 : 2];
 
@@ -62,6 +63,7 @@ function fitCompanyCalibration({training,validation,referenceDefinitionHash,refe
         !r.documentHashes.includes(f.sourceRef)||!date(f.observedAt?.slice(0,10))||
         f.observedAt.slice(0,10)>r.observedThrough)||Object.hasOwn(r.input,'calibration'))
       throw Error('UNQUALIFIED_CALIBRATION_RECORD');
+    if(!qualifyAuditedEvidence(r)) throw Error('AUDIT_EVIDENCE_REQUIRED');
     if(tenant.has(r.tenantHash)||group.has(r.groupHash)||cases.has(r.caseId)||
       [...r.documentHashes,r.referenceEvidenceHash].some(h=>doc.has(h))) throw Error('CALIBRATION_OVERLAP');
     tenant.add(r.tenantHash);group.add(r.groupHash);cases.add(r.caseId);
