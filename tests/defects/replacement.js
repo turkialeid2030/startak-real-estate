@@ -148,7 +148,15 @@ for(const mutate of [
  grossLine.componentsRef='SYNTH-COMPONENT-A';
  grossLine.components=[{receiptId:trail.receipts[0].id,rentMinor:grossLine.amountMinor,taxMinor:0,serviceMinor:100}];
  grossLine.amountMinor+=100;trail.statement.creditMinor+=100;trail.statement.closingMinor+=100;
+ trail.expenseBasis=trail.expenses.map((e,i)=>({
+  costRef:e.ref,invoiceLineRef:e.invoiceLineRef,invoiceRef:'SYNTH-INVOICE',
+  invoiceSha256:hash('invoice'),line:i+1,basisRef:'SYNTH-BASIS-'+i,
+  kind:'OPERATING',netMinor:e.amountMinor+300,taxMinor:100,grossMinor:e.amountMinor+400,
+  recoverableMinor:100,otherShareMinor:200,outsidePeriodMinor:100
+ }));
  const matched=incomeCard();
+ assert.deepEqual(matched.settlement?.expenseBasis,{gross:15000801,recoverable:200,otherShare:400,outsidePeriod:200,owner:15000001,fees:0});
+ assert(!JSON.stringify(matched).includes('SYNTH-INVOICE'));
  assert.deepEqual(matched.settlement?.collections,{gross:99000100,rent:99000000,tax:0,service:100,transfers:3});
  assert.equal(matched.settlement.noi,80999999);
  assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2,register:{records:4,active:3},statementRows:4,differences:1,scheduleRows:3},JSON.stringify(matched.issues));
@@ -163,6 +171,14 @@ for(const mutate of [
    t=>t.statement.closingMinor++,t=>t.statement.creditMinor++,t=>t.statement.rows[0].amountMinor++,
    t=>delete t.statement.rows[3].reasonRef,t=>t.statement.rows[3].reference=t.statement.rows[0].reference,
    t=>t.statement.rows[0].kind='EXCLUDED',t=>t.statement.rows[3].date='2021-01-01'],
+  expenseBasis:[t=>delete t.expenseBasis,t=>t.expenseBasis.pop(),t=>t.expenseBasis[0].line=2,
+   t=>t.expenseBasis[1].invoiceRef='ALIAS',t=>t.expenseBasis[0].invoiceSha256=hash('changed'),
+   t=>t.expenseBasis[0].invoiceSha256=t.statementSha256,t=>t.expenseBasis[0].basisRef=t.reviewRef,
+   t=>t.expenseBasis[1].invoiceLineRef=t.expenseBasis[0].invoiceLineRef,t=>t.expenseBasis[1].costRef='RESERVE',
+   t=>t.expenseBasis[1].grossMinor++,t=>t.expenseBasis[0].recoverableMinor++,
+   t=>t.expenseBasis[0].otherShareMinor--,t=>t.expenseBasis[0].outsidePeriodMinor++,
+   t=>t.expenseBasis[0].kind='FINANCE',t=>t.expenseBasis[0].kind='COLLECTION_FEE',
+   t=>t.expenseBasis[0].otherShareMinor=-1,t=>t.expenseBasis[0].basisMinor=100],
   bankComponents:[t=>t.statement.rows[0].components[0].taxMinor++,
    t=>t.statement.rows[0].componentsRef=t.statement.reviewRef,
    t=>t.statement.rows[0].components[0].receiptId=t.receipts[1].id,
@@ -269,13 +285,33 @@ console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, 
  const balances={...zero,deferredMinor:20000};
  const p={propertyRef:'TEST',periodStart:'2026-01-01',asOf:'2026-12-31',
   fieldTrail:{cutoffs:{periodStart:'2026-01-01',asOf:'2026-12-31',propertyRef:'TEST',accountRef:'RENT',
-   openingRef:'OPEN',closingRef:'CLOSE',reviewRef:'REVIEW',leases:[{leaseId:'LEASE',contractHash:term.hash,
+   openingRef:'OPEN',closingRef:'CLOSE',reviewRef:'REVIEW',
+   periodSplits:[
+    {chargeId:'C0',leaseId:'LEASE',contractHash:term.hash,priorMinor:40000,periodMinor:20000,futureMinor:0,
+     journalLineRef:'J0',priorRecognitionRef:'PRIOR'},
+    {chargeId:'C2',leaseId:'LEASE',contractHash:term.hash,priorMinor:0,periodMinor:40000,futureMinor:20000,
+     journalLineRef:'J2'}],
+   leases:[{leaseId:'LEASE',contractHash:term.hash,
     sourceRef:'BOOK',opening:balances,closing:balances}]}},
-  settlement:{accountRef:'RENT',adjustments:[{kind:'RELEASED',chargeId:'C0',leaseId:'LEASE',amountMinor:20000},
-   {kind:'DEFERRED',chargeId:'C2',leaseId:'LEASE',amountMinor:20000}]}};
+  settlement:{accountRef:'RENT',adjustments:[{kind:'RELEASED',date:'2026-02-28',chargeId:'C0',leaseId:'LEASE',amountMinor:20000},
+   {kind:'DEFERRED',date:'2026-09-01',chargeId:'C2',leaseId:'LEASE',amountMinor:20000}]}};
  const run=(data,controls)=>reconcileCutoffs(data,controls,()=>{});
  assert.deepEqual(run(p,c),{openingDeferred:20000,released:20000,deferred:20000,closingDeferred:20000});
+ const monthly=structuredClone(p);
+ monthly.settlement.adjustments[0].amountMinor=10000;
+ monthly.settlement.adjustments.push({...monthly.settlement.adjustments[0],date:'2026-01-31'});
+ assert.equal(run(monthly,c).released,20000);
+ monthly.settlement.adjustments[2].amountMinor++;
+ monthly.settlement.adjustments[0].amountMinor--;
+ assert.throws(()=>run(monthly,c));
  for(const mutate of [
+  a=>delete a.fieldTrail.cutoffs.periodSplits,
+  a=>a.fieldTrail.cutoffs.periodSplits[0].priorMinor++,
+  a=>a.fieldTrail.cutoffs.periodSplits[1].contractHash='OTHER',
+  a=>a.fieldTrail.cutoffs.periodSplits.push(a.fieldTrail.cutoffs.periodSplits[0]),
+  a=>{const t=a.fieldTrail.cutoffs.periodSplits[1];t.periodMinor++;t.futureMinor--;},
+  a=>a.settlement.adjustments[0].date='2026-02-27',
+  a=>a.settlement.adjustments[1].date='2026-08-31',
   (a,b)=>a.settlement.adjustments.splice(0),
   (a,b)=>a.settlement.adjustments.reverse()[0].chargeId='C1',
   (a,b)=>a.settlement.adjustments[1].leaseId='OTHER',
@@ -319,4 +355,22 @@ console.log('Synthetic handoff: 16 specialist routes, withheld missing packets, 
   assert.throws(()=>review(copy),/BANK_COMPONENTS/);
  }
  console.log('Synthetic split credits, mixed VAT and signed services verified');
+}
+
+{
+ const {reconcileExpenses}=require('../../src/portfolio/expense-basis');
+ const f={receipts:[{id:'R',leaseId:'L',feeBasisMinor:10050}],expenses:[{ref:'C',invoiceLineRef:'I',leaseId:'L',amountMinor:101}],
+  expenseBasis:[{kind:'COLLECTION_FEE',receiptId:'R',costRef:'C',invoiceLineRef:'I',line:1,invoiceRef:'SYNTH-INVOICE',
+   invoiceSha256:'ab'.repeat(32),basisRef:'B',agreementLineRef:'A',basisMinor:10050,rateBps:100,
+   netMinor:101,taxMinor:15,grossMinor:116,recoverableMinor:15,outsidePeriodMinor:0,otherShareMinor:0}]};
+ const check=(x,amount=101)=>reconcileExpenses(x,amount,()=>{});
+ assert.equal(check(f).fees,101);
+ for(const change of [t=>t.rateBps=101,t=>t.basisMinor++,t=>t.receiptId='OTHER',t=>t.rateBps=1.5,t=>t.kind='OPERATING']){
+  const x=structuredClone(f);change(x.expenseBasis[0]);assert.throws(()=>check(x));
+ }
+ const duplicate=structuredClone(f);
+ duplicate.expenses.push({...f.expenses[0],ref:'C2',invoiceLineRef:'I2'});
+ duplicate.expenseBasis.push({...f.expenseBasis[0],line:2,costRef:'C2',invoiceLineRef:'I2'});
+ assert.throws(()=>check(duplicate,202));
+ console.log('Synthetic invoice exclusions, fee rounding and duplicate fee hold verified');
 }

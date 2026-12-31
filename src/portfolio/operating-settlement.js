@@ -1,4 +1,5 @@
 'use strict';
+const {reconcileExpenses}=require('./expense-basis');
 const {reconcileComponents}=require('./bank-components');
 const {reconcileCutoffs}=require('./income-cutoffs');
 const {key,dated}=require('../lifecycle/study-scope');
@@ -232,7 +233,7 @@ function reconcileOperatingIncome(proof,snapshot,c){
   }
   check(!actual.size&&net===snapshot.cash&&add(c.opening,net)===c.closing);
   gap='fieldTrail';
-  let collections;
+  let collections,expenseBasis;
   const trail=proof.fieldTrail===undefined?null:checkFieldTrail(proof,c,claim);
   if(trail){
    gap='leaseStatus';
@@ -255,6 +256,8 @@ function reconcileOperatingIncome(proof,snapshot,c){
    trail.scheduleRows=checkSchedule(proof,c,claim);
    gap='bankComponents';
    collections=reconcileComponents(proof.fieldTrail,c.entries,claim);
+   gap='expenseBasis';
+   expenseBasis=reconcileExpenses(proof.fieldTrail,c.operating,claim);
   }
   gap='revenueGap';
   const receivables=add(c.closingAR.outstandingMinor,-c.openingAR.outstandingMinor);
@@ -285,7 +288,7 @@ function reconcileOperatingIncome(proof,snapshot,c){
   const noi=add(revenue,-c.operating);
   check(c.expensesAgree&&noi===snapshot.actual);
   return {net,receivables,advances,billed,rent,revenue,operating:c.operating,noi,
-   movements:lines.length,...(trail?{trail,cutoffs,collections}:{}),independentlyVerified:false,postingAuthorized:false};
+   movements:lines.length,...(trail?{trail,cutoffs,collections,expenseBasis}:{}),independentlyVerified:false,postingAuthorized:false};
  }catch{return {gap};}
 }
 module.exports={reconcileOperatingIncome};

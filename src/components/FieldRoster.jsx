@@ -12,11 +12,12 @@ function labels(t){
   collections:t('مطابقة التحصيل والرد والأرصدة','Match collections, refunds and balances'),
   costs:t('مطابقة بنود التشغيل والاحتياطي','Match operating and reserve lines'),
   settlement:t('أرفق تسوية الدخل وأغلق الاستثناءات بمراجع مستقلة','Supply the income reconciliation and document all exceptions'),
+  expenseBasis:t('طابق بند الفاتورة ونصيب الوقف وأساس أتعاب التحصيل','Check invoice lines, owner share and collection fee basis'),
   bankComponents:t('طابق إجمالي التحويل مع حصة الإيجار والضريبة والخدمات لكل سند','Reconcile gross transfers to rent, tax and services per receipt'),
   movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
   fieldTrail:t('طابق الصك والقطعة والحق والعقود الموقعة وأصول السندات وفواتير التشغيل','Match the deed, parcel, rights, signed leases, original receipts and operating invoices'),
   leaseStatus:t('طابق المساحة والحق في التأجير وحالة كل عقد ووحداته خلال الفترة','Check area, leasing rights, contract status and units for this period'),
-  balanceCutoffs:t('طابق الذمم والمبالغ غير المخصصة والإيراد المؤجل أول الفترة وآخرها لكل عقد','Reconcile opening and closing receivables, unallocated cash and deferred rent by lease'),
+  balanceCutoffs:t('راجع الأرصدة وتوزيع الأقساط وتواريخ تحرير المؤجل لكل عقد','Review balances, instalment splits and release dates for each lease'),
   scheduleBinding:t('طابق الأقساط وصفحات العقد النافذ مع المطالبات وتخصيص السندات','Match active lease instalments and pages to charges and receipt allocations'),
   statementPeriod:t('طابق فترة كشف البنك وجميع حركاته وأرصدته مع سجل التحصيل','Reconcile the bank period, all movements and balances with the receipt register'),
   serviceReview:t('راجع فرق جدول الدفعات وأساس الأتعاب لكل سند','Resolve payment schedule and fee basis differences for each receipt'),
@@ -142,6 +143,13 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
         ]:[]),
         [t('إيجار الفترة','Period rent'),settlement.rent],
         [t('الإيراد بعد التسوية','Reconciled revenue'),settlement.revenue],
+        ...(settlement.expenseBasis?[
+         [t('إجمالي بنود الفواتير','Gross invoice lines'),settlement.expenseBasis.gross],
+         [t('الضريبة القابلة للاسترداد','Recoverable tax'),settlement.expenseBasis.recoverable],
+         [t('ما يتحمله الغير','Borne by others'),settlement.expenseBasis.otherShare],
+         [t('مصروف يخص فترة أخرى','Expense outside period'),settlement.expenseBasis.outsidePeriod],
+         [t('منها أتعاب التحصيل ضمن التشغيل','Collection fees included in expenses'),settlement.expenseBasis.fees]
+        ]:[]),
         [t('مصروفات التشغيل','Operating expenses'),settlement.operating],
         [t('صافي الدخل التشغيلي','Net operating income'),settlement.noi]].map(([label,amount])=>
         <div key={label} className="min-w-0 break-words"><dt>{label}</dt><dd><bdi>{show(amount/100)}</bdi></dd></div>)}

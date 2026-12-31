@@ -1,6 +1,7 @@
 'use strict';
 
 const {accrued}=require('../income/lease-terms');
+const {dated}=require('../lifecycle/study-scope');
 const DAY=86400000;
 function check(ok){if(!ok)throw Error('INCOME_CUTOFF');}
 function plus(a,b){
@@ -34,12 +35,19 @@ function reconcileCutoffs(p,c,claim){
  const start=Date.parse(p.periodStart),end=Date.parse(p.asOf)+DAY;
  const entries=new Map(c.terms.map(t=>[t.leaseId,{term:t,opening:0,closing:0,change:0}]));
  const pending=new Map();
+ const splits=new Map();
+ const rows=b.periodSplits===undefined?[]:b.periodSplits;
+ check(Array.isArray(rows)&&rows.length<=c.charges.length);
+ for(const row of rows){
+  check(!splits.has(row.chargeId));
+  splits.set(row.chargeId,row);
+ }
  const total={openingDeferred:0,released:0,deferred:0,closingDeferred:0};
- function requireMovement(kind,charge,n){
+ function requireMovement(kind,charge,n,from,to){
   if(!n)return;
   const k=JSON.stringify([kind,charge.id]);
   check(!pending.has(k));
-  pending.set(k,{leaseId:charge.leaseId,amount:n});
+  pending.set(k,{leaseId:charge.leaseId,amount:n,posted:0,from,to});
  }
  for(const charge of c.charges){
   const from=Date.parse(charge.periodStart),to=Date.parse(charge.periodEndExclusive);
@@ -52,22 +60,39 @@ function reconcileCutoffs(p,c,claim){
   e.opening=plus(e.opening,opening);e.closing=plus(e.closing,closing);
   const release=charge.date<p.periodStart?opening-closing:0;
   const deferral=charge.date>=p.periodStart?closing:0;
-  requireMovement('RELEASED',charge,release);
-  requireMovement('DEFERRED',charge,deferral);
+  // Independently compare the journal attribution to the calendar, before
+  // netting equal carry-ins and carry-outs. End dates are exclusive.
+  const split=splits.get(charge.id);
+  const prior=earned(terms,from,Math.min(to,start));
+  const current=earned(terms,Math.max(from,start),Math.min(end,to));
+  check(split&&splits.delete(charge.id)&&split.leaseId===charge.leaseId&&split.contractHash===e.term.hash&&
+   split.priorMinor===prior&&split.periodMinor===current&&split.futureMinor===closing&&
+   plus(plus(prior,current),closing)===charge.amountMinor);
+  claim(split.journalLineRef);
+  if(prior)claim(split.priorRecognitionRef);
+  requireMovement('RELEASED',charge,release,Math.max(from,start),Math.min(end,to));
+  requireMovement('DEFERRED',charge,deferral,Date.parse(charge.date));
   total.released=plus(total.released,release);total.deferred=plus(total.deferred,deferral);
  }
- for(const a of p.settlement.adjustments){
+ for(const a of [...p.settlement.adjustments].sort((x,y)=>Date.parse(x.date)-Date.parse(y.date))){
   if(a.kind==='OTHER_OPERATING'||a.kind==='CONCESSION')continue;
   const e=entries.get(a.leaseId);check(e);
   if(a.kind==='RELEASED'||a.kind==='DEFERRED'){
    const k=JSON.stringify([a.kind,a.chargeId]),due=pending.get(k);
-   check(due&&due.leaseId===a.leaseId&&due.amount===a.amountMinor);
-   pending.delete(k);
+   check(due&&due.leaseId===a.leaseId&&a.amountMinor>0&&dated(a.date)&&a.date<=p.asOf&&a.date>=p.periodStart);
+   const posting=Date.parse(a.date);
+   check(posting>=due.from);
+   due.posted=plus(due.posted,a.amountMinor);
+   // A series of monthly releases cannot get ahead of service delivered.
+   const limit=a.kind==='RELEASED'
+    ?earned(e.term.segments,due.from,Math.min(due.to,posting+DAY)):due.amount;
+   check(due.posted<=limit);
+   if(due.posted===due.amount)pending.delete(k);
   }
   const sign=a.kind==='RELEASED'||a.kind==='EARNED_UNBILLED'?1:-1;
   e.change=plus(e.change,sign*a.amountMinor);
  }
- check(!pending.size);
+ check(!pending.size&&!splits.size);
  function compare(value,ledger,deferred){
   check(value&&value.outstandingMinor===ledger.outstandingMinor&&
    value.unallocatedMinor===ledger.unallocatedMinor&&value.deferredMinor===deferred);
