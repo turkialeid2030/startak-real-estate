@@ -26,7 +26,10 @@ const {
   VALUATION_REASON_CODE,
 } = require('./reason-codes');
 
+const { propertyDcf, fields: dcfFields } = require('./adapters/property-income-dcf');
 const METHOD_INPUT_REQUIREMENTS = Object.freeze({
+  [VALUATION_METHOD.INCOME_DCF]: dcfFields,
+  [VALUATION_METHOD.INCOME_OPERATING_BUSINESS]: Object.freeze([...dcfFields, 'separationPacket', 'allocationEvidence']),
   [VALUATION_METHOD.MARKET_COMPARABLE]: Object.freeze([
     'comparables',
     'subjectArea',
@@ -74,6 +77,8 @@ const METHOD_INPUT_REQUIREMENTS = Object.freeze({
 });
 
 const METHOD_EXECUTORS = Object.freeze({
+  [VALUATION_METHOD.INCOME_DCF]: propertyDcf,
+  [VALUATION_METHOD.INCOME_OPERATING_BUSINESS]: propertyDcf,
   [VALUATION_METHOD.MARKET_COMPARABLE]: calculateMarketComparableIndication,
   [VALUATION_METHOD.INCOME_DIRECT_CAPITALIZATION]: calculateDirectCapitalization,
   [VALUATION_METHOD.COST_DEPRECIATED_REPLACEMENT]: calculateDepreciatedReplacementCost,
@@ -137,7 +142,9 @@ function executePlannedMethod(planned, request) {
     return unavailableMethod(planned, VALUATION_REASON_CODE.METHOD_NOT_APPLICABLE);
   }
 
-  if (planned.applicability === METHOD_APPLICABILITY.REQUIRES_ASSET_ADAPTER) {
+  const adapterSelected = METHOD_EXECUTORS[planned.method] === propertyDcf
+    && hasOwn(request.methodInputs, planned.method);
+  if (planned.applicability === METHOD_APPLICABILITY.REQUIRES_ASSET_ADAPTER && !adapterSelected) {
     return unavailableMethod(planned, VALUATION_REASON_CODE.ASSET_ADAPTER_REQUIRED);
   }
 
@@ -151,7 +158,7 @@ function executePlannedMethod(planned, request) {
 
   let indication;
   try {
-    indication = executor(input);
+    indication = adapterSelected ? executor(input, request, planned.method) : executor(input);
   } catch (error) {
     return holdMethod(planned, VALUATION_REASON_CODE.METHOD_INPUT_INVALID, [], {
       errorName: error && error.name ? String(error.name) : 'Error',
@@ -308,6 +315,19 @@ function orchestrateValuationStage(request) {
     return baseStage(request, plan, methods, {
       status,
       reasonCodes: noQualifiedReasonCodes(holds),
+      readyForDecisionControl: false,
+      reconciliation: null,
+      singleMethodAcceptance: null,
+      finalValue: null,
+    });
+  }
+
+  // An explicit property allocation or DCF cannot silently drop out and
+  // leave a pre-existing single-method policy in control of a different scope.
+  if (holds.some(item => METHOD_EXECUTORS[item.method] === propertyDcf)) {
+    return baseStage(request, plan, methods, {
+      status: VALUATION_STAGE_STATUS.HOLD_INPUTS,
+      reasonCodes: [VALUATION_REASON_CODE.RECONCILIATION_INPUT_METHOD_HOLD],
       readyForDecisionControl: false,
       reconciliation: null,
       singleMethodAcceptance: null,

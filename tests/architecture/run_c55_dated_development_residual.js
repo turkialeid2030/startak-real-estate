@@ -163,7 +163,7 @@ function developerReturn(method = DEVELOPER_RETURN_METHOD.AMOUNT_SAR, value = 25
   });
 }
 
-function buildPacket({ components = baseComponents(), requiredReturn = developerReturn(), property = propertyPacket(), hbu = hbuDecision(), terminalMonth = 36 } = {}) {
+function buildPacket({ components = baseComponents(), requiredReturn = developerReturn(), property = propertyPacket(), hbu = hbuDecision(), terminalMonth = 36, developmentStartDate = '2026-10-01T00:00:00.000Z' } = {}) {
   return buildDevelopmentResidualInputPacket({
     packetId: `DEV-PACKET-${requiredReturn.returnId}`,
     caseId,
@@ -173,7 +173,7 @@ function buildPacket({ components = baseComponents(), requiredReturn = developer
     hbuDecision: hbu,
     developmentScenarioId: scenarioId,
     developmentUse,
-    developmentStartDate: '2026-10-01T00:00:00.000Z',
+    developmentStartDate,
     terminalMonth,
     subjectLandAreaMeasurementId: 'LAND-AREA-001',
     gdvComponents: components.gdv,
@@ -284,3 +284,34 @@ const historic = calculateDatedDevelopmentResidual({
 equal(historic.status, STATUS.HOLD, 'historical cost timing requires separate methodology');
 
 console.log(`C55_DATED_DEVELOPMENT_RESIDUAL=PASS checks=${checks}`);
+
+
+// C55 chronology and policy integrity: no local-time interpretation,
+// calendar normalization, precision loss or getter-based policy injection.
+const invalidReviewedDates=[
+  '2026-09-03T00:00:00',
+  '2026-02-30T00:00:00Z',
+  '2026-09-03T00:00:00.0001Z',
+  '2026-09-03T00:00:00+15:00',
+];
+for(const reviewedAt of invalidReviewedDates){
+  const result=calculateDatedDevelopmentResidual(cleanPacket,{...basePolicy,discountRateEvidence:{...qualityEvidence,reviewedAt}});
+  equal(result.status,STATUS.HOLD,reviewedAt);
+  check(result.blockers.includes('INDEPENDENT_DISCOUNT_RATE_REVIEW_EVIDENCE_REQUIRED'),reviewedAt);
+  equal(result.residualLandValueSar,null);
+}
+const equivalent=calculateDatedDevelopmentResidual(cleanPacket,{...basePolicy,discountRateEvidence:{...qualityEvidence,reviewedAt:'2026-09-02T21:00:00-03:00'}});
+equal(equivalent.status,STATUS.READY_FOR_PROFESSIONAL_REVIEW,'valid offset crossing UTC calendar day');
+equal(equivalent.residualLandValueSar,dated.residualLandValueSar,'same reviewed instant preserves result value');
+let reads=0;
+const policyAccessor=Object.defineProperty({...basePolicy},'discountRate',{enumerable:true,get(){reads++;return 0;}});
+const denied=calculateDatedDevelopmentResidual(cleanPacket,policyAccessor);
+equal(denied.status,STATUS.HOLD);
+check(denied.blockers.includes('DISCOUNT_POLICY_JSON_INVALID'));
+equal(reads,0);
+const precise=calculateDatedDevelopmentResidual(buildPacket({components,developmentStartDate:'2026-10-01T00:00:00.321Z'}),basePolicy);
+equal(precise.status,STATUS.READY_FOR_PROFESSIONAL_REVIEW);
+check(precise.discountedSchedule.every(row=>row.date.endsWith('.321Z')),'monthly dates preserve milliseconds');
+const expectedPrecise=precise.discountedSchedule.reduce((sum,row)=>sum+row.nominalNetSar/Math.pow(1.1,(Date.parse(row.date)-Date.parse(valuationDate))/(365.2425*86400000)),0);
+check(Math.abs(precise.residualLandValueSar-expectedPrecise)<0.000001,'independent dated PV');
+console.log('C55_STRICT_DISCOUNT_POLICY_AND_TIMESTAMP=PASS negative=5 positive=2 synthetic=true');

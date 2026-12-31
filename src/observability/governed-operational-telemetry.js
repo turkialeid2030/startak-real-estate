@@ -23,14 +23,14 @@ const member=(x,e)=>{if(!Object.values(e).includes(x))throw Error('C27_ENUM_INVA
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(stable(x))).digest('hex');
 const same=(a,b)=>hash(a)===hash(b);
-const authority=()=>({transactionAuthorized:false,approvalAuthorized:false,publicAiAuthorized:false,productionDeploymentAuthorized:false,commercialGoLive:'HOLD',canonicalBaselineActivationAuthorized:false,autonomousActionExecuted:false});
+const authority=()=>({deterministicStateOverrideApplied:false,transactionAuthorized:false,approvalAuthorized:false,publicAiAuthorized:false,productionDeploymentAuthorized:false,commercialGoLive:'HOLD',canonicalBaselineActivationAuthorized:false,autonomousActionExecuted:false});
 function plain(x){if(!isPlainJson(x)||!x||Array.isArray(x)||typeof x!=='object')throw Error('C27_INPUT_JSON_INVALID');}
 function rejectAuthority(x){for(const [k,v] of Object.entries(authority()))if(Object.hasOwn(x,k)&&x[k]!==v)throw Error('C27_AUTHORITY_INJECTION_FORBIDDEN');}
 function scope(x){const caseId=optRef(x.caseId),propertyRef=optRef(x.propertyRef);if((caseId===null)!==(propertyRef===null))throw Error('C27_CASE_PROPERTY_SCOPE_INCOMPLETE');return {caseId,propertyRef};}
 function redactSensitive(payload={}){
- plain(payload);const out={};
- for(const k of SAFE_FLAGS)if(typeof payload[k]==='boolean')out[k]=payload[k];
- for(const k of SAFE_COUNTS)if(Number.isSafeInteger(payload[k])&&payload[k]>=0&&payload[k]<=1e9)out[k]=payload[k];
+ plain(payload);rejectAuthority(payload);const out={};
+ for(const k of SAFE_FLAGS)if(Object.hasOwn(payload,k)&&typeof payload[k]==='boolean')out[k]=payload[k];
+ for(const k of SAFE_COUNTS)if(Object.hasOwn(payload,k)&&Number.isSafeInteger(payload[k])&&payload[k]>=0&&payload[k]<=1e9)out[k]=payload[k];
  return Object.freeze(out);
 }
 function createTelemetryEvent(x){
@@ -40,7 +40,7 @@ function createTelemetryEvent(x){
 }
 function verifyTelemetryEvent(x){try{plain(x);return same(x,createTelemetryEvent(x))?{valid:true,reason:null}:{valid:false,reason:'C27_EVENT_INTEGRITY_MISMATCH'};}catch{return {valid:false,reason:'C27_EVENT_INTEGRITY_MISMATCH'};}}
 function createMetricObservation(x){
- plain(x);const metric=member(x.metric,METRIC),value=x.value;
+ plain(x);rejectAuthority(x);const metric=member(x.metric,METRIC),value=x.value;
  if(metric===METRIC.KILL_SWITCH_ENGAGED?typeof value!=='boolean':!Number.isSafeInteger(value)||value<0)throw Error('C27_METRIC_VALUE_INVALID');
  if(typeof x.evidenceHashSha256!=='string'||!SHA.test(x.evidenceHashSha256))throw Error('C27_METRIC_EVIDENCE_HASH_INVALID');
  const m={metricId:ref(x.metricId),metric,value,observedAt:iso(x.observedAt),correlationRef:ref(x.correlationRef),evidenceRef:ref(x.evidenceRef),evidenceHashSha256:x.evidenceHashSha256,...scope(x)};
@@ -49,7 +49,7 @@ function createMetricObservation(x){
 function summarizeOperationalState(x){
  const hold=reason=>Object.freeze({status:'HOLD_TELEMETRY',technicalHealth:TECHNICAL_HEALTH.UNKNOWN,telemetryIntegrityReady:false,technicalServiceHealthy:false,businessApprovalInferred:false,liveMonitoringVerified:false,productionMonitoringVerified:false,blockers:Object.freeze([reason]),...authority()});
  try{
-  plain(x);const asOf=iso(x.asOf),at=strictCalendarDateMs(asOf),s=scope(x);
+  plain(x);rejectAuthority(x);const asOf=iso(x.asOf),at=strictCalendarDateMs(asOf),s=scope(x);
   if(at>Date.now()||!Array.isArray(x.events)||!Array.isArray(x.metrics)||!x.events.length||x.events.length>1000||x.metrics.length>1000)return hold('C27_COLLECTION_OR_WINDOW_INVALID');
   const events=[],metrics=[],ids=new Set();
   const bound=(y,t,id)=>{if(y.caseId!==s.caseId||y.propertyRef!==s.propertyRef||strictCalendarDateMs(t)>at||ids.has(id))throw Error('C27_SCOPE_TIME_OR_DUPLICATE');ids.add(id);};

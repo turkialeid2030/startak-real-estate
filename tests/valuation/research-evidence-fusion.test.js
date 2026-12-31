@@ -227,4 +227,32 @@ ok('per-feed readiness explicitly discloses no live API coverage',()=>{
  const v=researchReportBundle(snap);
  assert.equal(v.studySummary.feedReadiness.length,4);
 });
+// DEEP_RESEARCH_TEST
+ok('local citations preserve scopes, disagreement and holds across filters',()=>{
+ const {searchResearch}=require('../../src/market/deep-research');
+ const page={topic:'project',date:'2026-10-01',observedOn:'2026-10-27',publicUse:true,
+  city:'الرياض',title:'مشروع محطة',claim:'افتتاح المحطة',snippet:'المرحلة ٢',url:'https://www.rcrc.gov.sa/news',position:'supports'};
+ const opposed={...page,url:'https://example.org/notice',position:'disputes'};
+ const run=(sources,extra={})=>searchResearch({sources,subject,feeds,asOf:'2026-10-28',...extra});
+ const out=run([page,page,opposed],{listedOnly:true,query:'مشروع 2'});
+ assert.equal(out.matches,1);
+ assert.equal(out.citations[0].scope,'city');
+ assert(out.citations[0].conflict);
+ assert(out.alerts.duplicates>0);
+ assert(out.routes.some(x=>x.id==='geo'));
+ assert.equal(out.finalValue,null);
+ assert.equal(out.eligibleForFinancialCalculation,false);
+ assert.equal(out.externalProviderCallAuthorized,false);
+ assert(!run([page,{...opposed,district:'الملقا'}],{topic:'project'}).citations.some(x=>x.conflict));
+ assert.equal(run([{...page,date:'2025-01-01'}],{topic:'project'}).citations[0].stale,true);
+ for(const patch of [{district:'الصفا'},{city:'جدة'},{date:'2026-10-29'},{observedOn:'2026-10-29'},
+   {date:'2026-02-30'},{publicUse:false},{url:'https://www.rcrc.gov.sa.example.org'},
+   {url:'https://www.rcrc.gov.sa/?id=1'},{url:'http://www.rcrc.gov.sa/'}]){
+  assert.equal(run([{...page,...patch}],{topic:'project',listedOnly:true}).matches,0);
+ }
+ const rows=Array.from({length:120},(_,i)=>({...listings[0],listingId:'listing'+i}));
+ assert.equal(run([],{feeds:{listings:rows},query:'listing119'}).matches,1);
+ const all=run([],{feeds:{listings:rows}});
+ assert.equal(all.matches,120);assert.equal(all.citations.length,50);
+});
 console.log('UNIFIED_RESEARCH_EVIDENCE_FUSION_TESTS='+count+'/'+count);

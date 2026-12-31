@@ -1,6 +1,9 @@
 'use strict';
 
 const crypto = require('crypto');
+const {isPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const plainRecord=x=>!!x&&typeof x==='object'&&!Array.isArray(x)&&isPlainJson(x);
 
 const CAPABILITY = 'C24_INTEGRATED_CASE_PROPERTY_ORCHESTRATION_V1';
 const POLICY_VERSION = 'C24_CASE_ORCHESTRATION_POLICY_V1';
@@ -47,7 +50,7 @@ const nonEmpty = (v) => typeof v === 'string' && v.trim().length > 0;
 const clean = (v) => nonEmpty(v) ? v.trim() : '';
 
 function iso(value, field) {
-  if (!nonEmpty(value) || !Number.isFinite(Date.parse(value))) throw new TypeError(`${field} must be a valid date/time`);
+  if (!nonEmpty(value) || !Number.isFinite(strictCalendarDateMs(value))) throw new TypeError(`${field} must be a valid date/time`);
   return new Date(value).toISOString();
 }
 function stable(value) {
@@ -74,13 +77,14 @@ function hash(value, field) {
   return v;
 }
 function integrity(record, hashField) {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return false;
+  if (!plainRecord(record)) return false;
   const h = clean(record[hashField]).toLowerCase();
   try{return HASH_RE.test(h) && sha256(without(record, [hashField])) === h;}catch{return false;}
 }
 function scopeRef(value) { return nonEmpty(value) ? value.trim() : null; }
 
 function createStagePacket(x = {}) {
+  if(!plainRecord(x))throw new TypeError('C24_STAGE_INPUT_JSON_INVALID');
   ['stageId','caseId','propertyRef','capabilityRef'].forEach((f) => { if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`); });
   if (!Object.values(STAGE_ID).includes(x.stageId)) throw new TypeError('C24_STAGE_ID_UNSUPPORTED');
   if (!Object.values(STAGE_STATUS).includes(x.status)) throw new TypeError('C24_STAGE_STATUS_UNSUPPORTED');
@@ -134,6 +138,7 @@ function normalizeCapabilityBindings(requiredStageIds, optionalStageIds, binding
 }
 
 function createOrchestrationPolicy(x = {}) {
+  if(!plainRecord(x))throw new TypeError('C24_POLICY_INPUT_JSON_INVALID');
   ['policyId','reviewedByRef','reviewEvidenceRef'].forEach((f) => { if (!nonEmpty(x[f])) throw new TypeError(`${f} must be a non-empty string`); });
   const requiredStageIds = uniqueStrings(x.requiredStageIds || [], 'requiredStageIds');
   const optionalStageIds = uniqueStrings(x.optionalStageIds || [], 'optionalStageIds');
@@ -166,7 +171,15 @@ function createOrchestrationPolicy(x = {}) {
 }
 function verifyOrchestrationPolicy(r) { try{return integrity(r,'policyHashSha256')&&createOrchestrationPolicy(r).policyHashSha256===r.policyHashSha256;}catch{return false;} }
 
+function invalidInput(reason) {
+  return freeze({capability:CAPABILITY,policyVersion:POLICY_VERSION,executionId:null,caseId:null,propertyRef:null,marketScopeRef:null,asOf:null,
+    status:OVERALL_STATUS.HOLD,blockers:[reason],riskFlags:[],stageSummary:[],inputFingerprintSha256:null,auditLineage:[],
+    humanCaseReviewReady:false,aiOverrideApplied:false,transactionAuthorized:false,approvalAuthorized:false,publicAiAuthorized:false,
+    autonomousActionExecuted:false,productionDeploymentAuthorized:false,commercialGoLive:'HOLD',resultHashSha256:null});
+}
 function evaluateCaseOrchestration(input = {}) {
+  if(!plainRecord(input))return invalidInput('C24_INTEGRITY_INPUT_JSON_INVALID');
+  if(!Number.isFinite(strictCalendarDateMs(input.asOf))||strictCalendarDateMs(input.asOf)>Date.now())return invalidInput('C24_WINDOW_AS_OF_INVALID_OR_FUTURE');
   ['executionId','caseId','propertyRef'].forEach((f) => { if (!nonEmpty(input[f])) throw new TypeError(`${f} must be a non-empty string`); });
   const asOf = iso(input.asOf, 'asOf');
   const policy = input.policy;
@@ -254,7 +267,7 @@ function evaluateCaseOrchestration(input = {}) {
 }
 
 function assessReplay(previousResult, nextResult) {
-  if (!previousResult || !nextResult || !nonEmpty(previousResult.executionId) || !nonEmpty(nextResult.executionId)) return freeze({ status: 'INVALID', conflict: true, reason: 'C24_REPLAY_RESULT_REQUIRED' });
+  if (!plainRecord(previousResult) || !plainRecord(nextResult) || !nonEmpty(previousResult.executionId) || !nonEmpty(nextResult.executionId)) return freeze({ status: 'INVALID', conflict: true, reason: 'C24_REPLAY_RESULT_REQUIRED' });
   if (![previousResult,nextResult].every(r=>integrity(r,'resultHashSha256')&&r.capability===CAPABILITY&&r.policyVersion===POLICY_VERSION&&Object.values(OVERALL_STATUS).includes(r.status)&&r.humanCaseReviewReady===(r.status===OVERALL_STATUS.READY_FOR_HUMAN_CASE_REVIEW)&&['aiOverrideApplied','transactionAuthorized','approvalAuthorized','publicAiAuthorized','autonomousActionExecuted','productionDeploymentAuthorized'].every(k=>r[k]===false)&&r.commercialGoLive==='HOLD')) return freeze({status:'INVALID',conflict:true,reason:'C24_REPLAY_RESULT_INTEGRITY'});
   if (previousResult.executionId !== nextResult.executionId) return freeze({ status: 'DISTINCT_EXECUTION', conflict: false, reason: null });
   if (previousResult.inputFingerprintSha256 !== nextResult.inputFingerprintSha256) return freeze({ status: 'CONFLICT', conflict: true, reason: 'C24_REPLAY_EXECUTION_ID_INPUT_CONFLICT' });

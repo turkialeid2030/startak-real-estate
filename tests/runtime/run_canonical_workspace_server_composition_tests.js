@@ -243,6 +243,35 @@ async function withServer(runtime, fn) {
       }
     });
   });
+  // REVA V5.2 host configuration boundary. These tests do not establish live identity or evidence authenticity.
+  const revaConfig = () => baseConfig({tenantRoutingMode:TENANT_ROUTING_MODE.PINNED_TENANT,requiredTenantId:'tenant-reva',requireAppraisalEvidence:true});
+  const revaResolver = Object.freeze({async readForReport(){return null;}});
+  await test('REVA-V52-01-explicit-boolean', async () => {
+    assert.strictEqual(normalizeConfig(baseConfig()).requireAppraisalEvidence,false);
+    assert.throws(()=>normalizeConfig(baseConfig({requireAppraisalEvidence:'true'})),/must be boolean/);
+    assert.throws(()=>normalizeConfig(baseConfig({requireAppraisalEvidence:true})),/requires PINNED_TENANT/);
+  });
+  await test('REVA-V52-02-required-missing', async () => {
+    const pool=createPool();
+    assert.throws(()=>createCanonicalWorkspaceServerRuntime({config:revaConfig(),pool,fetchImpl:goodJwksFetch()}),/REVA_APPRAISAL_RESOLVER_REQUIRED/);
+    assert.throws(()=>createCanonicalWorkspaceServerRuntime({config:revaConfig(),pool,fetchImpl:goodJwksFetch(),appraisalEvidenceResolver:{readForReport:true}}),/REVA_APPRAISAL_RESOLVER_REQUIRED/);
+    assert.strictEqual(pool.state.connects,0);
+  });
+  await test('REVA-V52-03-no-implicit-enable', async () => {
+    assert.throws(()=>createCanonicalWorkspaceServerRuntime({config:baseConfig(),pool:createPool(),fetchImpl:goodJwksFetch(),appraisalEvidenceResolver:revaResolver}),/REVA_APPRAISAL_RESOLVER_REQUIRES_EXPLICIT_OPT_IN/);
+  });
+  await test('REVA-V52-04-explicit-host-composition', async () => {
+    const runtime=createCanonicalWorkspaceServerRuntime({config:revaConfig(),pool:createPool(),fetchImpl:goodJwksFetch(),appraisalEvidenceResolver:revaResolver});
+    assert.strictEqual(runtime.configuration.requireAppraisalEvidence,true);
+    assert.strictEqual(runtime.configuration.requiredTenantId,'tenant-reva');
+    assert.strictEqual(typeof runtime.services.reportingService.prepareReport,'function');
+    assert.strictEqual(runtime.authority.releaseAuthorized,false);
+    assert.strictEqual(runtime.authority.productionAuthenticationValidated,false);
+    assert.strictEqual(runtime.externalQualificationRequired,true);
+    await withServer(runtime,async baseUrl=>{
+      assert.strictEqual((await fetch(baseUrl+'/v1/workspaces/workspace-1/reporting')).status,404);
+    });
+  });
   const failed = results.filter((entry) => entry[1] !== 'PASS');
   console.log(`PRODUCTIZATION_P11_SERVER_COMPOSITION_RESULT=${failed.length === 0 ? 'PASS' : 'FAIL'} ${results.filter((entry) => entry[1] === 'PASS').length}/${results.length}`);
   if (failed.length > 0) process.exit(1);

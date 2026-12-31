@@ -1,0 +1,73 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {reviewFinancing}=require('../../src/income/acquisition-financing');
+const {financingFixture}=require('../fixtures/synthetic-acquisition-financing');
+const {out,terms}=financingFixture();
+const original=structuredClone(out);
+const run=(patch={},data=out)=>reviewFinancing(data,{...terms,...patch});
+const r=run();
+assert.equal(r.status,'REVIEW');
+assert.deepEqual(original,out);
+assert.equal(r.equity,439250000);
+assert.equal(r.fees,3250000);
+assert.equal(r.ltvCap,455000000);
+assert.equal(r.ltv,3/7);assert.equal(r.loanToValue,5/12);
+assert.equal(r.priceFloor,461538462);
+assert.equal(r.coverageYears,3);
+assert.equal(r.resilientPrice,632139856);
+assert.equal(r.binding,'COMBINED');
+assert.ok(!r.loanApproved&&!r.valuationUpdated&&!r.transactionAuthorized&&!r.externalSubmission);
+const [base,tenant,vacant,exit,rate,combined]=r.scenarios;
+assert.equal(base.monthly,2451250);
+assert.equal(base.years[0].service,29415000);
+assert.equal(base.balance,257979617);assert.equal(base.prepaymentFee,2579796);
+assert.equal(base.settlement,260559413);
+assert.equal(base.years.at(-1).distribution,528702057);
+assert.equal(base.npv,-12843608);
+assert.ok(Math.abs(base.xirr-.1277117413)<1e-8);
+assert.equal(base.limit.price,687767992);
+assert.deepEqual(base.offerHolds,['RETURN']);
+assert.equal(base.minDscr,65500000/29415000);
+assert.equal(tenant.indicativeLoan,348393604);
+assert.equal(exit.minDscr,base.minDscr);
+assert.ok(rate.minDscr<base.minDscr&&vacant.minDscr<base.minDscr);
+assert.equal(combined.rate,750);
+for(const s of r.scenarios){
+ assert.ok(s.limit.slackMinor>=0&&s.limit.nextMinor<0);
+ assert.ok(s.limit.price>=r.priceFloor&&s.limit.price>=r.resilientPrice);
+ assert.equal(s.years.reduce((n,y)=>n+y.principal,0)+s.balance,300000000);
+ assert.ok(s.years.every(y=>y.principal+y.interest===y.service&&y.distribution===y.operatingCash+y.saleEquity));
+ assert.ok(s.indicativeLoan<=r.ltvCap);
+}
+assert.deepEqual(run({rate:'٥٫٥',years:'۱۵',target:'١٤',dscr:'١٫٢٥',loan:'٣٠٠٠٠٠٠'}),r);
+const early=run({rate:'0',years:'2',loan:'400000'}).scenarios[0];
+assert.equal(early.years[2].service,0);assert.equal(early.years[2].dscr,null);
+assert.equal(early.settlement,0);
+assert.equal(early.years.reduce((n,y)=>n+y.service,0),40000000);
+const budget=run({budget:'4000000'}).scenarios[0];
+assert.equal(budget.limit.binding,'BUDGET');assert.equal(budget.limit.price,662619048);
+assert.ok(budget.offerHolds.includes('BUDGET'));
+const levered=run({loan:'4500000'});
+assert.ok(levered.scenarios[0].limit);assert.equal(levered.resilientPrice,null);
+assert.ok(levered.scenarios[1].held.includes('DSCR'));
+assert.ok(run({ltv:'45'}).scenarios[5].held.includes('NO_RANGE'));
+const insecure=run({value:'3000000'}).scenarios[0];
+assert.ok(insecure.held.includes('VALUE')&&insecure.offerHolds.includes('LTV'));
+assert.equal(insecure.limit,null);
+const short=run({years:'1',rate:'0',loan:'900000'}).scenarios[0];
+assert.ok(short.held.includes('DSCR')&&short.held.includes('CASH'));
+assert.equal(short.limit,null);
+const thin=run({},financingFixture(p=>{p.forecast.exit.potentialMinor=40000000;}).out).scenarios[0];
+assert.ok(thin.held.includes('EXIT'));assert.equal(thin.limit,null);
+const noExit=run({},financingFixture(p=>{p.forecast.exit.potentialMinor=0;}).out).scenarios[0];
+assert.equal(noExit.npv,null);assert.equal(noExit.xirr,null);assert.equal(noExit.limit,null);
+const capex=run({},financingFixture(p=>{p.forecast.years[1].capexMinor=55000000;}).out).scenarios[0];
+assert.ok(capex.minDscr>1.25&&capex.held.includes('CASH'));
+assert.equal(capex.xirr,null);assert.equal(capex.limit,null);
+assert.equal(run({},financingFixture(p=>p.bankRentStatement.balances.closingMinor++).out).field,'PROPERTY');
+for(const patch of [{quoteRef:' '},{valueRef:' synth-terms '},{years:'31'},{years:'1.2'},{value:'1e7'},
+ {loan:'0'},{loan:'7000001'},{dscr:'0.99'},{rate:'-1'},{shock:'0'},{rate:'99'},{origination:''},
+ {payoff:'100.1'},{ltv:'0'},{fixedFee:'3000000'},{target:'0.001'},{budget:500},{loanApproved:true}]){
+ const x=run(patch);assert.equal(x.status,'HOLD');assert.equal(x.scenarios,undefined);assert.ok(!x.loanApproved);
+}
+console.log('Synthetic acquisition financing: balances, DSCR, leverage, payoff, budget, rate stress and equity limits passed');

@@ -118,6 +118,9 @@ equal(input.probabilitiesAssigned, false, 'no probabilities');
 equal(input.monteCarloPerformed, false, 'no Monte Carlo in Wave 11D');
 
 const result = calculateDevelopmentSensitivity(input, baseResult);
+require('node:assert/strict').equal(require('../../tools/review-property-engines.cjs').inspect({
+  engine:'sensitivity',input:JSON.parse(JSON.stringify({base:packet,sensitivity:input}))
+}).readyForReview,true);
 equal(result.status, DEVELOPMENT_SENSITIVITY_RESULT_STATUS.DEVELOPMENT_SENSITIVITY_READY, 'sensitivity result ready');
 equal(result.scenarioResults.length, 4, 'four explicit scenarios retained');
 equal(result.range.baseResidualSar, 8000000, 'base scenario equals canonical base residual');

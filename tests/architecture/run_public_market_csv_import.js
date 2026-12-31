@@ -59,3 +59,12 @@ const sectorCsv=['نوع العقار,حالة الصفقة,تاريخ الصف�
 const sectors=prepareImportCsv(sectorCsv,{kind:'sale',datasetUrl:'https://data.gov.sa/sectors',rightsConfirmed:true});
 assert.deepEqual(sectors.rows.map(x=>x.assetType),['HOTEL','INDUSTRIAL_PROPERTY','HEALTHCARE_PROPERTY','COMMERCIAL_MALL']);
 console.log('STARTAK public dataset CSV local import: PASS');
+
+for(const newline of ['\n','\r','\r\n']){
+ for(const ending of ['',newline]){
+  const build=n=>['id,name',...Array.from({length:n},(_,i)=>i+',"two\nlines"')].join(newline)+ending;
+  assert.equal(rowsFromCsv(build(300)).records.length,300);
+  assert.throws(()=>rowsFromCsv(build(301)),/CSV_ROW_LIMIT/);
+ }
+}
+console.log('CSV_ROW_BOUNDARY cases=12');

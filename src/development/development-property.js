@@ -1,6 +1,8 @@
 'use strict';
 
 const {sha256Hex}=require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const { PROPERTY_EVIDENCE_PACKET_STATUS } = require('../property/property-evidence-bridge');
 const { HBU_DECISION_STATUS } = require('../hbu/hbu-workflow');
 
@@ -65,15 +67,15 @@ function assertEnum(value, enumeration, field) {
 }
 function iso(value, field) {
   assertNonEmpty(value, field);
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) throw new TypeError(`${field} must be a valid date/time`);
-  return d.toISOString();
+  const ms = strictCalendarDateMs(value);
+  if (!Number.isFinite(ms)) throw new TypeError(field+' must be a valid date/time');
+  return new Date(ms).toISOString();
 }
 function positiveFinite(value, field) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new TypeError(`${field} must be a finite positive number`);
 }
 function nonNegativeInteger(value, field) {
-  if (!Number.isInteger(value) || value < 0) throw new TypeError(`${field} must be a non-negative integer`);
+  if (!Number.isSafeInteger(value) || value < 0) throw new TypeError(`${field} must be a non-negative integer`);
 }
 function stableClone(value) {
   if (Array.isArray(value)) return value.map(stableClone);
@@ -155,9 +157,15 @@ function createDevelopmentFeeComponent(input) {
 }
 
 function verifyEconomicComponentIntegrity(component) {
-  if (!component || !validSha(component.componentHashSha256)) return false;
-  const { componentHashSha256, ...core } = component;
-  return sha256(core) === componentHashSha256.toLowerCase();
+  try {
+    assertPlainJson(component);
+    if (!component || !validSha(component.componentHashSha256)) return false;
+    const {componentHashSha256,...core}=component;
+    const constructors={GDV:createGdvComponent,DEVELOPMENT_COST:createDevelopmentCostComponent,FINANCE_COST:createFinanceCostComponent,FEE:createDevelopmentFeeComponent};
+    if(!Object.hasOwn(constructors,component.kind))return false;
+    return sha256(core)===componentHashSha256.toLowerCase()
+      && constructors[component.kind](component).componentHashSha256===componentHashSha256.toLowerCase();
+  } catch (_) { return false; }
 }
 
 function createRequiredDeveloperReturn({
@@ -183,9 +191,13 @@ function createRequiredDeveloperReturn({
 }
 
 function verifyRequiredDeveloperReturnIntegrity(record) {
-  if (!record || !validSha(record.developerReturnHashSha256)) return false;
-  const { developerReturnHashSha256, ...core } = record;
-  return sha256(core) === record.developerReturnHashSha256.toLowerCase();
+  try {
+    assertPlainJson(record);
+    if (!record || !validSha(record.developerReturnHashSha256)) return false;
+    const {developerReturnHashSha256,...core}=record;
+    return sha256(core)===developerReturnHashSha256.toLowerCase()
+      && createRequiredDeveloperReturn(record).developerReturnHashSha256===developerReturnHashSha256.toLowerCase();
+  } catch (_) { return false; }
 }
 
 function hbuDecisionCore(decision) {
@@ -231,7 +243,25 @@ function hold(status, blockers, context = {}) {
 }
 
 function verifyDevelopmentResidualInputIntegrity(packet) {
-  if (!packet || !validSha(packet.developmentResidualInputHashSha256)) return false;
+  try { assertPlainJson(packet,{maxNodes:500000}); } catch (_) { return false; }
+  if (!packet || !validSha(packet.developmentResidualInputHashSha256)
+      || packet.schemaVersion!==1||packet.status!==DEVELOPMENT_RESIDUAL_INPUT_STATUS.READY_FOR_CANONICAL_RESIDUAL_CALCULATION
+      || packet.readyForCanonicalResidualCalculation!==true||!Array.isArray(packet.blockers)||packet.blockers.length!==0
+      || ['automaticGdvEstimated','automaticCostEstimated','automaticFinanceCostEstimated','automaticDeveloperReturnEstimated','automaticLandValueSelection','canonicalEngineInputsWritten','finalValuationConclusionEstablished','certifiedValuationEstablished','transactionAuthorized'].some(k=>packet[k]!==false)
+      || !Number.isSafeInteger(packet.terminalMonth)||packet.terminalMonth<1
+      || ![packet.valuationDate,packet.developmentStartDate,packet.preparedAt].every(x=>Number.isFinite(strictCalendarDateMs(x)))
+      || !verifyRequiredDeveloperReturnIntegrity(packet.requiredDeveloperReturn)
+      || packet.requiredDeveloperReturn.caseId!==packet.caseId||packet.requiredDeveloperReturn.propertyRef!==packet.propertyRef) return false;
+  const groups=[[packet.gdvComponents,'GDV'],[packet.developmentCostComponents,'DEVELOPMENT_COST'],[packet.financeCostComponents,'FINANCE_COST'],[packet.feeComponents,'FEE']];
+  if(!Array.isArray(packet.gdvComponents)||!packet.gdvComponents.length||!Array.isArray(packet.developmentCostComponents)||!packet.developmentCostComponents.length)return false;
+  const ids=new Set();
+  for(const [rows,kind] of groups){
+    if(!Array.isArray(rows))return false;
+    for(const row of rows){
+      if(!verifyEconomicComponentIntegrity(row)||row.kind!==kind||row.caseId!==packet.caseId||row.propertyRef!==packet.propertyRef||row.month>packet.terminalMonth||ids.has(row.componentId))return false;
+      ids.add(row.componentId);
+    }
+  }
   const { developmentResidualInputHashSha256, ...payload } = packet;
   const core = { ...payload };
   delete core.status;
@@ -318,15 +348,16 @@ function buildDevelopmentResidualInputPacket({
     return hold(DEVELOPMENT_RESIDUAL_INPUT_STATUS.HOLD_SUBJECT_AREA, ['VALID_LAND_AREA_SQM_MEASUREMENT_REQUIRED'], { caseId, propertyRef });
   }
 
-  const allGroups = [gdvComponents, developmentCostComponents, financeCostComponents, feeComponents];
+  const allGroups = [[gdvComponents,'GDV'],[developmentCostComponents,'DEVELOPMENT_COST'],[financeCostComponents,'FINANCE_COST'],[feeComponents,'FEE']];
   const ids = new Set();
   const economicBlockers = [];
   const timelineBlockers = [];
-  for (const group of allGroups) {
+  for (const [group,kind] of allGroups) {
     for (const component of group) {
       if (!component || component.caseId !== caseId || component.propertyRef !== propertyRef) throw new TypeError('CASE_OR_PROPERTY_ISOLATION_VIOLATION:developmentComponent');
       if (ids.has(component.componentId)) economicBlockers.push(`DUPLICATE_DEVELOPMENT_COMPONENT_ID:${component.componentId}`);
       ids.add(component.componentId);
+      if (component.kind!==kind) economicBlockers.push(`DEVELOPMENT_COMPONENT_KIND_MISMATCH:${component.componentId}`);
       if (!verifyEconomicComponentIntegrity(component)) economicBlockers.push(`DEVELOPMENT_COMPONENT_INTEGRITY_FAILED:${component.componentId || 'UNKNOWN'}`);
       if (component.month > terminalMonth) timelineBlockers.push(`COMPONENT_AFTER_TERMINAL_MONTH:${component.componentId}:${component.month}/${terminalMonth}`);
     }

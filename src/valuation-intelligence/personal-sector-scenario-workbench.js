@@ -46,6 +46,35 @@ const unverified=(sourceRef)=>({
  status:INPUT_STATUS.UNVERIFIED,sourceType:'OWNER_RESEARCH_INPUT',
  sourceRef:sourceRef||null,
 });
+// Private arithmetic is not institutional reconciliation. Only an otherwise
+// structurally valid, owner-declared market indication held for its unverified
+// evidence grade may be combined as a hypothetical scenario. Never upgrade it.
+const RESEARCH_RECONCILIATION_STATUS='RESEARCH_ONLY_WEIGHTED_SCENARIO';
+function reconcilePersonalAssumptionScenarios(indications,policy){
+ const eligible=indications.every(x=>{
+  if(x.status==='QUALIFIED')return true;
+  const gate=x.components?.decisionReadiness;
+  return x.method===VALUATION_METHOD.MARKET_COMPARABLE&&x.status==='HOLD_EVIDENCE_CONFLICT'&&
+   gate?.status==='HOLD_MARKET_COMPARABLE_EVIDENCE'&&Array.isArray(gate.blockers)&&gate.blockers.length>0&&
+   gate.blockers.every(b=>typeof b==='string'&&(b.startsWith('MARKET_COMPARABLE_EXECUTED_EVIDENCE_GRADE_INSUFFICIENT:')||b==='MARKET_COMPARABLE_MIN_EXECUTED_TRANSACTIONS:0/2'))&&
+   x.components.comparables.every(c=>c.evidenceGrade===EVIDENCE_GRADE.H_CLIENT_SUPPLIED_UNVERIFIED);
+ });
+ if(!eligible)return {status:RECONCILIATION_STATUS.HOLD_INPUT_METHOD,reconciledValue:null};
+ if(new Set(indications.map(x=>x.basis)).size!==1)return {status:RECONCILIATION_STATUS.HOLD_BASIS_MISMATCH,reconciledValue:null};
+ if(new Set(indications.map(x=>x.currency)).size!==1)return {status:RECONCILIATION_STATUS.HOLD_CURRENCY_MISMATCH,reconciledValue:null};
+ if(new Set(indications.map(x=>x.valuationDate)).size!==1)return {status:RECONCILIATION_STATUS.HOLD_DATE_MISMATCH,reconciledValue:null};
+ const seen=new Set();let sum=0,value=0;
+ for(const x of indications){
+  const w=Object.hasOwn(policy.methodWeights,x.method)?policy.methodWeights[x.method]:null;
+  if(seen.has(x.method)||!positive(x.value)||typeof w!=='number'||!Number.isFinite(w)||w<=0||w>1)throw Error('RESEARCH_WEIGHT_INVALID');
+  seen.add(x.method);sum+=w;value+=x.value*w;
+ }
+ if(Math.abs(sum-1)>1e-9||!Number.isFinite(value)||value<=0)throw Error('RESEARCH_WEIGHT_SUM_INVALID');
+ const values=indications.map(x=>x.value);
+ const dispersion=(Math.max(...values)-Math.min(...values))/value;
+ if(dispersion>policy.maxDispersion)return {status:RECONCILIATION_STATUS.HOLD_DISPERSION,reconciledValue:null};
+ return {status:RESEARCH_RECONCILIATION_STATUS,reconciledValue:value};
+}
 function result(status,reasonCodes,methodIndications=[],reconciliation=null){
  return freeze({
   version:VERSION,status,reasonCodes:[...new Set(reasonCodes)],
@@ -56,7 +85,7 @@ function result(status,reasonCodes,methodIndications=[],reconciliation=null){
   })),
   reconciliationStatus:reconciliation?.status||null,
   // Always research only, even if a mathematical reconciliation returns QUALIFIED.
-  provisionalReconciledAmountSar:reconciliation?.status===RECONCILIATION_STATUS.QUALIFIED
+  provisionalReconciledAmountSar:[RECONCILIATION_STATUS.QUALIFIED,RESEARCH_RECONCILIATION_STATUS].includes(reconciliation?.status)
    ? reconciliation.reconciledValue:null,
   marketSalesIndependentlyVerified:false,
   capRateIndependentlyVerified:false,
@@ -189,11 +218,11 @@ function evaluatePersonalSectorScenarios({
   return result(STATUS.PARTIAL,['RECONCILIATION_POLICY_REQUIRED'],indications);
  }
  try{
-  const rec=reconcileValuationIndications({
+  const rec=indications.some(x=>x.status==='HOLD_EVIDENCE_CONFLICT')?reconcilePersonalAssumptionScenarios(indications,reconciliationPolicy):reconcileValuationIndications({
     indications,methodWeights:reconciliationPolicy.methodWeights,
     dispersionThreshold:reconciliationPolicy.maxDispersion,
   });
-  if(rec.status!==RECONCILIATION_STATUS.QUALIFIED){
+  if(![RECONCILIATION_STATUS.QUALIFIED,RESEARCH_RECONCILIATION_STATUS].includes(rec.status)){
    return result(STATUS.PARTIAL,[rec.status],indications,rec);
   }
   return result(STATUS.RECONCILED,['INDEPENDENT_MARKET_AND_SPECIALIST_EVIDENCE_STILL_REQUIRED'],indications,rec);

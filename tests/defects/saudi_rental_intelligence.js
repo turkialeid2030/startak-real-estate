@@ -36,3 +36,38 @@ for(const locale of ['ar-SA','en'])for(const input of [{...base,propertyRef:'<sc
  cases++;const r=renderExternalReview(input,{locale});ok(!r.html.includes('<script>'));ok(r.html.includes(locale==='en'?'dir="ltr"':'dir="rtl"'));eq(r.report.transactionAuthorized,false);eq(r.report.liveSourceConnected,false);if(input.comparables.length)ok(r.html.includes('&lt;script&gt;'));else eq(r.report.total,null);
 }
 console.log('SAUDI_RENTAL_INTELLIGENCE=PASS cases='+cases+' checks='+checks);
+
+{
+ const {medianReview}=require('../../src/reporting/rental-median-review');
+ const self=run({...base,segments:[{...seg,contractRef:' lease-0 '}]});
+ eq(self.segments[0].excluded.SUBJECT_LEASE,1);
+ eq(self.total,null);
+ eq(medianReview(self.segments[0]),null);
+ const small=medianReview(a.segments[0]);
+ eq(small.interval,null);
+ assert.deepEqual(small.sensitivity,[105,115]);
+ const sample=n=>run({...base,comparables:Array.from({length:n},(_,i)=>({...comps[0],
+  contractRef:'SAMPLE-'+i,sourceRecordId:'ROW-'+i,rentAmountSar:10000+i*1000}))}).segments[0];
+ eq(medianReview(sample(5)).interval,null);
+ const six=medianReview(sample(6));
+ assert.deepEqual(six.interval,[100,150]);
+ assert.deepEqual(six.sensitivity,[120,130]);
+ eq(six.transactionAuthorized,false);
+ assert.deepEqual(medianReview(sample(10)).interval,[110,180]);
+ console.log('Subject lease exclusion and conditional median bounds verified.');
+}
+
+{
+ const alias={...comps[0],contractRef:' lease-٠ ',sourceRecordId:'ALT',sourceUrl:'https://example.org/review'};
+ const same=run({...base,comparables:[...comps,alias]});
+ eq(same.segments[0].executedCount,3);
+ eq(run({...base,comparables:[comps[0],comps[1],alias]}).total,null);
+ for(const collision of [{...alias,rentAmountSar:9999},{...alias,contractRef:'NEW',sourceRecordId:' rec-۰ ',sourceUrl:comps[0].sourceUrl}]){
+  for(const candidates of [[...comps,collision],[collision,...comps]]){
+   const report=run({...base,comparables:candidates});
+   eq(report.total,null);eq(report.segments[0].excluded.CONFLICT>0,true);
+  }
+ }
+ eq(run({...base,segments:[{...seg,contractRef:'LEASE-۰'}]}).segments[0].excluded.SUBJECT_LEASE,1);
+ console.log('Normalized cross-source duplicates, conflicts and subject exclusions verified.');
+}

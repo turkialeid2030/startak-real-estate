@@ -29,6 +29,7 @@ const OPTIONAL_DEAL_EXTENSION_KEYS = Object.freeze([
   'valuationCase',
   'valuationEditorDraft',
   'inputProvenance',
+  'workspaceOrigin',
   'rentalContext',
   'standardsSnapshotVersion',
   'standardsSnapshot',
@@ -42,6 +43,7 @@ function projectDealRecord(parsed, id = parsed.id) {
   for (const key of OPTIONAL_DEAL_EXTENSION_KEYS) {
     if (Object.prototype.hasOwnProperty.call(parsed, key)) record[key] = parsed[key];
   }
+  if (parsed.provenance?.isDemo === true || parsed.provenance?.kind === 'DEMO') record.workspaceOrigin = 'DEMO';
   return record;
 }
 

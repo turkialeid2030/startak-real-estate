@@ -59,6 +59,30 @@ async function main(){
   await admin.query('GRANT DELETE ON public.startak_evidence_custody TO custody_ci_runtime');
   try{await assert.rejects(()=>a.loadLedger(scope),/TRANSACTION_FAILED/);}finally{await admin.query('REVOKE DELETE ON public.startak_evidence_custody FROM custody_ci_runtime');}
  });
+ await check('direct in-scope SQL cannot rewrite custody history or identity',async()=>{
+  const mutations=[
+   "revision=1",
+   "ledger=jsonb_set(ledger,'{events,0,event,actorRef}',to_jsonb('FORGED'::text))",
+   "revision=revision+1, ledger=jsonb_set(ledger,'{events}',(ledger->'events') || jsonb_build_array(jsonb_build_object('event',jsonb_build_object('sequence',revision+1,'previousHashSha256',head_sha256))))",
+   "evidence_ref='CI-OTHER-EVIDENCE'",
+   "content_sha256=repeat('b',64)",
+   "revision=revision+2"
+  ];
+  for(const mutation of mutations){
+   const client=await pool.connect();try{
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('startak.tenant_id',$1,true),set_config('startak.case_ref',$2,true)",[scope.tenantId,scope.caseRef]);
+    await assert.rejects(()=>client.query("UPDATE public.startak_evidence_custody SET "+mutation+" WHERE evidence_ref=$1",[scope.evidenceRef]),e=>e.code==='23514'&&e.message==='CUSTODY_APPEND_ONLY_VIOLATION');
+   }finally{await client.query('ROLLBACK');client.release();}
+  }
+  assert.deepEqual(await a.loadLedger(scope),three);
+ });
+ await check('missing or disabled custody append guard fails closed',async()=>{
+  await admin.query('ALTER TABLE public.startak_evidence_custody DISABLE TRIGGER startak_custody_append_only');
+  try{await assert.rejects(()=>a.loadLedger(scope),/TRANSACTION_FAILED/);}
+  finally{await admin.query('ALTER TABLE public.startak_evidence_custody ENABLE TRIGGER startak_custody_append_only');}
+  assert.deepEqual(await a.loadLedger(scope),three);
+ });
  await check('connection restart and cryptographic replay',async()=>{await pool.end();pool=new Pool({...config,user:runtime,max:2});a=store();const actual=await a.loadLedger(scope);assert.deepEqual(actual,three);const verdict=await verifyCustodyChain(actual,{expectedScope:scope,checkpoint:{version:VERSION,scope,revision:3,headHashSha256:head(scope,three)},resolveSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2026-12-31',publicKey}),now:new Date('2026-09-04'),maxAgeSeconds:172800});assert.equal(verdict.integrityVerified,true);assert.equal((await pool.query('SELECT * FROM public.startak_evidence_custody')).rowCount,0);});
  await check('same-name policy expression drift fails closed',async()=>{
   await admin.query('ALTER POLICY startak_custody_scope ON public.startak_evidence_custody USING (true) WITH CHECK (true)');
@@ -69,6 +93,12 @@ async function main(){
  // Two actual encrypted documents, separately generated synthetic keys and
  // signed custody checkpoints. The witness and KMS remain fixtures.
  const {VERSION:WITNESS_VERSION,witnessReceiptBytes,makeVerifiedWitnessCheckpointProvider}=require('../src/market/signed-witness-checkpoint');
+ // Only the disposable document fixtures use the live clock. Pin their
+ // signer window once per run, including across midnight and year boundaries.
+ const issued=Date.now();
+ const documentSigner=async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,
+  purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,publicKey,
+  validFrom:new Date(issued-60000).toISOString(),validUntil:new Date(issued+3600000).toISOString()});
  const documentActor={id:'CI-DOCUMENT-ADMIN'},documentKeys=new Map([['DOC-KEY-1',crypto.randomBytes(32)],['DOC-KEY-2',crypto.randomBytes(32)]]),checkpoints=new Map();
  const witnessKey=crypto.generateKeyPairSync('ed25519');
  const verifiedWitness=makeVerifiedWitnessCheckpointProvider({loadReceipt:async({scope:s,challenge})=>{const cp=checkpoints.get(s.evidenceRef);const receipt={version:WITNESS_VERSION,scope:s,challenge,revision:cp?.revision??0,headHashSha256:cp?.headHashSha256??null,observedAt:new Date().toISOString(),signerKeyRef:'CI-WITNESS-SIGNER'};return {receipt,signature:crypto.sign(null,witnessReceiptBytes(receipt),witnessKey.privateKey).toString('base64')};},resolveWitnessSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_WITNESS_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2099-12-31',publicKey:witnessKey.publicKey})});
@@ -81,12 +111,12 @@ async function main(){
   adapter:makePostgresPrivateEnvelopeStore({pool:dbPool,expectedRole:runtime,expectedDatabase:dbName}),
   authorizeActor:async({requestActor,tenantId,caseRef})=>requestActor===documentActor&&tenantId===scope.tenantId&&caseRef===scope.caseRef?{verifiedByServer:true,tenantId,caseRefs:[caseRef],actorId:documentActor.id,role:'DATA_ADMIN'}:null,
   keyring:{activeKey:async tenantId=>({tenantId,keyRef:activeDocumentKey,keyBytes:documentKeys.get(activeDocumentKey)}),resolveKey:async(tenantId,keyRef)=>({tenantId,keyRef,keyBytes:documentKeys.get(keyRef)})},
-  custodyTrust:{loadLedger:ledgerStore.loadLedger,loadCheckpoint:verifiedWitness.loadCheckpoint,resolveSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2099-12-31',publicKey}),maxAgeSeconds:31536000},
+  custodyTrust:{loadLedger:ledgerStore.loadLedger,loadCheckpoint:verifiedWitness.loadCheckpoint,resolveSigner:documentSigner,maxAgeSeconds:31536000},
   restoreInventoryProvider:async()=>documentInventory,restoreInventoryTrust:{resolveSigner:docTrust,maxAgeSeconds:3600},requireStrictCustody:true
  });}
  const vault=vaultFor(pool,database,a);
  let witnessAvailable=true;
- const coordinator=makeCustodyAppendCoordinator({authorizeActor:async({requestActor,tenantId,caseRef})=>requestActor===documentActor&&tenantId===scope.tenantId&&caseRef===scope.caseRef?{verifiedByServer:true,tenantId,caseRefs:[caseRef],actorId:documentActor.id,role:'DATA_ADMIN'}:null,loadLedger:a.loadLedger,compareAndAppend:a.compareAndAppend,loadCheckpoint:verifiedWitness.loadCheckpoint,resolveSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2099-12-31',publicKey}),signEvent:async({bytes})=>crypto.sign(null,bytes,privateKey).toString('base64'),advanceWitness:async({scope:s,expectedRevision,expectedHeadHashSha256,nextCheckpoint})=>{const current=checkpoints.get(s.evidenceRef);if(!witnessAvailable||(current?.revision??0)!==expectedRevision||(current?.headHashSha256??null)!==expectedHeadHashSha256)return false;checkpoints.set(s.evidenceRef,nextCheckpoint);return true;},authorizeReconciliation:async x=>({...x,approved:true,reviewerId:'CI-INDEPENDENT-REVIEWER',approvedAt:reconciliationTime}),clock:()=>new Date(reconciliationTime??Date.now())});
+ const coordinator=makeCustodyAppendCoordinator({authorizeActor:async({requestActor,tenantId,caseRef})=>requestActor===documentActor&&tenantId===scope.tenantId&&caseRef===scope.caseRef?{verifiedByServer:true,tenantId,caseRefs:[caseRef],actorId:documentActor.id,role:'DATA_ADMIN'}:null,loadLedger:a.loadLedger,compareAndAppend:a.compareAndAppend,loadCheckpoint:verifiedWitness.loadCheckpoint,resolveSigner:documentSigner,signEvent:async({bytes})=>crypto.sign(null,bytes,privateKey).toString('base64'),advanceWitness:async({scope:s,expectedRevision,expectedHeadHashSha256,nextCheckpoint})=>{const current=checkpoints.get(s.evidenceRef);if(!witnessAvailable||(current?.revision??0)!==expectedRevision||(current?.headHashSha256??null)!==expectedHeadHashSha256)return false;checkpoints.set(s.evidenceRef,nextCheckpoint);return true;},authorizeReconciliation:async x=>({...x,approved:true,reviewerId:'CI-INDEPENDENT-REVIEWER',approvedAt:reconciliationTime}),clock:()=>new Date(reconciliationTime??Date.now())});
  let reconciliationTime=null;
  const intake=makeGovernedEvidenceIntake({vault,custodyCoordinator:coordinator,signerKeyRef:'CI-SIGNER'});
  const envelopeStore=makePostgresPrivateEnvelopeStore({pool,expectedRole:runtime,expectedDatabase:database});
@@ -153,8 +183,19 @@ async function main(){
    for(const row of sourceRows){
     const x={tenantId:row.tenant_id,caseRef:row.case_ref,evidenceRef:row.evidence_ref,sha256:row.content_sha256};
     const l=await recovered.loadLedger(x);assert.deepEqual(l,row.ledger);
-    const verdict=await verifyCustodyChain(l,{expectedScope:x,checkpoint:{version:VERSION,scope:x,revision:row.revision,headHashSha256:row.head_sha256},resolveSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2026-12-31',publicKey}),now:x.evidenceRef.startsWith('CI-DOC-')?new Date():new Date('2026-09-04'),maxAgeSeconds:604800});
-    assert.equal(verdict.integrityVerified,true);
+    const liveDocument=documents.some(d=>d.scope.evidenceRef===x.evidenceRef);
+    const options={expectedScope:x,checkpoint:{version:VERSION,scope:x,revision:row.revision,headHashSha256:row.head_sha256},
+     resolveSigner:liveDocument?documentSigner:async({tenantId,signerKeyRef})=>({tenantId,signerKeyRef,
+      purpose:'EVIDENCE_CUSTODY_SIGNING',revoked:false,validFrom:'2026-01-01',validUntil:'2026-12-31',publicKey}),
+     now:liveDocument?new Date():new Date('2026-09-04'),maxAgeSeconds:604800};
+    const verdict=await verifyCustodyChain(l,options);
+    assert.equal(verdict.integrityVerified,true,verdict.reason);
+    if(liveDocument){
+     const expired=await verifyCustodyChain(l,{...options,resolveSigner:async request=>({
+      ...await documentSigner(request),validUntil:new Date(issued-1).toISOString()})});
+     assert.equal(expired.integrityVerified,false);
+     assert.equal(expired.reason,'CUSTODY_SIGNER_WINDOW_INVALID');
+    }
    }
    assert.equal((await restoredPool.query('SELECT * FROM public.startak_evidence_custody')).rowCount,0);
    await assert.rejects(()=>restoredPool.query('DELETE FROM public.startak_evidence_custody'),e=>e.code==='42501');

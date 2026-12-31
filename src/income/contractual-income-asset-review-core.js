@@ -1,4 +1,5 @@
 'use strict';
+const {reviewChronology} = require('./review-chronology');
 
 function createContractualIncomeReviewCore(digest,leaseEvidenceCore){
 const {
@@ -243,9 +244,14 @@ function validatePolicy(policy, context) {
 
   if (!nonEmpty(policy.reviewedByRef)) blockers.push('C11_POLICY_REVIEWER_REQUIRED');
   if (!nonEmpty(policy.reviewEvidenceRef)) blockers.push('C11_POLICY_REVIEW_EVIDENCE_REQUIRED');
-  let reviewedAt = null;
-  try { reviewedAt = iso(policy.reviewedAt, 'policy.reviewedAt'); } catch (_) { blockers.push('C11_POLICY_REVIEWED_AT_INVALID'); }
-  if (reviewedAt && Date.parse(reviewedAt) < Date.parse(context.asOfDate)) blockers.push('C11_POLICY_REVIEW_BEFORE_AS_OF');
+  const chronology = reviewChronology(policy, context.asOfDate);
+  if (chronology) {
+    blockers.push(...chronology);
+  } else {
+    let reviewedAt = null;
+    try { reviewedAt = iso(policy.reviewedAt, 'policy.reviewedAt'); } catch (_) { blockers.push('C11_POLICY_REVIEWED_AT_INVALID'); }
+    if (reviewedAt && Date.parse(reviewedAt) < Date.parse(context.asOfDate)) blockers.push('C11_POLICY_REVIEW_BEFORE_AS_OF');
+  }
 
   const computedHash = computeIncomeAssetReviewPolicyHash(policy);
   if (!validSha(policy.policyHashSha256) || !computedHash || computedHash !== policy.policyHashSha256.toLowerCase()) {
@@ -267,6 +273,7 @@ function baseResult({ status, blockers, context = {}, metrics = null, tenants = 
     incomeEvidencePacketHashSha256: context.incomeEvidencePacketHashSha256 || null,
     rentRollHashSha256: context.rentRollHashSha256 || null,
     reviewPolicyId: context.policyId || null,
+    ...(context.reviewTiming ? {reviewTiming: context.reviewTiming} : {}),
     metrics,
     tenants: Object.freeze(tenants),
     expiryConcentration: Object.freeze(expiryConcentration),
@@ -419,6 +426,13 @@ function evaluateReconciledIncomeAssetIntelligence({
   }
   if (policyValidation.blockers.length) {
     return baseResult({ status: INCOME_ASSET_STATUS.HOLD_POLICY, blockers: policyValidation.blockers, context });
+  }
+  if (Object.hasOwn(policy, 'policyEffectiveAt')) {
+    context.reviewTiming = {
+      effectiveAt: new Date(policy.policyEffectiveAt).toISOString(),
+      reviewedAt: new Date(policy.reviewedAt).toISOString(),
+      policyHashSha256: policy.policyHashSha256,
+    };
   }
 
   const tenantAggregates = new Map();

@@ -160,5 +160,23 @@ assert.equal(reads,0);checks++;
 const appraisal=go({},[obs(1),obs(2,{comparatorType:'INDEPENDENT_APPRAISAL'})]);
 isHold(appraisal,STATUS.HOLD_COHORT,'COHORT_INTEGRITY_FAILED');
 assert.ok(appraisal.details.some(x=>x.code==='EXECUTED_TRANSACTION_REQUIRED'));checks++;
+// #623: holdout errors of opposite sign must not cancel within the same market.
+{
+  const slice = {...policy().slices[0],minObservations:2};
+  const rows = [obs(1),obs(2,{region:'Riyadh'})];
+  const protocol = {slices:[slice,policy().slices[2]]};
+  const sameMarket = go(protocol,rows);
+  assert.equal(sameMarket.status,STATUS.CALCULATED_WITHIN_REGISTERED_THRESHOLDS);
+  assert.ok(Math.abs(sameMarket.sliceMetrics[0].medianAbsolutePercentageError-0.1)<1e-12);
+  assert.equal(sameMarket.independentMarketEvidenceVerified,false);
+  assert.equal(sameMarket.productionDecisionAuthorized,false);
+  assert.deepEqual(go(protocol,[...rows].reverse()).metrics,sameMarket.metrics);
+  const late = go(protocol,[rows[0],{...rows[1],predictionRecordedAt:rows[1].comparatorAsOf}]);
+  assert.equal(late.status,STATUS.HOLD_COHORT);
+  assert.equal(late.metrics,null);
+  assert.equal(late.productionDecisionAuthorized,false);
+}
+checks+=8;
+
 console.log('N06_TIME_FORWARD_HOLDOUT=PASS checks='+checks+
   ' UNVERIFIED_EXTERNAL_AUTHORITIES_REMAIN_FALSE=PASS');

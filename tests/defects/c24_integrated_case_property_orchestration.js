@@ -136,3 +136,33 @@ assert.strictEqual(assessReplay({...ready,status:'HOLD'},replay).status,'INVALID
 assert.strictEqual(assessReplay(rehash(ready,'resultHashSha256',{approvalAuthorized:true}),replay).status,'INVALID');
 console.log('C24_V612_CANONICAL_STAGE_POLICY_REPLAY=PASS stage_cases=6 policy_cases=4 replay_cases=2');
 console.log('C24_INTEGRATED_CASE_PROPERTY_ORCHESTRATION=PASS');
+
+ // C24 untrusted JSON and calendar input boundary. No caller getters may execute.
+const c24api=require('../../src/orchestration/governed-case-property-orchestrator');
+let boundaryChecks=0, reads=0;
+const checked=fn=>{fn();boundaryChecks++;};
+const goodInput={executionId:'EXEC-BOUNDARY',caseId:'CASE-C24',propertyRef:'PROP-C24',marketScopeRef:'MARKET-C24',asOf:AS_OF,policy:basePolicy,stagePackets:readyPackets};
+const getter=(base,key,value)=>{const o={...base};Object.defineProperty(o,key,{enumerable:true,get(){reads++;return value;}});return o;};
+const rejected=(x,reason='C24_INTEGRITY_INPUT_JSON_INVALID')=>{
+ const r=evaluateCaseOrchestration(x);assert.strictEqual(r.status,OVERALL_STATUS.HOLD);
+ assert.strictEqual(r.humanCaseReviewReady,false);assert.strictEqual(r.transactionAuthorized,false);
+ assert.strictEqual(r.approvalAuthorized,false);assert.strictEqual(r.productionDeploymentAuthorized,false);
+ assert.strictEqual(r.resultHashSha256,null);assert.ok(r.blockers.includes(reason));
+};
+checked(()=>rejected(Object.create(goodInput)));
+checked(()=>rejected(getter(goodInput,'policy',basePolicy)));
+checked(()=>rejected({...goodInput,stagePackets:[getter(readyPackets[0],'status','READY'),...readyPackets.slice(1)]}));
+checked(()=>rejected({...goodInput,policy:getter(basePolicy,'requiredStageIds',stages)}));
+checked(()=>rejected({...goodInput,stagePackets:[Object.create(readyPackets[0]),...readyPackets.slice(1)]}));
+checked(()=>rejected({...goodInput,asOf:'2026-02-30T10:00:00Z'},'C24_WINDOW_AS_OF_INVALID_OR_FUTURE'));
+checked(()=>rejected({...goodInput,asOf:'2099-01-01T00:00:00Z'},'C24_WINDOW_AS_OF_INVALID_OR_FUTURE'));
+checked(()=>assert.throws(()=>createStagePacket({...readyPackets[0],evaluatedAt:'2026-02-30T00:00:00Z'}),/valid date/));
+checked(()=>assert.throws(()=>createOrchestrationPolicy({...basePolicy,reviewedAt:'2026-02-30T00:00:00Z'}),/valid date/));
+checked(()=>assert.throws(()=>createStagePacket(getter(readyPackets[0],'status','READY')),/C24_STAGE_INPUT_JSON_INVALID/));
+checked(()=>assert.throws(()=>createOrchestrationPolicy(Object.create(basePolicy)),/C24_POLICY_INPUT_JSON_INVALID/));
+checked(()=>assert.strictEqual(c24api.verifyStagePacket(getter(readyPackets[0],'stagePacketHashSha256',readyPackets[0].stagePacketHashSha256)),false));
+checked(()=>assert.strictEqual(c24api.verifyOrchestrationPolicy(getter(basePolicy,'policyHashSha256',basePolicy.policyHashSha256)),false));
+checked(()=>assert.strictEqual(assessReplay(getter(ready,'executionId',ready.executionId),replay).status,'INVALID'));
+checked(()=>assert.strictEqual(reads,0));
+checked(()=>assert.strictEqual(evaluateCaseOrchestration(goodInput).status,OVERALL_STATUS.READY_FOR_HUMAN_CASE_REVIEW));
+console.log('C24_UNTRUSTED_BOUNDARY=PASS checks='+boundaryChecks+' getter_calls='+reads+' synthetic_only=true');

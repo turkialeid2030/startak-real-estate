@@ -4,7 +4,7 @@ const {researchSourceLabel}=require('../i18n/research-source-presentation');
 
 // The native input remains available to assistive technology and test-id selectors,
 // but is not rendered as a low-height browser-controlled Choose File button.
-function ResearchCsvUpload({testId,locale='ar-SA',onChange,disabled=false}){
+function ResearchCsvUpload({testId,locale='ar-SA',onChange,disabled=false,multiple=false}){
  const ref=React.useRef(null);
  const choose=researchSourceLabel('اختيار ملف CSV',locale);
  return React.createElement('div',{className:'mt-2'},
@@ -14,6 +14,6 @@ function ResearchCsvUpload({testId,locale='ar-SA',onChange,disabled=false}){
    onClick:()=>ref.current?.click(),
   },choose),
   React.createElement('input',{ref,'data-testid':testId,type:'file',accept:'.csv,text/csv',
-   hidden:true,tabIndex:-1,'aria-hidden':'true',disabled,onChange}));
+   multiple,hidden:true,tabIndex:-1,'aria-hidden':'true',disabled,onChange}));
 }
 module.exports=ResearchCsvUpload;

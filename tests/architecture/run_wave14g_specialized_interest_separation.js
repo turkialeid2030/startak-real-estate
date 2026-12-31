@@ -307,4 +307,40 @@ check(premiseConflict(SPECIALIZED_VALUATION_PREMISE.REAL_PROPERTY_ONLY, new Map(
 check(!verifySpecializedInterestSeparationPacketIntegrity({ ...rpOnly, valuationPremise: SPECIALIZED_VALUATION_PREMISE.REAL_PROPERTY_PLUS_FF_E }), 'tampered separation packet fails integrity');
 check(Object.isFrozen(rpOnly), 'separation packet immutable');
 
+(function testHotelPropertyOnlyAllocation() {
+  const { propertyFixture, observed } = require('../valuation/property-dcf-fixture');
+  const { createProjectProfile } = require('../../src/project-model/project-profile');
+  const { createValuationRequest, orchestrateValuationStage } = require('../../src/valuation-intelligence');
+  const projectProfile = createProjectProfile({
+    projectId: 'PROJECT-14G', assetClasses: ['HOSPITALITY'], lifecycleStage: 'EXISTING_OPERATING',
+    investmentStrategy: 'ACQUIRE_HOLD', incomeModel: 'OPERATING_BUSINESS',
+  });
+  const allocationEvidence = {
+    ...observed('allocation'), status: 'VERIFIED', separationHash: rpOnly.specializedInterestSeparationHashSha256,
+    periods: [{ date: '2027-01-01', totalHalalas: 17000000, excludedHalalas: 7000000 }],
+    terminal: { totalHalalas: 18000000, excludedHalalas: 7600000 },
+  };
+  function run(changes = {}) {
+    const input = propertyFixture({
+      caseId: rpOnly.caseId, propertyRef: rpOnly.propertyRef, projectId: projectProfile.projectId,
+      assetClass: 'HOSPITALITY', separationPacket: rpOnly, allocationEvidence, ...changes,
+    });
+    const stage = orchestrateValuationStage(createValuationRequest({
+      caseId: rpOnly.caseId, projectId: projectProfile.projectId, projectProfile,
+      methodInputs: { INCOME_OPERATING_BUSINESS: input },
+      evidencePolicy: { minEvidenceCount: 6, maxLowGradeRatio: 1, maxAssumptionBurdenRatio: 0 },
+    }));
+    eq(stage.finalValue, null, 'no acceptance policy');
+    return stage.methods.find(m => m.method === 'INCOME_OPERATING_BUSINESS');
+  }
+  const hotel = run();
+  eq(hotel.state, 'AVAILABLE', hotel.errorMessage);
+  eq(hotel.indication.components.enterpriseValueCalculated, false, 'enterprise value excluded');
+  eq(run({ separationPacket: rpFfe }).state, 'HOLD', 'equipment excluded');
+  eq(run({ propertyRef: 'OTHER' }).state, 'HOLD', 'property mismatch');
+  eq(run({ terminalNoiSar: 180000 }).state, 'HOLD', 'unallocated terminal income');
+  eq(run({ allocationEvidence: { ...allocationEvidence, periods: [] } }).state, 'HOLD', 'missing allocations');
+  eq(run({ allocationEvidence: { ...allocationEvidence, separationHash: '0'.repeat(64) } }).state,
+    'HOLD', 'separation evidence mismatch');
+})();
 console.log(`WAVE_14G_SPECIALIZED_INTEREST_SEPARATION=PASS checks=${checks}`);

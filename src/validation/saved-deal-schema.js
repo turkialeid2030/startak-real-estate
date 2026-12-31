@@ -1,4 +1,7 @@
+const { validateGovernedDealDecisionSnapshot } = require('../decision-intelligence/governed-deal-decision');
+const { validateGovernedHumanReview } = require('../decision-intelligence/governed-human-review');
 const {validateRentalCalendar}=require('../app/rental-calendar-disclosure');
+const {workspaceOrigin}=require('../app/workspace-origin');
 const {validateInputProvenance}=require('../app/input-provenance');
 // src/validation/saved-deal-schema.js -- SDI-001: canonical STRUCTURAL
 // validation boundary for a parsed Saved Deal record, applied after
@@ -52,6 +55,10 @@ function validateSavedDealRecord(parsed) {
     throw new SavedDealValidationError('ENVELOPE_NOT_OBJECT', `typeof=${Array.isArray(parsed) ? 'array' : typeof parsed}`);
   }
 
+  if (Object.hasOwn(parsed, 'governedDealDecision') && parsed.mode !== 'building') {
+    throw new SavedDealValidationError('GOVERNED_DECISION_REQUIRES_BUILDING_MODE', 'mode');
+  }
+
   // Study mode/type: must be exactly one of the two known values.
   if (typeof parsed.mode !== 'string' || !VALID_MODES.includes(parsed.mode)) {
     throw new SavedDealValidationError('INVALID_MODE', `mode=${JSON.stringify(parsed.mode)}`);
@@ -62,12 +69,24 @@ function validateSavedDealRecord(parsed) {
     throw new SavedDealValidationError('INVALID_INPUTS_SHAPE', `typeof=${Array.isArray(parsed.inputs) ? 'array' : typeof parsed.inputs}`);
   }
 
+  try { workspaceOrigin(parsed); } catch {
+    throw new SavedDealValidationError('INVALID_WORKSPACE_ORIGIN', 'workspaceOrigin');
+  }
+  if (Object.hasOwn(parsed.inputs, 'workspaceOrigin')) {
+    throw new SavedDealValidationError('GOVERNED_METADATA_IN_ECONOMIC_INPUTS', 'workspaceOrigin');
+  }
+
   // Governance/provenance metadata is envelope metadata only. Nested copies
   if (Object.prototype.hasOwnProperty.call(parsed.inputs, 'marketCapNoiBasis') && !['BEFORE_RESERVE', 'AFTER_RESERVE'].includes(parsed.inputs.marketCapNoiBasis)) {
     throw new SavedDealValidationError('INVALID_MARKET_CAP_NOI_BASIS', 'marketCapNoiBasis');
   }
   // inside economic inputs are structurally invalid because they would blur
   // the economic-input and governance boundaries.
+  for (const key of ['governedDealDecision', 'governedHumanReview']) {
+    if (Object.hasOwn(parsed.inputs, key)) {
+      throw new SavedDealValidationError('GOVERNED_METADATA_IN_ECONOMIC_INPUTS', key);
+    }
+  }
   const nestedStandardsKeys = RESERVED_METADATA_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(parsed.inputs, key));
   if (nestedStandardsKeys.length) {
     throw new SavedDealValidationError('STANDARDS_METADATA_IN_ECONOMIC_INPUTS', nestedStandardsKeys.join(','));
@@ -163,6 +182,36 @@ function validateSavedDealRecord(parsed) {
     const result = validateSavedDealStandardsMetadata(parsed);
     if (!result.valid) {
       throw new SavedDealValidationError('INVALID_STANDARDS_SNAPSHOT_METADATA', result.errors[0] || 'UNKNOWN');
+    }
+  }
+
+  // Validate optional decision and review metadata at the shared record boundary.
+  if (Object.prototype.hasOwnProperty.call(parsed, 'governedDealDecision')) {
+    if (!Object.prototype.hasOwnProperty.call(parsed, 'valuationCase')) {
+      throw new SavedDealValidationError('GOVERNED_DECISION_REQUIRES_VALUATION_CASE', 'valuationCase');
+    }
+    try {
+      validateGovernedDealDecisionSnapshot(parsed.governedDealDecision);
+    } catch (error) {
+      throw new SavedDealValidationError('INVALID_GOVERNED_DEAL_DECISION', error.code || error.name || 'UNKNOWN');
+    }
+    if (parsed.valuationCase.projectId !== parsed.governedDealDecision.projectId) {
+      throw new SavedDealValidationError('GOVERNED_DECISION_PROJECT_MISMATCH', 'valuationCase.projectId');
+    }
+  }
+
+  // C6: the human-review record is a separately hashed, non-authorizing overlay
+  // and must remain cryptographically bound to the exact C4 snapshot and the
+  // material saved-deal state. Historical staleness is intentionally not
+  // re-evaluated here; current-time freshness is an operational/UI gate.
+  if (Object.prototype.hasOwnProperty.call(parsed, 'governedHumanReview')) {
+    if (!Object.prototype.hasOwnProperty.call(parsed, 'governedDealDecision')) {
+      throw new SavedDealValidationError('GOVERNED_HUMAN_REVIEW_REQUIRES_DECISION', 'governedDealDecision');
+    }
+    try {
+      validateGovernedHumanReview(parsed.governedHumanReview, { savedDealRecord: parsed });
+    } catch (error) {
+      throw new SavedDealValidationError('INVALID_GOVERNED_HUMAN_REVIEW', error.code || error.name || 'UNKNOWN');
     }
   }
 

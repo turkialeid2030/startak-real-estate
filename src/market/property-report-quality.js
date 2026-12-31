@@ -21,18 +21,27 @@ function evaluateAppraisalReportQuality({subject={},marketReport={},readiness={}
  const asOfDate=asOf instanceof Date?asOf:new Date(asOf);
  if(!Number.isFinite(asOfDate.getTime()))throw Error('REPORT_AS_OF_INVALID');
  const inspected=subject.inspectionStatus==='ON_SITE'&&validDate(subject.inspectionDate)&&
-  Date.parse(subject.inspectionDate+'T00:00:00Z')<=asOfDate.getTime();
+  Date.parse(subject.inspectionDate+'T00:00:00Z')<=asOfDate.getTime()&&
+  (!subject.valuationDate||(validDate(subject.valuationDate)&&subject.inspectionDate<=subject.valuationDate));
+ // No comparison is possible with a single indication. Recompute the
+ // spread to catch inconsistent imported report flags without pricing it.
+ const {saleIndicationSar:sale,incomeIndicationSar:income,methodGapPct}=marketReport;
+ const gap=[sale,income].every(x=>Number.isFinite(x)&&x>0)?
+  Math.abs(sale-income)/Math.max(sale,income)*100:null;
+ const consistent=gap!==null&&Number.isFinite(methodGapPct)&&methodGapPct>=0&&
+  Math.abs(gap-methodGapPct)<1e-8&&marketReport.materialMethodGap===(gap>=20);
+ const comparison=gap===null?'INCOMPLETE':!consistent?'CONFLICT':gap>=20?'MATERIAL':'WITHIN_LIMIT';
  const predicates={
   PURPOSE:Boolean(String(subject.valuationPurpose||'').trim()),
   VALUATION_DATE:validDate(subject.valuationDate)&&
     Date.parse(subject.valuationDate+'T00:00:00Z')<=asOfDate.getTime(),
   RIGHTS:Boolean(String(subject.propertyRight||'').trim()&&String(subject.propertyRight)!=='UNKNOWN'),
-  PROPERTY_IDENTITY:Boolean(subject.city&&subject.district&&extractCoordinates(String(subject.location||''))),
+  PROPERTY_IDENTITY:Boolean([subject.city,subject.district].every(x=>typeof x==='string'&&x.trim())&&extractCoordinates(String(subject.location||''))),
   SITE_INSPECTION:inspected,
   ZONING:Boolean(String(subject.zoningClassification||'').trim()),
   METHOD:Boolean(readiness.methodPolicy&&readiness.methodPolicy.primary),
   COMPARABLES:Boolean(readiness.evidenceCounts?.salesQualifiedByExistingCalculator>=3),
-  RECONCILIATION:Boolean(!marketReport.materialMethodGap&&readiness.status==='PRELIMINARY_CALCULATION_UNVERIFIED'),
+  RECONCILIATION:Boolean(comparison==='WITHIN_LIMIT'&&readiness.status==='PRELIMINARY_CALCULATION_UNVERIFIED'),
   RENT_LEGAL:false, // Market model cannot itself establish a legally permitted contract rent.
   INDEPENDENT_REVIEW:false, // Never auto-assert licensed professional reviewer.
  };
@@ -41,7 +50,7 @@ function evaluateAppraisalReportQuality({subject={},marketReport={},readiness={}
    predicates[item.id]?'PRESENT_USER_DECLARED':'MISSING_OR_UNVERIFIED',
  }));
  return {
-  asOf:asOfDate.toISOString(),items,
+  asOf:asOfDate.toISOString(),items,comparison,
   userDeclaredPresent:items.filter(x=>x.status==='PRESENT_USER_DECLARED').length,
   missingOrUnverified:items.filter(x=>x.status==='MISSING_OR_UNVERIFIED').length,
   requiresExternalReview:items.filter(x=>x.status==='REQUIRES_EXTERNAL_REVIEW').length,

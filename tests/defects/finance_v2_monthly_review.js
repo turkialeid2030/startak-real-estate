@@ -1,0 +1,16 @@
+'use strict';
+const assert=require('node:assert/strict');
+const {reviewMonthlySeries}=require('../../src/engines/financial/finance-v2-review');
+const flow=(...cash)=>cash.concat(Array(121-cash.length).fill(0));
+const months=flow(-100);
+months[12]=110;
+const oneYear=reviewMonthlySeries(months,.1);
+assert(Math.abs(oneYear.annualIrr-.1)<1e-7);
+assert(Math.abs(oneYear.npv)<.01);
+assert.equal(reviewMonthlySeries(flow(-100,0,230,0,-132),0).annualIrr,null);
+assert.equal(reviewMonthlySeries(flow(-50,0,-10),0).annualIrr,null);
+assert.throws(()=>reviewMonthlySeries(flow(0),-1),/PERIOD_OR_RATE/);
+assert.throws(()=>reviewMonthlySeries(flow(null),0),TypeError);
+assert.throws(()=>reviewMonthlySeries(flow(1).slice(0,120),0),/PERIOD_OR_RATE/);
+assert.throws(()=>reviewMonthlySeries(flow(1e17),0),/NPV_RANGE/);
+console.log('FINANCE_V2_MONTHLY_REVIEW=PASS synthetic=true');

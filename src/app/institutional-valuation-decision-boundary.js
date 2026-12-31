@@ -1,6 +1,8 @@
 'use strict';
 
 const {sha256Hex}=require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs,strictEvidenceAsOfMs}=require('../validation/strict-calendar-instant');
 const {VALUATION_METHOD}=require('../valuation-intelligence/contracts');
 const {METHOD_STATE}=require('../valuation-intelligence/reason-codes');
 const {evaluateComparableProvenanceChain}=require('../market/comparable-provenance-chain');
@@ -16,6 +18,7 @@ function freeze(x){if(x&&typeof x==='object'&&!Object.isFrozen(x)){Object.values
 function stable(v){return Array.isArray(v)?v.map(stable):v&&typeof v==='object'?
  Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v;}
 function sha(v){return sha256Hex(JSON.stringify(stable(v)));}
+function sameInstant(a,b){const x=strictCalendarDateMs(a),y=strictCalendarDateMs(b);return Number.isFinite(x)&&x===y;}
 function getMethodInput(request,method){return request.methodInputs?.[method]||null;}
 function check(method,request,claims,assetClass){
  const input=getMethodInput(request,method),pack=claims?.[method];
@@ -38,7 +41,7 @@ function check(method,request,claims,assetClass){
      });
    }else if(method===VALUATION_METHOD.COST_DEPRECIATED_REPLACEMENT){
      if(pack.packet?.caseId!==request.caseId || !input.valuationDate ||
-       !pack.packet?.valuationDate || String(pack.packet.valuationDate).slice(0,10)!==String(input.valuationDate).slice(0,10))
+       !pack.packet?.valuationDate || !sameInstant(pack.packet.valuationDate,input.valuationDate))
        return {method,status:'HOLD',blockers:['C62_C59_CASE_OR_DATE_MISMATCH']};
      state=assessCostDepreciationAttribution(pack);
      // Never silently reconcile an unrelated Wave11A packet to this V1 cost input.
@@ -73,14 +76,23 @@ function check(method,request,claims,assetClass){
  */
 function assessInstitutionalValuationDecisionBoundary({request,stage,institutionalEvidence=null}={}){
  const isRecord=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
- const classes=request?.projectProfile?.assetClasses;
- if(!isRecord(request)||!isRecord(stage)||!isRecord(request.projectProfile)||
+ let validEvidence=true;
+ try{
+   for(const value of [request,stage,institutionalEvidence])assertPlainJson(value,{maxNodes:500000});
+ }catch{validEvidence=false;}
+ const classes=validEvidence?request?.projectProfile?.assetClasses:null;
+ if(!validEvidence||!isRecord(request)||!isRecord(stage)||!isRecord(request.projectProfile)||
+   typeof request.caseId!=='string'||!request.caseId.trim()||typeof request.projectId!=='string'||!request.projectId.trim()||
+   (Object.hasOwn(stage,'caseId')&&stage.caseId!==request.caseId)||
+   (Object.hasOwn(stage,'projectId')&&stage.projectId!==request.projectId)||
    !Array.isArray(classes)||!classes.length||
    Array.from(classes).some(c=>!Object.values(ASSET_CLASS).includes(c))||
    new Set(classes).size!==classes.length||
    !Array.isArray(stage.methods)||Array.from(stage.methods).some(m=>!isRecord(m)||
       !Object.values(VALUATION_METHOD).includes(m.method)||!Object.values(METHOD_STATE).includes(m.state))||
    new Set(stage.methods.map(m=>m.method)).size!==stage.methods.length||
+   stage.methods.some(m=>m.state===METHOD_STATE.AVAILABLE&&(!isRecord(request.methodInputs)||
+      !Object.hasOwn(request.methodInputs,m.method)||!isRecord(request.methodInputs[m.method])))||
    (institutionalEvidence!==null&&!isRecord(institutionalEvidence))){
    const invalid={version:VERSION,status:STATUS.HOLD,blockers:['C62_LIVE_RUNTIME_INPUT_REQUIRED'],
      arithmeticPreliminaryValueSar:null,methodChecks:[],specialistStatus:null,
@@ -101,8 +113,9 @@ function assessInstitutionalValuationDecisionBoundary({request,stage,institution
        const hotelTypes=['HOTEL_FULL_SERVICE','HOTEL_LIMITED_SERVICE','SERVICED_APARTMENTS','RESORT'];
        const industrialTypes=['WAREHOUSE','DISTRIBUTION_CENTER','COLD_STORAGE','LIGHT_INDUSTRIAL','FACTORY','WORKSHOP','YARD','OTHER'];
        const dateInputs=Object.values(request.methodInputs||{}).map(x=>x?.valuationDate).filter(Boolean);
-       const classMatches=classes.includes(ASSET_CLASS.HOSPITALITY)?hotelTypes.includes(packet.assetType):industrialTypes.includes(packet.assetType);
-       if(packet.caseId!==request.caseId||!classMatches||!dateInputs.length||dateInputs.some(d=>String(d).slice(0,10)!==String(packet.valuationDate).slice(0,10)))
+       const hospitality=classes.includes(ASSET_CLASS.HOSPITALITY),industrial=classes.includes(ASSET_CLASS.INDUSTRIAL_LOGISTICS);
+       const classMatches=!(hospitality&&industrial)&&(hospitality?hotelTypes.includes(packet.assetType):industrialTypes.includes(packet.assetType));
+       if(packet.caseId!==request.caseId||!classMatches||!dateInputs.length||dateInputs.some(d=>!sameInstant(d,packet.valuationDate)))
          specialist={status:'HOLD',blockers:['C62_SPECIALIST_CASE_CLASS_OR_DATE_MISMATCH']};
        else specialist=evaluateSpecializedAssetEvidence(packet);
      }

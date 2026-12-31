@@ -1,3 +1,4 @@
+import DeepResearch from './DeepResearch.jsx';
 import DiagnosticText from './DiagnosticText.jsx';
 import React,{useMemo,useState} from 'react';
 const {buildUnifiedResearch,researchReportBundle,researchClaimsGate}=
@@ -56,6 +57,7 @@ export default function ResearchEvidenceFusionPanel({subject={},feeds={},asOf='2
   <p className="mt-3 text-xs text-slate-300" data-testid="fusion-subject">
    {en?'Property: ':'العقار: '}<span data-user-content translate="no">{subject.city||(en?'Unknown':'غير محدد')}</span> / <span data-user-content translate="no">{subject.district||(en?'Unknown district':'الحي غير محدد')}</span> |
    {en?'Date: ':'التاريخ: '}{asOf}</p>
+  {!researchResultHold&&<DeepResearch key={JSON.stringify([subject,asOf])} en={en} subject={subject} feeds={feeds} asOf={asOf}/>}
   <div data-testid="fusion-statistics" className="mt-3 grid grid-cols-2 gap-3 text-xs md:grid-cols-4">
    <div className="rounded border border-slate-700 p-2">{en?'Research rows: ':'السجلات البحثية: '}{result.validResearchRows}</div>
    <div className="rounded border border-slate-700 p-2">{en?'Subject district rows: ':'سجلات نطاق الحي: '}{result.subjectAreaRows}</div>

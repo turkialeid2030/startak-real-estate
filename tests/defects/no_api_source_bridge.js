@@ -9,8 +9,15 @@ const {
 const AS_OF_FOR_ENDPOINTS=new Date('2026-11-22T12:00:00Z');
 
 assert.equal(SOURCES.length,53,'35 historic + 6 listing + 12 ancillary references');
-assert.equal(SOURCE_ENTRYPOINTS.length,19);
-assert.equal(new Set(SOURCE_ENTRYPOINTS.map(ep=>ep.id)).size,19);
+assert.equal(SOURCE_ENTRYPOINTS.length,30);
+assert.equal(new Set(SOURCE_ENTRYPOINTS.map(ep=>ep.id)).size,30);
+const paseetah=SOURCE_ENTRYPOINTS.filter(ep=>ep.sourceId==='PASEETAH');
+assert.deepEqual(paseetah.map(ep=>ep.url),[
+ 'p-map','p-record','p-report','p-graph','p-paseet','p-apis','p-extention',
+ 'about-us','pricing','terms-and-conditions','usage-limits-policy',
+].map(path=>'https://paseetah.com/'+path));
+assert.equal(new Set(paseetah.map(ep=>ep.nameAr)).size,11);
+assert.equal(new Set(paseetah.map(ep=>ep.nameEn)).size,11);
 for(const ep of SOURCE_ENTRYPOINTS){
  const source=BY_ID[ep.sourceId],url=new URL(ep.url);
  assert.ok(source,'UNREGISTERED_ENDPOINT_PROVIDER');

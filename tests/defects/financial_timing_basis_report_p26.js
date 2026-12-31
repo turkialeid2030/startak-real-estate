@@ -26,7 +26,11 @@ for(const fixtureRef of corpus.cases){
     assert.equal(d.transactionAuthorized,false);
     assert.equal(d.rows.find(r=>r.code==='CONSTRUCTION_DEBT_DRAW_TIMING').applicable,studyType===STUDY_TYPE.LAND_DEVELOPMENT);
     assert.equal(JSON.stringify(result),before);
-    checks+=9;
+    assert.ok(d.reconciliationNote.includes(locale==='en'?'forward Year-(N+1) stabilized NOI':'صافي الدخل التشغيلي المستقر للسنة التالية N+1'));
+    assert.ok(d.reconciliationNote.includes(locale==='en'?'Where the monthly term-debt model is applied':'عند تطبيق نموذج الدين لأجل الشهري'));
+    assert.ok(d.reconciliationNote.includes(locale==='en'?'monthly debt service is summed into model years':'تُجمع خدمة الدين الشهرية ضمن سنوات النموذج'));
+    assert.ok(d.reconciliationNote.includes(locale==='en'?'not evidence that financing or exit proceeds are available':'لا تثبت توافر التمويل أو متحصلات التخارج'));
+    checks+=13;
   }
 }
 const building=buildFinancialTimingBasis(STUDY_TYPE.EXISTING_BUILDING);

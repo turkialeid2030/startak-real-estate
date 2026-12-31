@@ -29,8 +29,44 @@ assert.equal(review.approvalAuthorized,false);
 assert.equal(review.transactionAuthorized,false);
 assert.equal(review.certifiedValuationEstablished,false);
 const recorded=withGovernedHumanReview(saved,review);
+const {validateSavedDealRecord}=require('../../src/validation/saved-deal-schema');
+assert.equal(require('../../src/app/historical-review-bridge').validateSavedDealRecord,validateSavedDealRecord);
+for(const value of [saved,recorded,JSON.parse(JSON.stringify(recorded))]){
+ const before=JSON.stringify(value);
+ assert.equal(validateSavedDealRecord(value),value);
+ assert.equal(JSON.stringify(value),before);
+}
+function rejectChange(reasonCode,change){
+ const value=JSON.parse(JSON.stringify(recorded));
+ change(value);
+ assert.throws(()=>validateSavedDealRecord(value),{reasonCode});
+}
+rejectChange('INVALID_GOVERNED_DEAL_DECISION',r=>r.governedDealDecision.reconciliationSummary.analyticalValueIndicationSar++);
+rejectChange('INVALID_GOVERNED_DEAL_DECISION',r=>r.governedDealDecision.authorityBoundary.transactionAuthority=true);
+rejectChange('GOVERNED_DECISION_PROJECT_MISMATCH',r=>r.valuationCase.projectId='OTHER-PROJECT');
+rejectChange('GOVERNED_DECISION_REQUIRES_BUILDING_MODE',r=>r.mode='land');
+rejectChange('GOVERNED_DECISION_REQUIRES_VALUATION_CASE',r=>delete r.valuationCase);
+rejectChange('GOVERNED_HUMAN_REVIEW_REQUIRES_DECISION',r=>delete r.governedDealDecision);
+rejectChange('INVALID_GOVERNED_HUMAN_REVIEW',r=>r.governedHumanReview.approvalAuthorized=true);
+rejectChange('INVALID_GOVERNED_HUMAN_REVIEW',r=>r.inputs.buildingPrice=12345);
+for(const field of ['governedHumanReview','governedDealDecision']){
+ rejectChange('GOVERNED_METADATA_IN_ECONOMIC_INPUTS',r=>r.inputs[field]=r[field]);
+}
 assert.equal(computeSavedDealStateHash(recorded),computeSavedDealStateHash(saved));
 assert.deepEqual(saved,original); // source data not mutated by review
+const persisted=require('../../src/app/valuation-saved-deal-bridge');
+const loadedCase=persisted.valuationCaseFromSavedDeal(recorded);
+const updated=persisted.withValuationCase({...recorded,name:'Renamed'},loadedCase);
+assert.deepEqual(updated.governedDealDecision,recorded.governedDealDecision);
+assert.deepEqual(updated.governedHumanReview,recorded.governedHumanReview);
+assert.equal(validateSavedDealRecord(updated),updated);
+const invalidated=persisted.withValuationCase({...recorded,inputs:{...recorded.inputs,buildingPrice:12345}},loadedCase);
+assert.equal(persisted.governedDecisionOperationalContextFromValuationCase(loadedCase),null);
+for(const edited of [invalidated,persisted.withValuationCase(recorded,loadedCase),
+ persisted.withValuationCase(recorded,null),persisted.withValuationCase(recorded,structuredClone(recorded.valuationCase))]){
+ assert.equal(Object.hasOwn(edited,'governedDealDecision'),false);
+ assert.equal(Object.hasOwn(edited,'governedHumanReview'),false);
+}
 const state=evaluateControlledHumanReviewState({savedDealRecord:recorded,asOf:new Date('2026-09-30T10:05:00Z')});
 assert.equal(state.status,'REVIEW_RECORDED');
 assert.equal(state.canRecordReview,false);

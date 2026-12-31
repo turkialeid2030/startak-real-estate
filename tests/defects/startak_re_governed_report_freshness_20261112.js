@@ -38,6 +38,17 @@ assert.equal(evaluateValuationEvidenceFreshness(stale,{asOf:at}).status,FRESHNES
 assert.equal(evaluateGovernedValuationReportReadiness({runtime,valuationCase:stale,asOf:at}).reasonCode,'REPORT_STALE_MARKET_SOURCE');
 assert.throws(()=>buildGovernedValuationReport({runtime,valuationCase:stale,generatedAt:at}),
  e=>e&&e.code==='REPORT_STALE_MARKET_SOURCE');
+// A normalised date or host-dependent local timestamp is not a dated source.
+for(const observed of ['2026-10-32','2026-11-09T10:00:00',['2026-11-09'],'2026-11-09T10:00:00+14:01']){
+ const invalid=evidence(observed);
+ assert.equal(evaluateValuationEvidenceFreshness(invalid,{asOf:at}).status,FRESHNESS_STATUS.UNKNOWN);
+ assert.throws(()=>buildGovernedValuationReport({runtime,valuationCase:invalid,generatedAt:at}),
+  e=>e?.code==='REPORT_SOURCE_DATE_UNVERIFIED_OR_FUTURE');
+}
+const march='2027-03-02T00:00:00Z';
+assert.equal(evaluateGovernedValuationReportReadiness({runtime,valuationCase:evidence('2027-02-29'),asOf:march}).ready,false);
+assert.equal(evaluateGovernedValuationReportReadiness({runtime,valuationCase:evidence('2027-02-28'),asOf:'2027-02-29'}).ready,false);
+assert.equal(evaluateGovernedValuationReportReadiness({runtime,valuationCase:evidence('2028-02-29T03:00:00+03:00'),asOf:'2028-02-29'}).ready,true);
 const future=evidence('2026-12-09T10:00:00.000Z');
 assert.equal(evaluateValuationEvidenceFreshness(future,{asOf:at}).status,FRESHNESS_STATUS.UNKNOWN);
 assert.equal(evaluateGovernedValuationReportReadiness({runtime,valuationCase:future,asOf:at}).reasonCode,'REPORT_SOURCE_DATE_UNVERIFIED_OR_FUTURE');

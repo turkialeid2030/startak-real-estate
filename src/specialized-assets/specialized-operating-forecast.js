@@ -13,6 +13,7 @@ const {
 
 const SPECIALIZED_OPERATING_FORECAST_STATUS = Object.freeze({
   READY: 'READY',
+  HOLD_ARITHMETIC: 'HOLD_ARITHMETIC',
   HOLD_ASSUMPTION_PACKET: 'HOLD_ASSUMPTION_PACKET',
   HOLD_INTEGRITY: 'HOLD_INTEGRITY',
 });
@@ -100,9 +101,16 @@ function buildSpecializedOperatingForecastPacket({
   }
 
   const family = engineFamily(assumptionPacket.forecastFamily);
-  const periodResults = assumptionPacket.periods.map((period) => {
+  const periodResults = [];
+  for (const period of assumptionPacket.periods) {
     const values = valuesFromPeriod(period);
-    const metrics = calculateSpecializedOperatingForecast(family, values);
+    let metrics;
+    try {
+      metrics = calculateSpecializedOperatingForecast(family, values);
+    } catch (err) {
+      if (!(err instanceof RangeError) || err.message !== 'FORECAST_OVERFLOW') throw err;
+      return hold(SPECIALIZED_OPERATING_FORECAST_STATUS.HOLD_ARITHMETIC, ['FORECAST_OVERFLOW'], context);
+    }
     const core = {
       periodId: period.periodId,
       periodStart: period.periodStart,
@@ -111,12 +119,12 @@ function buildSpecializedOperatingForecastPacket({
       assumptionLineHashes: period.lines.map((line) => line.specializedForecastLineHashSha256),
       metrics,
     };
-    return deepFreeze({
+    periodResults.push(deepFreeze({
       ...core,
       specializedOperatingForecastPeriodHashSha256: sha256(core),
       reviewFlags: metrics.operatingSurplusAfterReserveSar < 0 ? ['NEGATIVE_OPERATING_SURPLUS_AFTER_RESERVE'] : [],
-    });
-  });
+    }));
+  }
 
   const horizon = periodResults.reduce((out, period) => {
     out.totalOperatingRevenueSar += period.metrics.totalOperatingRevenueSar;
@@ -129,6 +137,9 @@ function buildSpecializedOperatingForecastPacket({
     operatingSurplusAfterReserveSar: 0,
   });
 
+  if (!Object.values(horizon).every(Number.isFinite)) {
+    return hold(SPECIALIZED_OPERATING_FORECAST_STATUS.HOLD_ARITHMETIC, ['HORIZON_OVERFLOW'], context);
+  }
   const core = {
     schemaVersion: 1,
     operatingForecastPacketId: operatingForecastPacketId.trim(),

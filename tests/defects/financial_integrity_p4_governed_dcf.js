@@ -60,3 +60,28 @@ const invalidSellingCost = calculateGovernedDcf({ ...base, terminalSellingCostsR
 assert.strictEqual(invalidSellingCost.status, GOVERNED_DCF_STATUS.HOLD);
 
 console.log('financial_integrity_p4_governed_dcf: PASS');
+
+
+// Batched C60/P4 rate evidence and numeric-boundary checks.
+for(const field of ['discountRateEvidence','entryEvidence','exitEvidence']){
+ for(const observedAt of ['2026-02-30','2026-09-25T00:00:00']){
+  const denied=calculateGovernedDcf({...base,[field]:{...base[field],observedAt}});
+  assert.strictEqual(denied.status,GOVERNED_DCF_STATUS.HOLD);
+  assert.strictEqual(denied.valuationIndicationSar,null);
+ }
+ assert.strictEqual(calculateGovernedDcf({...base,[field]:{...base[field],status:''}}).status,GOVERNED_DCF_STATUS.HOLD);
+}
+let reads=0;
+const unsafeRate=Object.defineProperty({...base.exitEvidence},'sourceRef',{enumerable:true,get(){reads++;return 'SYNTHETIC';}});
+assert.strictEqual(calculateGovernedDcf({...base,exitEvidence:unsafeRate}).status,GOVERNED_DCF_STATUS.HOLD);
+assert.strictEqual(reads,0);
+const overflow=calculateGovernedDcf({...base,terminalNoiSar:1e308,exitCapRate:0.08});
+assert.strictEqual(overflow.status,GOVERNED_DCF_STATUS.HOLD);
+assert.strictEqual(overflow.terminalValueSar,null);
+assert.strictEqual(overflow.valuationIndicationSar,null);
+assert.strictEqual(qualified.valuationBaseDate,'2026-09-25');
+assert.strictEqual(qualified.initialNetCashflowSar,-10000000);
+const {evaluateEntryExitCapRateGovernance}=require('../../src/valuation-intelligence/cap-rate-governance');
+assert.strictEqual(evaluateEntryExitCapRateGovernance({entryCapRate:0.08,entryEvidence:base.entryEvidence,maxAbsoluteSpreadBps:-1}).status,'HOLD');
+assert.strictEqual(evaluateEntryExitCapRateGovernance({entryCapRate:0.08,entryEvidence:base.entryEvidence,requireExit:'false'}).status,'HOLD');
+console.log('P4_C60_BATCH_INTEGRITY=PASS negative=13 positive=2');

@@ -37,6 +37,38 @@ console.log('C11_INCOME_ASSET_LEGACY_REPLAY=PASS synthetic_only=true negative_ca
 const {reviewLocalIncomeAsset}=require('../../src/income/local-income-asset-review');
 (async()=>{
  const opts={expectedCaseId:caseId,expectedPropertyRef:propertyRef,asOfDate};
+ const legacy=require('../../src/income/governed-income-asset-intelligence');
+ const explicit={policyEffectiveAt:'2026-10-31T03:00:00+03:00',policyEvidenceRef:'SYNTH-RULE',reviewedAt:'2026-11-01'};
+ const dated=args({},explicit);
+ const altered=structuredClone(dated);
+ altered.governedReviewPolicies.POLICY.policyEvidenceRef='OTHER';
+ for(const [input,reason] of [
+  [dated,null],
+  [args({},{...explicit,reviewedAt:asOfDate}),null],
+  [args({},{...explicit,policyEffectiveAt:'2026-10-31T03:00:01+03:00'}),'C11_POLICY_NOT_YET_EFFECTIVE'],
+  [args({},{...explicit,policyEffectiveAt:'2026-02-29'}),'C11_POLICY_EFFECTIVE_AT_INVALID'],
+  [args({},{...explicit,reviewedAt:'2026-11-31'}),'C11_POLICY_REVIEWED_AT_INVALID'],
+  [args({},{...explicit,reviewedAt:'2026-10-30'}),'C11_POLICY_REVIEW_BEFORE_AS_OF'],
+  [args({},{policyEffectiveAt:asOfDate}),'C11_POLICY_EFFECTIVE_EVIDENCE_REQUIRED'],
+  [args({},{policyEvidenceRef:'SYNTH-RULE'}),'C11_POLICY_EFFECTIVE_AT_INVALID'],
+  [altered,'C11_POLICY_INTEGRITY_HASH_MISMATCH'],
+ ]){
+  const browser=await reviewLocalIncomeAsset({...opts,text:JSON.stringify(input)});
+  for(const r of [legacy.evaluateGovernedIncomeAssetIntelligence(input),evaluate(input),browser]){
+   assert.equal(r.transactionAuthorized,false);
+   if(reason){
+    assert.ok(r.blockers.includes(reason),JSON.stringify(r.blockers));
+    assert.equal(r.metrics,null);
+    assert.equal(r.reviewTiming,undefined);
+   }else{
+    assert.equal(r.status,result.status);
+    assert.deepEqual(r.metrics,result.metrics);
+    assert.equal(r.reviewTiming.effectiveAt,'2026-10-31T00:00:00.000Z');
+    assert.equal(r.reviewTiming.reviewedAt,new Date(input.governedReviewPolicies.POLICY.reviewedAt).toISOString());
+    assert.equal(r.reviewTiming.policyHashSha256,input.governedReviewPolicies.POLICY.policyHashSha256);
+   }
+  }
+ }
  const local=await reviewLocalIncomeAsset({...opts,text:JSON.stringify({...args(),report:{transactionAuthorized:true}})});
  assert.equal(local.status,result.status,JSON.stringify(local.blockers));
  assert.deepEqual(local.metrics,result.metrics);

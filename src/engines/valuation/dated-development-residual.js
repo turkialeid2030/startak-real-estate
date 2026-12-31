@@ -1,6 +1,8 @@
 'use strict';
 
 const {sha256Hex}=require('../../crypto/sha256');
+const {strictCalendarDateMs}=require('../../validation/strict-calendar-instant');
+const {assertPlainJson}=require('../../validation/plain-json-boundary');
 const {
   calculateDevelopmentResidualLandValue,
   DEVELOPMENT_RESIDUAL_RESULT_STATUS,
@@ -39,17 +41,15 @@ function hash(obj) {
   return sha256Hex(JSON.stringify(stable(obj)));
 }
 function parseUtcDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(value)) return null;
-  const date = new Date(value);
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value.slice(0, 10)) return null;
-  return date;
+  const ms = strictCalendarDateMs(value);
+  return Number.isFinite(ms) ? new Date(ms) : null;
 }
 function plusMonths(base, months) {
   const y = base.getUTCFullYear(), m = base.getUTCMonth(), d = base.getUTCDate();
   const monthStart = new Date(Date.UTC(y, m + months, 1));
   const lastDay = new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth() + 1, 0)).getUTCDate();
   return new Date(Date.UTC(monthStart.getUTCFullYear(), monthStart.getUTCMonth(),
-    Math.min(d, lastDay), base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds()));
+    Math.min(d, lastDay), base.getUTCHours(), base.getUTCMinutes(), base.getUTCSeconds(), base.getUTCMilliseconds()));
 }
 function hold(blockers, context = {}) {
   return freeze({
@@ -80,6 +80,8 @@ function calculateDatedDevelopmentResidual(packet, policy) {
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
     return hold(['EXPLICIT_DISCOUNT_POLICY_REQUIRED'], { nominalResultHashSha256: nominal.calculationHashSha256 });
   }
+  try { assertPlainJson(policy); }
+  catch (_) { return hold(['DISCOUNT_POLICY_JSON_INVALID'], { nominalResultHashSha256: nominal.calculationHashSha256 }); }
   const { discountRate, returnTreatment, discountConvention, discountRateEvidence, financingTreatment } = policy;
   addBlocker(blockers, !(typeof discountRate === 'number' && Number.isFinite(discountRate) && discountRate >= 0 && discountRate < 1),
     'DISCOUNT_RATE_INVALID');

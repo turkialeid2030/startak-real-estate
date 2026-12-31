@@ -46,7 +46,7 @@ async function secureLoopbackPreview(header){
     await context.route(BASE+'/?ownerView=advanced',applyPolicy);
     await context.route(BASE+'/assets/ocr/**',applyPolicy);
    }
-   const navigation=await page.goto(BASE+'/?ownerView=advanced',{waitUntil:'domcontentloaded'});
+   const navigation=await require('./document-preview-navigation').openDocumentPreview(page,BASE+'/?ownerView=advanced',localTlsPreview,header);
    ok(Boolean(navigation?.headers()['content-security-policy']),'navigation has enforced CSP');
    if(localTlsPreview)ok(navigation.headers()['content-security-policy']===header,'local TLS serves exact production CSP');
    const panel=page.getByTestId('local-document-evidence-intake');
@@ -100,6 +100,16 @@ async function secureLoopbackPreview(header){
    ok(scanned.intakeRecord.result.atoms.every(a=>a.metadata.layout==='SINGLE_BLOCK'),'explicit single-block layout survives export');
    ok(scanned.intakeRecord.result.atoms.every(a=>a.location.page===2&&!a.metadata.fullDocumentCovered),'selected PDF page numbers retained without whole-document coverage');
    ok(scanned.intakeRecord.digest===createHash('sha256').update(pdf).digest('hex'),'raster output remains bound to original PDF hash');
+   await page.getByTestId('local-ocr-source-preview').locator('img').evaluate(img=>img.decode());
+   await page.evaluate(()=>document.fonts.ready.then(()=>true));
+   // Check the actual controls as well as the document, including RTL overflow.
+   await expect.poll(()=>page.evaluate(()=>{
+    const nodes=document.querySelectorAll('[data-testid="local-ocr-controls"] :is(input,button), [data-testid="local-ocr-source-preview"] img, [data-testid="local-ocr-export"]');
+    return nodes.length>0&&Array.from(nodes).every(el=>{
+     const rect=el.getBoundingClientRect();
+     return rect.left>=-1&&rect.right<=innerWidth+1;
+    })&&document.documentElement.scrollWidth<=innerWidth+1;
+   }),{message:'OCR controls and preview fit the viewport'}).toBe(true);
    ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'OCR controls and preview fit the viewport');
    const blockChoice=page.getByTestId('local-ocr-layout').getByRole('radio',{name:'كتلة نص واحدة',exact:true});
    await blockChoice.focus();await page.keyboard.press('ArrowLeft');
@@ -113,7 +123,10 @@ async function secureLoopbackPreview(header){
    await expect(ocrInvalid).toHaveAttribute('data-diagnostic-code','OCR_PAGE_INVALID');checks++;
    await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);
    await expect(page.getByTestId('local-ocr-source-preview')).toHaveCount(0);checks+=2;
-   await page.getByTestId('local-ocr-page').fill('1');await page.getByTestId('local-ocr-start').click();
+   await page.getByTestId('local-ocr-page').fill('1');
+   await expect(panel.getByRole('alert')).toHaveCount(0);
+   await expect(page.getByTestId('local-ocr-export')).toHaveCount(0);
+   await page.getByTestId('local-ocr-start').click();
    await expect(page.getByTestId('local-ocr-busy')).toBeVisible();await panel.getByRole('button',{name:'إلغاء المعالجة',exact:true}).click();
    await expect(page.getByTestId('local-ocr-controls')).toHaveCount(0);await expect(page.getByTestId('local-document-parser-status')).toHaveCount(0);checks+=2;
    // Replacing the case during real model initialization must stop its worker

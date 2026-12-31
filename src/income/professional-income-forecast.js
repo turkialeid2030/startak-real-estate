@@ -1,6 +1,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const { LEASE_INCOME_GATE_STATUS } = require('../market/lease-income-evidence');
 
 const INCOME_FORECAST_LINE_TYPE = Object.freeze({
@@ -21,7 +23,7 @@ const PROFESSIONAL_INCOME_FORECAST_STATUS = Object.freeze({
 function nonEmpty(v) { return typeof v === 'string' && v.trim().length > 0; }
 function assertNonEmpty(v, f) { if (!nonEmpty(v)) throw new TypeError(`${f} must be a non-empty string`); }
 function assertEnum(v, e, f) { if (!Object.values(e).includes(v)) throw new TypeError(`${f} is invalid`); }
-function iso(v, f) { assertNonEmpty(v, f); const d = new Date(v); if (Number.isNaN(d.getTime())) throw new TypeError(`${f} must be a valid date/time`); return d.toISOString(); }
+function iso(v, f) { assertNonEmpty(v, f); const d = new Date(strictCalendarDateMs(v)); if (Number.isNaN(d.getTime())) throw new TypeError(`${f} must be a valid date/time`); return d.toISOString(); }
 function finiteNonNegative(v, f) { if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw new TypeError(`${f} must be a finite non-negative number`); }
 function stableClone(v) { if (Array.isArray(v)) return v.map(stableClone); if (!v || typeof v !== 'object') return v; return Object.fromEntries(Object.keys(v).sort().map(k=>[k,stableClone(v[k])])); }
 function sha256(v) { return crypto.createHash('sha256').update(JSON.stringify(stableClone(v))).digest('hex'); }
@@ -110,6 +112,7 @@ function buildProfessionalIncomeForecastInput({ packetId, caseId, propertyRef, v
 }
 
 function verifyProfessionalIncomeForecastInputIntegrity(packet) {
+  try { assertPlainJson(packet,{maxNodes:500000}); } catch (_) { return false; }
   if (!packet || !/^[a-f0-9]{64}$/i.test(String(packet.professionalIncomeForecastInputHashSha256 || ''))) return false;
   try {
   if(packet.schemaVersion!==1||packet.status!==PROFESSIONAL_INCOME_FORECAST_STATUS.READY_FOR_CANONICAL_NOI||packet.readyForCanonicalNoi!==true||packet.canonicalCalculationEngineRequired!==true||!Array.isArray(packet.blockers)||packet.blockers.length||!Object.values(NOI_CONVENTION).includes(packet.noiConvention)||['implicitVacancyAssumptionUsed','automaticLeaseOptionExercise','automaticMarketRentApplied','capitalizationPerformed','dcfPerformed','financialAnalysisPerformed','certifiedValuationEstablished','transactionAuthorized'].some(k=>packet[k]!==false))return false;

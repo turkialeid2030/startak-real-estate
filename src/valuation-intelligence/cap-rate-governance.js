@@ -6,6 +6,9 @@ const {
   createEvidenceRecord,
 } = require('./contracts');
 
+
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
 const CAP_RATE_GOVERNANCE_VERSION = 'CAP_RATE_GOVERNANCE_V1';
 const CAP_RATE_GOVERNANCE_STATUS = Object.freeze({
   PASS: 'PASS',
@@ -32,10 +35,15 @@ function validateEvidenceDescriptor(field, descriptor) {
   if (!descriptor || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
     return { evidence: null, blocker: `${field.toUpperCase()}_EVIDENCE_REQUIRED` };
   }
+  try { assertPlainJson(descriptor); }
+  catch (_) { return { evidence:null, blocker: `${field.toUpperCase()}_EVIDENCE_JSON_INVALID` }; }
+  if (descriptor.observedAt != null && !Number.isFinite(strictCalendarDateMs(descriptor.observedAt))) {
+    return { evidence:null, blocker: `${field.toUpperCase()}_EVIDENCE_DATE_INVALID` };
+  }
   if (!Object.values(EVIDENCE_GRADE).includes(descriptor.grade)) {
     return { evidence: null, blocker: `${field.toUpperCase()}_EVIDENCE_GRADE_INVALID` };
   }
-  const status = descriptor.status || INPUT_STATUS.OBSERVED;
+  const status = descriptor.status ?? INPUT_STATUS.OBSERVED;
   if (!Object.values(INPUT_STATUS).includes(status)) {
     return { evidence: null, blocker: `${field.toUpperCase()}_EVIDENCE_STATUS_INVALID` };
   }
@@ -113,6 +121,8 @@ function evaluateEntryExitCapRateGovernance({
 
   if (!validCapRate(entryCapRate)) blockers.push('ENTRY_CAP_RATE_INVALID');
   if (exitCapRate !== null && !validCapRate(exitCapRate)) blockers.push('EXIT_CAP_RATE_INVALID');
+  if (typeof requireExit !== 'boolean') blockers.push('EXIT_CAP_REQUIRED_FLAG_INVALID');
+  if (maxAbsoluteSpreadBps !== null && !(typeof maxAbsoluteSpreadBps==='number' && Number.isFinite(maxAbsoluteSpreadBps) && maxAbsoluteSpreadBps>0)) blockers.push('MAX_ABSOLUTE_SPREAD_BPS_INVALID');
   if (requireExit && exitCapRate === null) blockers.push('EXIT_CAP_RATE_REQUIRED');
   if (exitCapRate === null && exitEvidence !== null) blockers.push('EXIT_CAP_EVIDENCE_WITHOUT_RATE');
 
@@ -146,9 +156,7 @@ function evaluateEntryExitCapRateGovernance({
     if (spreadBps < 0 && nonEmptyString(capCompressionRationale)) assumptions.push('EXIT_CAP_COMPRESSION_EXPLICITLY_RATIONALED');
 
     if (maxAbsoluteSpreadBps !== null) {
-      if (typeof maxAbsoluteSpreadBps !== 'number' || !Number.isFinite(maxAbsoluteSpreadBps) || maxAbsoluteSpreadBps <= 0) {
-        blockers.push('MAX_ABSOLUTE_SPREAD_BPS_INVALID');
-      } else if (Math.abs(spreadBps) > maxAbsoluteSpreadBps) {
+      if (typeof maxAbsoluteSpreadBps === 'number' && Number.isFinite(maxAbsoluteSpreadBps) && maxAbsoluteSpreadBps > 0 && Math.abs(spreadBps) > maxAbsoluteSpreadBps) {
         warnings.push('ENTRY_EXIT_CAP_SPREAD_EXCEEDS_POLICY_THRESHOLD');
       }
     }

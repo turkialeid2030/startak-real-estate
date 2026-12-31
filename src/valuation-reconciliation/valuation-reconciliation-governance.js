@@ -266,7 +266,7 @@ function evaluateMethodIndication(item, {
 
   const sourceValuationDate = cleanString(sourceResult && sourceResult.valuationDate);
   if (!sourceValuationDate) blockers.push(`C3_METHOD_VALUATION_DATE_REQUIRED:${id || 'UNKNOWN'}`);
-  else if (sourceValuationDate !== valuationDate) blockers.push(`C3_METHOD_VALUATION_DATE_MISMATCH:${id || 'UNKNOWN'}`);
+  else if (valuationDateMs === null || toTimestamp(sourceValuationDate) !== valuationDateMs) blockers.push(`C3_METHOD_VALUATION_DATE_MISMATCH:${id || 'UNKNOWN'}`);
 
   const calculationHashSha256 = cleanString(sourceResult && sourceResult.calculationHashSha256);
   if (!HASH_RE.test(calculationHashSha256)) blockers.push(`C3_METHOD_CALCULATION_HASH_REQUIRED:${id || 'UNKNOWN'}`);

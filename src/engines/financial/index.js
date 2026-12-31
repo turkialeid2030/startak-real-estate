@@ -18,19 +18,16 @@ function computeNPV(rate, cashflows) {
 function computeIRR(cashflows) {
   requireFiniteArray('irrCashflows', cashflows);
 
-  // A NaN IRR is not always numeric corruption. The existing diagnostic
-  // contract explicitly distinguishes the mathematically legitimate no-root
-  // case (no cash-flow sign change) from solver/non-finite failures. Preserve
-  // that semantic distinction rather than treating every NaN result alike.
-  const diagnostic = irrDiagnostics.analyzeIRR(cashflows);
-  if (
-    diagnostic.reliability === irrDiagnostics.IRR_RELIABILITY.NOT_COMPUTABLE
-    && diagnostic.reasonCode === 'NO_SIGN_CHANGE_NO_IRR_EXISTS'
-  ) {
-    return diagnostic.irr;
-  }
-
-  if (diagnostic.irr === null || diagnostic.irr === undefined) return diagnostic.irr;
+  // A missing root is a governed outcome, not a zero return. Keep solver
+  // exceptions distinct from an intentional NaN for valid finite streams.
+  const diagnostic = irrDiagnostics.analyzeIRR(cashflows, { strictSolver: true });
+  const { NOT_COMPUTABLE, OUT_OF_SOLVER_RANGE, MULTIPLE_ROOT_RISK } = irrDiagnostics.IRR_RELIABILITY;
+  if (Number.isNaN(diagnostic.irr) && (
+    (diagnostic.reliability === NOT_COMPUTABLE && diagnostic.reasonCode === 'NO_SIGN_CHANGE_NO_IRR_EXISTS')
+    || (diagnostic.reliability === OUT_OF_SOLVER_RANGE && diagnostic.reasonCode === 'IRR_OUTSIDE_SOLVER_BRACKET')
+    || (diagnostic.reliability === MULTIPLE_ROOT_RISK
+      && diagnostic.reasonCode === 'NON_CONVENTIONAL_CASHFLOW_MULTIPLE_IRR_POSSIBLE')
+  )) return NaN;
   return requireFiniteIntermediate('irr', diagnostic.irr);
 }
 

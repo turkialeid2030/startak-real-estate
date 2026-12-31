@@ -196,3 +196,27 @@ equal(evaluateCanonicalMethodReplay({...replayInput,methodInputPacketsByIndicati
 equal(evaluateCanonicalMethodReplay({...replayInput,asOf:valuationDate}).status,'HOLD_METHOD_REPLAY','C3 reject future prepared packet');
 console.log('W06_V632_NOI_AND_CAPITALIZATION=PASS negative_cases=18 positive_roundtrips=2');
 console.log(`WAVE_12B_DIRECT_CAPITALIZATION=PASS checks=${checks}`);
+
+
+for(const date of ['2026-09-01T00:00:00','2026-02-30','2026-09-01T00:00:00.0001Z']){
+ const changed={...noi,periodResults:noi.periodResults.map((p,i)=>i===0?{...p,startDate:date}:p)};
+ changed.calculationHashSha256=sha256(professionalNoiResultCore(changed));
+ equal(verifyProfessionalNoiResultIntegrity(changed),false,'invalid rehashed NOI date');
+}
+for(const patch of [
+ {valuationDate:'2026-09-01T00:00:00'},
+ {marketCapRateProvenance:{...input.marketCapRateProvenance,evidenceRefs:[]}},
+ {marketCapRateProvenance:{...input.marketCapRateProvenance,reviewedByRef:''}},
+ {selectedNoiSar:-1},
+]){
+ const changed={...input,...patch},core={...changed};
+ for(const k of ['directCapitalizationInputHashSha256','status','blockers','readyForCanonicalDirectCapitalization','automaticMethodSelection','automaticRateDerivation','capitalizationPerformed','reconciliationPerformed','valuationConclusionProduced','certifiedValuationEstablished','transactionAuthorized','semantics'])delete core[k];
+ changed.directCapitalizationInputHashSha256=sha256(core);
+ equal(verifyDirectCapitalizationInputIntegrity(changed),false,'invalid rehashed cap packet');
+}
+let capReads=0;
+const unsafeCap=Object.defineProperty({...input},'directCapitalizationInputHashSha256',{enumerable:true,get(){capReads++;return input.directCapitalizationInputHashSha256;}});
+equal(verifyDirectCapitalizationInputIntegrity(unsafeCap),false,'accessor denied');
+equal(capReads,0,'accessor not read');
+equal(verifyDirectCapitalizationInputIntegrity(JSON.parse(JSON.stringify(input))),true,'valid JSON roundtrip');
+console.log('W12B_STRICT_CAPITALIZATION_BOUNDARY=PASS negative=8 positive=1');

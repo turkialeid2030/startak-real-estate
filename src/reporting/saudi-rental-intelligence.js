@@ -8,6 +8,7 @@ const KINDS=Object.freeze(['APARTMENT','VILLA','RESIDENTIAL_BUILDING','RESIDENTI
 const ADJUSTMENTS=Object.freeze(['TIME','LOCATION','SIZE','CONDITION','QUALITY','FRONTAGE','ACCESS','PARKING','LEASE_TERMS','SERVICES','TECHNICAL_SPECIFICATION','USE_RIGHTS']);
 const exact=(v,ks)=>v!==null&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const text=v=>typeof v==='string'&&v.trim().length>0&&v.length<=200&&!/[\u0000-\u001f\u007f]/.test(v);
+const {key:contractKey}=require('../lifecycle/study-scope');
 const norm=v=>v.trim().replace(/\s+/g,' ').replace(/[أإآٱ]/g,'ا').toLowerCase();
 const day=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
 const money=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0&&v<=1e12&&P.money(v)===v;
@@ -26,7 +27,7 @@ function evaluateRentalIntelligence(x){
  for(const s of x.segments){
   if(!exact(s,['id','kind','subtype','areaBasis','areaPerUnitSqm','unitCount','propertyRight','occupancy','collection','contractAnnualExVatSar','contractRef'])||!text(s.id)||ids.has(s.id)||!KINDS.includes(s.kind)||!text(s.subtype)||!['NLA','LAND_AREA','WHOLE_LEASE_AREA'].includes(s.areaBasis)||(s.kind==='LAND')!==(s.areaBasis==='LAND_AREA')||!rate(s.areaPerUnitSqm,.01,1e8)||!Number.isInteger(s.unitCount)||s.unitCount<1||s.unitCount>100000||s.propertyRight!=='FREEHOLD_PROPERTY_LEASE'||!rate(s.occupancy,0,1)||!rate(s.collection,0,1)||!(s.contractAnnualExVatSar===null||money(s.contractAnnualExVatSar))||!(s.contractAnnualExVatSar===null?s.contractRef===null:text(s.contractRef)))fail('RENT_SEGMENT_INVALID');
   if(s.areaPerUnitSqm*s.unitCount>1e9)fail('RENT_AREA_RANGE');
-  if(s.contractRef!==null){if(currentContractRefs.has(s.contractRef))fail('RENT_CURRENT_CONTRACT_DUPLICATE');currentContractRefs.add(s.contractRef);}
+  if(s.contractRef!==null){if(!contractKey(s.contractRef))fail('RENT_SEGMENT_INVALID');if(currentContractRefs.has(contractKey(s.contractRef)))fail('RENT_CURRENT_CONTRACT_DUPLICATE');currentContractRefs.add(contractKey(s.contractRef));}
   ids.add(s.id);
  }
  const byRecord=new Map(),byContract=new Map(),conflicts=new Set(),unique=[];
@@ -37,19 +38,26 @@ function evaluateRentalIntelligence(x){
   for(const a of c.adjustments){if(!exact(a,['category','fraction','evidenceRef'])||!ADJUSTMENTS.includes(a.category)||seen.has(a.category)||!rate(a.fraction,-.5,.5)||!text(a.evidenceRef))fail('RENT_ADJUSTMENT_INVALID');seen.add(a.category);total+=P.toRate(a.fraction);}
   if(total< -P.RATE_SCALE/2n||total>P.RATE_SCALE/2n)fail('RENT_ADJUSTMENT_TOTAL_RANGE');
   const signature=JSON.stringify([c.status,c.kind,norm(c.subtype),norm(c.city),norm(c.district),c.location,c.areaBasis,c.areaSqm,c.propertyRight,c.date,c.observedDate,c.rentAmountSar,c.periodMonths,c.vatBasis,c.declaredVatRate,c.rentOnly,c.usageRightsDeclared,[...c.adjustments].sort((a,b)=>a.category.localeCompare(b.category))]);
-  const key=new URL(c.sourceUrl).hostname.toLowerCase()+'|'+c.sourceRecordId;
-  const oldRecord=byRecord.get(key),oldContract=byContract.get(c.contractRef);
-  if(oldRecord&&(oldRecord.signature!==signature||oldRecord.contractRef!==c.contractRef)){conflicts.add(c.contractRef);conflicts.add(oldRecord.contractRef);}
-  if(oldContract&&oldContract.signature!==signature)conflicts.add(c.contractRef);
-  if(!oldRecord)byRecord.set(key,{signature,contractRef:c.contractRef});
-  if(!oldContract){byContract.set(c.contractRef,{signature});unique.push({...c,adjustments:c.adjustments.map(a=>({...a})),total});}
+  // Keep original references for review, but compare normalized identities
+  // consistently across subject leases, source records and different providers.
+  const id=contractKey(c.contractRef),record=contractKey(c.sourceRecordId);
+  if(!id||!record)fail('RENT_COMPARABLE_INVALID');
+  const key=JSON.stringify([new URL(c.sourceUrl).hostname.toLowerCase(),record]);
+  const oldRecord=byRecord.get(key),oldContract=byContract.get(id);
+  if(oldRecord&&(oldRecord.signature!==signature||oldRecord.contractRef!==id)){
+   conflicts.add(id);conflicts.add(oldRecord.contractRef);
+  }
+  if(oldContract&&oldContract.signature!==signature)conflicts.add(id);
+  if(!oldRecord)byRecord.set(key,{signature,contractRef:id});
+  if(!oldContract){byContract.set(id,{signature});unique.push({...c,adjustments:c.adjustments.map(a=>({...a})),total});}
  }
  if(conflicts.size)add('RENT_SOURCE_CONFLICT','CRITICAL','cohort');
  const segments=x.segments.map(s=>{
   const accepted=[],offers=[],excluded={};const reject=k=>{excluded[k]=(excluded[k]||0)+1;};
   for(const c of unique){
    if(c.kind!==s.kind||norm(c.subtype)!==norm(s.subtype)||c.areaBasis!==s.areaBasis){reject('TYPE_OR_AREA_BASIS');continue;}
-   if(conflicts.has(c.contractRef)){reject('CONFLICT');continue;}
+   if(currentContractRefs.has(contractKey(c.contractRef))){reject('SUBJECT_LEASE');continue;}
+   if(conflicts.has(contractKey(c.contractRef))){reject('CONFLICT');continue;}
    if(norm(c.city)!==norm(x.city)||norm(c.district)!==norm(x.district)){reject('LOCATION');continue;}
    if(x.location&&c.location&&distanceKm(x.location,c.location)>5){reject('DISTANCE');continue;}
    const age=(Date.parse(x.valuationDate)-Date.parse(c.date))/86400000;

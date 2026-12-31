@@ -15,3 +15,14 @@ const goldenReview=validateGoldenCorpus({cases:[{id:'CASE2',sourceRef:'independe
 assert.strictEqual(goldenReview.status,GOLDEN_STATUS.REVIEW_REQUIRED);
 assert.strictEqual(validateGoldenCorpus({cases:[],tolerancePct:.05}).status,GOLDEN_STATUS.HOLD);
 console.log('financial_integrity_p6_validation_risk: PASS');
+
+{
+ const c={id:'CASE1',sourceRef:' report ',independentValueSar:100,modelValueSar:110};
+ const check=(cases,tolerancePct=.1)=>validateGoldenCorpus({cases,tolerancePct});
+ assert.strictEqual(check([c]).results[0].sourceRef,'report');
+ assert.strictEqual(check([c]).status,GOLDEN_STATUS.PASS);
+ assert.strictEqual(check([c],1.1).status,GOLDEN_STATUS.HOLD);
+ for(const id of ['CASE1',' case١ ','CASE۱','ＣＡＳＥ１',' ',42])assert.strictEqual(check([c,{...c,id}]).status,GOLDEN_STATUS.HOLD);
+ for(const sourceRef of [true,{},' '])assert.strictEqual(check([{...c,sourceRef}]).status,GOLDEN_STATUS.HOLD);
+ assert.strictEqual(check([{...c,independentValueSar:Number.MIN_VALUE}]).status,GOLDEN_STATUS.HOLD);
+}

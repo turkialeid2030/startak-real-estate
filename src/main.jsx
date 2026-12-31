@@ -1,4 +1,9 @@
 import './index.css';
+// Register shared CommonJS dependencies before lazy financial panels race
+// to require them in Vite bundled dev. The panels themselves remain lazy.
+import './storage/encrypted-draft-write-lock.js';
+import './validation/governed-sar-halala.js';
+import './market/lease-income-evidence-core.js';
 import React, {lazy,Suspense} from 'react';
 import WorkspaceErrorBoundary from './components/WorkspaceErrorBoundary.jsx';
 import {AppraisalReviewSessionProvider} from './components/AppraisalReviewSessionContext.jsx';
@@ -13,10 +18,12 @@ const CanonicalCaseWorkspacePanel=lazy(()=>import('./components/CanonicalCaseWor
 const LocalDepreciationReviewPanel=lazy(()=>import('./components/LocalDepreciationReviewPanel.jsx'));
 const LocalQuotedFinancingPanel=lazy(()=>import('./components/LocalQuotedFinancingPanel.jsx'));
 const LocalIncomeAssetReviewPanel=lazy(()=>import('./components/LocalIncomeAssetReviewPanel.jsx'));
+const LocalRentalRegulationPanel=lazy(()=>import('./components/LocalRentalRegulationPanel.jsx'));
 const LocalMarketIndicatorPanel=lazy(()=>import('./components/LocalMarketIndicatorPanel.jsx'));
 const LocalPolicyShockReviewPanel=lazy(()=>import('./components/LocalPolicyShockReviewPanel.jsx'));
 const LocalUrbanGrowthReviewPanel=lazy(()=>import('./components/LocalUrbanGrowthReviewPanel.jsx'));
 const LocalAssetEfficiencyPanel=lazy(()=>import('./components/LocalAssetEfficiencyPanel.jsx'));
+const ProjectReviewPanel=lazy(()=>import('./components/ProjectReviewPanel.jsx'));
 const LocalSupplementalResearchPanel=lazy(()=>import('./components/LocalSupplementalResearchPanel.jsx'));
 import StrictArabicSurfaceGuard from './components/StrictArabicSurfaceGuard.jsx';
 const { LocaleProvider } = require('./i18n/LocaleContext.js');
@@ -39,7 +46,7 @@ installGlobalHandlers(); // privacy-minimized live Sentry provider
 // and learning remain disabled until they receive an equivalent controlled path.
 function OwnerApplication(){
   // Once opened, preserve mounted workspaces and unsaved drafts across view
-  // switches. A simple-only session does not fetch these ten lazy modules.
+  // switches. A simple-only session does not fetch these deferred modules.
   const [advancedOpened,setAdvancedOpened]=React.useState(()=>new URLSearchParams(window.location.search).get('ownerView')==='advanced');
   return (
     <LocaleProvider defaultLocale="ar-SA">
@@ -73,6 +80,11 @@ function OwnerApplication(){
           <div className="mx-auto w-full max-w-7xl px-4"><LocalIncomeAssetReviewPanel /></div>
         </Suspense>
       </WorkspaceErrorBoundary>
+      <WorkspaceErrorBoundary surface="local-rental-regulation">
+        <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
+          <div className="mx-auto w-full max-w-7xl px-4"><LocalRentalRegulationPanel /></div>
+        </Suspense>
+      </WorkspaceErrorBoundary>
       <WorkspaceErrorBoundary surface="local-market-indicators">
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
           <div className="mx-auto w-full max-w-7xl px-4"><LocalMarketIndicatorPanel /></div>
@@ -97,6 +109,9 @@ function OwnerApplication(){
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">…</p>}>
           <div className="mx-auto w-full max-w-7xl px-4"><LocalSupplementalResearchPanel /></div>
         </Suspense>
+      </WorkspaceErrorBoundary>
+      <WorkspaceErrorBoundary surface="project-review">
+        <Suspense fallback={null}><ProjectReviewPanel /></Suspense>
       </WorkspaceErrorBoundary>
       <WorkspaceErrorBoundary surface="canonical">
         <Suspense fallback={<p role="status" className="p-4 text-slate-200">جارٍ تحميل مساحة الحالة…</p>}>

@@ -40,6 +40,36 @@ const dueOnFunding=evaluate(args([a,offer('B',{sourceReviewAfter:'2026-11-01'})]
 assert.equal(dueOnFunding.status,S.READY_FOR_PROFESSIONAL_FINANCING_REVIEW);
 assert.equal(dueOnFunding.transactionAuthorized,false);
 assert.throws(()=>offer('BAD',{quotedFundingDate:'2026-02-30'}),/valid UTC/);
+// Reconcile the two 540,000 SAR payments and a single 10,000 SAR fee from #501.
+{
+  const original = offer('OFFER-A', {repaymentSchedule:[
+    payment('first','2027-11-01',540000),
+    payment('final','2028-11-01',540000,K.BALLOON)
+  ]});
+  const pair = [original,b];
+  const ready = evaluate(args(pair));
+  assert.equal(ready.status,S.READY_FOR_PROFESSIONAL_FINANCING_REVIEW);
+  assert.deepEqual(evaluate(args(pair)),ready);
+  const metrics = ready.offers.find(row => row.offerId === 'OFFER-A').metrics;
+  assert.equal(metrics.totalScheduledPaymentsSar,1080000);
+  assert.equal(metrics.nominalFinancingCostSar,90000);
+  assert.equal(metrics.nominalFinancingCostRatio,0.09);
+  assert.equal(metrics.balloonTotalSar,540000);
+  assert.equal(ready.analyticalOrdering[0].offerId,'OFFER-A');
+  assert.equal(ready.decisionBinding,false);
+  assert.equal(ready.transactionAuthorized,false);
+  assert.throws(() => offer('BAD',{upfrontFeesOutsideRepaymentSchedule:false}),
+    /C14_UPFRONT_FEES_SCHEDULE_TREATMENT_REQUIRED/);
+  assert.throws(() => offer('BAD',{repaymentScheduleComplete:false}),
+    /C14_COMPLETE_REPAYMENT_SCHEDULE_REQUIRED/);
+  for (const patch of [{requiredDisclosureFields:'RATE'}, {allowedStructureLabels:['TERM-FIXED',123]}]) {
+    const held = evaluate(args(pair,patch));
+    assert.equal(held.status,S.HOLD_POLICY);
+    assert.deepEqual(held.analyticalOrdering,[]);
+    assert.equal(held.transactionAuthorized,false);
+  }
+}
+
 console.log('C14_QUOTED_FINANCING_COMPARISON=PASS synthetic_only=true independent_authority=false negative_cases='+failures.length);
 
 const {reviewLocalQuotedFinancing}=require('../../src/financing/local-quoted-financing-review');

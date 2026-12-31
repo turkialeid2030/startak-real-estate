@@ -1,0 +1,23 @@
+/* The saved-deals dialog remains narrow even on a desktop viewport. */
+[data-testid="saved-decision-review"] {
+  overflow-wrap: anywhere;
+}
+[data-testid="saved-decision-review"] > section {
+  padding-inline: 0;
+}
+[data-testid="saved-decision-review"] :is(div, label, input, select, textarea, span, button) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+[data-testid="saved-decision-review"] .grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-testid="saved-decision-review"] .grid > * {
+  grid-column: 1;
+}
+[data-testid="saved-decision-review"] .flex-col {
+  flex-direction: column;
+  align-items: stretch;
+}

@@ -1,5 +1,7 @@
 'use strict';
 const {sha256Hex}=require('../crypto/sha256');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
+const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const VERSION='INPUT_PROVENANCE_V1';
 const fail=()=>{throw Object.assign(new Error('INVALID_INPUT_PROVENANCE'),{code:'INVALID_INPUT_PROVENANCE'});};
 const nonempty=(s,max)=>typeof s==='string'&&s.trim().length>0&&s.length<=max;
@@ -8,8 +10,8 @@ function validateInputProvenance(record){
  if(record===null||record===undefined)return null;
  if(record.version!==VERSION||!['building','land'].includes(record.mode)||!record.entries||typeof record.entries!=='object'||Array.isArray(record.entries)||Object.keys(record.entries).length>200)fail();
  for(const[field,e]of Object.entries(record.entries)){
-  if(!nonempty(field,160)||['__proto__','constructor','prototype'].includes(field)||!e||e.field!==field||!['USER_ESTIMATE','DOCUMENT_REFERENCE'].includes(e.sourceKind)||e.verificationStatus!=='USER_SUPPLIED_UNVERIFIED'||e.authorityVerified!==false||!/^[a-f0-9]{64}$/.test(e.valueFingerprintSha256||'')||!nonempty(e.unit,80)||!nonempty(e.sourceReference,2000)||!nonempty(e.location,500)||!nonempty(e.reviewerRef,160)||!/^\d{4}-\d{2}-\d{2}$/.test(e.sourceDate||'')||!Number.isFinite(Date.parse(e.sourceDate))||new Date(e.sourceDate).toISOString().slice(0,10)!==e.sourceDate||!Number.isFinite(Date.parse(e.recordedAt)))fail();
-  if(e.sourceKind==='DOCUMENT_REFERENCE'&&!/^[a-f0-9]{64}$/.test(e.documentDigestSha256||''))fail();
+  if(!nonempty(field,160)||['__proto__','constructor','prototype'].includes(field)||!e||e.field!==field||!['USER_ESTIMATE','DOCUMENT_REFERENCE'].includes(e.sourceKind)||e.verificationStatus!=='USER_SUPPLIED_UNVERIFIED'||e.authorityVerified!==false||!digest(e.valueFingerprintSha256)||!nonempty(e.unit,80)||!nonempty(e.sourceReference,2000)||!nonempty(e.location,500)||!nonempty(e.reviewerRef,160)||!/^\d{4}-\d{2}-\d{2}$/.test(e.sourceDate||'')||!Number.isFinite(Date.parse(e.sourceDate))||new Date(e.sourceDate).toISOString().slice(0,10)!==e.sourceDate||!Number.isFinite(strictCalendarDateMs(e.recordedAt)))fail();
+  if(e.sourceKind==='DOCUMENT_REFERENCE'&&!digest(e.documentDigestSha256))fail();
  }
  return record;
 }

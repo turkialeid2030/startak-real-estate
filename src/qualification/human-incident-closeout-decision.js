@@ -132,6 +132,9 @@ function validateP44CloseoutReady(p44) {
     p44.verified !== true
     || p44.postRollbackVerificationPassed !== true
     || p44.restoredExactP39LegacyRegistry !== true
+    || p44.rollbackExecutionVerified !== true
+    || p44.rollbackTriggerVerified !== true
+    || p44.postRollbackReleaseVerifyEvidenceConsistent !== true
     || p44.incidentCloseoutReady !== true
     || p44.incidentClosed !== false
     || p44.humanIncidentCloseoutRequired !== true
@@ -170,7 +173,8 @@ function validateP44CloseoutReady(p44) {
     requiredSha256(packet.postRollbackReleaseVerifyEvidenceHashSha256, 'postRollbackReleaseVerifyEvidenceHashSha256');
     requiredString(packet.postRollbackReleaseVerifyRunId, 'postRollbackReleaseVerifyRunId');
     if (!COMMIT_RE.test(requiredString(packet.postRollbackReleaseVerifySourceCommitSha, 'postRollbackReleaseVerifySourceCommitSha'))) blockers.push('P44_POST_ROLLBACK_SOURCE_COMMIT_INVALID');
-    iso(packet.postRollbackReleaseVerifyCompletedAt, 'postRollbackReleaseVerifyCompletedAt');
+    const completedAt = iso(packet.postRollbackReleaseVerifyCompletedAt, 'postRollbackReleaseVerifyCompletedAt');
+    if (Date.parse(packet.closeoutPreparedAt) < Date.parse(completedAt)) blockers.push('P44_CLOSEOUT_PREPARATION_PRECEDES_RELEASE_VERIFY');
     const packetHash = requiredSha256(packet.incidentCloseoutPacketHashSha256, 'incidentCloseoutPacketHashSha256');
     const computed = sha256Object(p44PacketCore(packet));
     if (computed !== packetHash) blockers.push('P44_INCIDENT_CLOSEOUT_PACKET_HASH_MISMATCH');
@@ -192,6 +196,10 @@ function normalizeIncidentAuthorityRegistry(registry) {
     seen.add(incidentAuthorityId);
     const publicKeyPem = requiredString(record.publicKeyPem, 'authority.publicKeyPem');
     const publicKeySha256 = requiredSha256(record.publicKeySha256, 'authority.publicKeySha256');
+    if (!/^-----BEGIN (?:RSA )?PUBLIC KEY-----\r?\n/.test(publicKeyPem)) throw new TypeError('INCIDENT_AUTHORITY_PUBLIC_KEY_REQUIRED');
+    let parsedPublicKey;
+    try { parsedPublicKey = crypto.createPublicKey(publicKeyPem); } catch (_) { throw new TypeError('INCIDENT_AUTHORITY_PUBLIC_KEY_INVALID'); }
+    if (parsedPublicKey.asymmetricKeyType !== 'rsa') throw new TypeError('INCIDENT_AUTHORITY_RSA_PUBLIC_KEY_REQUIRED');
     if (sha256Text(publicKeyPem) !== publicKeySha256) throw new TypeError(`INCIDENT_AUTHORITY_PUBLIC_KEY_HASH_MISMATCH:${incidentAuthorityId}`);
     return deepFreeze({
       incidentAuthorityId,

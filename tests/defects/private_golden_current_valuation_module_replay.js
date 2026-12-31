@@ -32,3 +32,42 @@ assert.throws(()=>replayPropertyCase({...building,landComparables:[{price:1000,n
 assert.throws(()=>replayPrivateFixture({...fixture,cases:fixture.cases.slice(1)}),/EXPECTED_17_PLUS_4/);
 assert.throws(()=>replayPrivateFixture({...fixture,cases:[fixture.cases[0],...fixture.cases.slice(0,16)]}),/IDS_INVALID/);
 console.log('PRIVATE_GOLDEN_CURRENT_VALUATION_MODULE_REPLAY=PASS synthetic_only=true authority=false');
+
+
+// Exact-head private runner: synthetic-only proof; no raw property files.
+const runner=require('../../tools/private-golden-exact-head-replay.cjs');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const hash=require('node:crypto').createHash;
+const sha='a'.repeat(40),bytes=Buffer.from(JSON.stringify(fixture));
+const digest=hash('sha256').update(bytes).digest('hex');
+assert.doesNotThrow(()=>runner.assertCandidateState(sha,sha,''));
+assert.throws(()=>runner.assertCandidateState('x',sha,''),/EXPECTED_CANDIDATE_SHA_INVALID/);
+assert.throws(()=>runner.assertCandidateState(sha,'b'.repeat(40),''),/CANDIDATE_SHA_MISMATCH/);
+assert.throws(()=>runner.assertCandidateState(sha,sha,'?? file'),/WORKTREE_NOT_CLEAN/);
+assert.throws(()=>runner.parsePrivateBytes(bytes,'0'.repeat(64)),/FIXTURE_SHA_MISMATCH/);
+assert.throws(()=>runner.parsePrivateBytes(bytes,'invalid'),/EXPECTED_FIXTURE_SHA_INVALID/);
+assert.throws(()=>runner.parsePrivateBytes(Buffer.alloc(0),digest),/FIXTURE_BYTE_LIMIT/);
+const invalid=Buffer.from('{"__proto__":{"approved":true}}');
+assert.throws(()=>runner.parsePrivateBytes(invalid,hash('sha256').update(invalid).digest('hex')),/FIXTURE_JSON_INVALID/);
+assert.throws(()=>runner.parseArgs([]),/REQUIRED_PRIVATE_INPUTS_MISSING/);
+assert.throws(()=>runner.parseArgs(['--fixture=x','--fixture=y']),/ARGUMENTS_INVALID/);
+const temp=fs.mkdtempSync(path.join(os.tmpdir(),'startak-exact-head-synthetic-'));
+try{
+ const inside=path.join(temp,'fixture.json');fs.writeFileSync(inside,bytes);
+ assert.throws(()=>runner.readPrivateFile(temp,inside),/FIXTURE_MUST_BE_OUTSIDE_REPOSITORY/);
+ assert.throws(()=>runner.readPrivateFile(path.join(temp,'other'),path.join(temp,'missing')),/FIXTURE_UNAVAILABLE/);
+ assert.deepEqual(runner.readPrivateFile(path.join(temp,'other'),inside),bytes);
+}finally{fs.rmSync(temp,{recursive:true,force:true});}
+const safe=runner.summarize(runner.parsePrivateBytes(bytes,digest),sha,digest);
+assert.equal(safe.propertyValueMatches,17);
+assert.equal(safe.derivedRentMatches,17);
+assert.equal(safe.auxiliaryEngineMatches,3);
+assert.equal(safe.commercialScenarioBasisBlocked,1);
+assert.equal(safe.releaseAuthorized,false);
+assert.equal(safe.independentExecutionAttestation,false);
+assert.equal(safe.exactFixtureEngineParityEstablished,false);
+assert.equal(safe.irrSourceMappingVerified,false);
+assert.equal(safe.decision,'HOLD');
+assert(!JSON.stringify(safe).includes('synth-property'));
+assert(!JSON.stringify(safe).includes('1265000'));
+console.log('PRIVATE_EXACT_HEAD_REPLAY_BOUNDARY=PASS synthetic_only=true authority=false');

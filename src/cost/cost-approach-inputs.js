@@ -1,6 +1,8 @@
 'use strict';
 
 const {sha256Hex}=require('../crypto/sha256');
+const {assertPlainJson}=require('../validation/plain-json-boundary');
+const {strictCalendarDateMs}=require('../validation/strict-calendar-instant');
 const {
   PROPERTY_EVIDENCE_PACKET_STATUS,
 } = require('../property/property-evidence-bridge');
@@ -79,9 +81,9 @@ function assertEnum(value, enumeration, field) {
 
 function iso(value, field) {
   assertNonEmpty(value, field);
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) throw new TypeError(`${field} must be a valid date/time`);
-  return date.toISOString();
+  const ms = strictCalendarDateMs(value);
+  if (!Number.isFinite(ms)) throw new TypeError(field+' must be a valid date/time');
+  return new Date(ms).toISOString();
 }
 
 function positiveFinite(value, field) {
@@ -200,8 +202,14 @@ function createCostComponentRecord({
   return deepFreeze(record);
 }
 
+function verifyCanonicalRecord(record, digestField, constructor) {
+  try {
+    assertPlainJson(record);
+    return verifyHash(record,digestField) && constructor(record)[digestField]===record[digestField].toLowerCase();
+  } catch (_) { return false; }
+}
 function verifyCostComponentIntegrity(record) {
-  return verifyHash(record, 'costComponentHashSha256');
+  return verifyCanonicalRecord(record,'costComponentHashSha256',createCostComponentRecord);
 }
 
 function createProfessionalLandValueInput({
@@ -259,7 +267,7 @@ function createProfessionalLandValueInput({
 }
 
 function verifyLandValueInputIntegrity(record) {
-  return verifyHash(record, 'landValueInputHashSha256');
+  return verifyCanonicalRecord(record,'landValueInputHashSha256',createProfessionalLandValueInput);
 }
 
 function createDepreciationRecord({
@@ -315,7 +323,7 @@ function createDepreciationRecord({
 }
 
 function verifyDepreciationIntegrity(record) {
-  return verifyHash(record, 'depreciationHashSha256');
+  return verifyCanonicalRecord(record,'depreciationHashSha256',createDepreciationRecord);
 }
 
 function hold(status, blockers, caseId, propertyRef) {
@@ -466,7 +474,28 @@ function buildCostApproachInputPacket({
 }
 
 function verifyCostApproachInputPacketIntegrity(packet) {
-  if (!packet || packet.status !== COST_APPROACH_INPUT_STATUS.READY_FOR_CANONICAL_COST_CALCULATION) return false;
+  try { assertPlainJson(packet,{maxNodes:500000}); } catch (_) { return false; }
+  if (!packet || packet.status !== COST_APPROACH_INPUT_STATUS.READY_FOR_CANONICAL_COST_CALCULATION
+      || packet.schemaVersion!==1 || packet.readyForCanonicalCostCalculation!==true
+      || !Array.isArray(packet.blockers) || packet.blockers.length!==0
+      || ['canonicalEngineInputsWritten','costApproachValueIndicationProduced','finalValuationConclusionEstablished','certifiedValuationEstablished','transactionAuthorized'].some(k=>packet[k]!==false)
+      || !Array.isArray(packet.costComponents) || !packet.costComponents.length
+      || !Array.isArray(packet.depreciationRecords) || !Array.isArray(packet.allowedCostSourceClasses)
+      || !packet.allowedCostSourceClasses.length
+      || !packet.allowedCostSourceClasses.every(x=>Object.values(COST_SOURCE_CLASS).includes(x))
+      || !Number.isSafeInteger(packet.maxCostSourceAgeDays) || packet.maxCostSourceAgeDays<0
+      || !Number.isFinite(strictCalendarDateMs(packet.valuationDate))
+      || !Number.isFinite(strictCalendarDateMs(packet.preparedAt))) return false;
+  const unique=(rows,key)=>new Set(rows.map(x=>x[key])).size===rows.length;
+  if (!packet.costComponents.every(c=>c&&nonEmpty(c.componentId)&&Object.values(COST_COMPONENT_CLASS).includes(c.componentClass)
+        &&Object.values(COST_BASIS).includes(c.costBasis)&&packet.allowedCostSourceClasses.includes(c.sourceClass)
+        &&Number.isFinite(strictCalendarDateMs(c.sourceDate))
+        &&Math.floor((strictCalendarDateMs(packet.valuationDate)-strictCalendarDateMs(c.sourceDate))/86400000)>=0
+        &&Math.floor((strictCalendarDateMs(packet.valuationDate)-strictCalendarDateMs(c.sourceDate))/86400000)<=packet.maxCostSourceAgeDays)
+      || !unique(packet.costComponents,'componentId')
+      || !packet.depreciationRecords.every(d=>d&&nonEmpty(d.depreciationId)&&Object.values(DEPRECIATION_TYPE).includes(d.type)&&Object.values(DEPRECIATION_METHOD).includes(d.method))
+      || !unique(packet.depreciationRecords,'depreciationId') || !unique(packet.depreciationRecords,'type')
+      || !Object.values(LAND_VALUE_METHOD_REFERENCE).includes(packet.landValueInput?.methodReference)) return false;
   const digest = packet.costApproachInputPacketHashSha256;
   if (!nonEmpty(digest) || !/^[a-f0-9]{64}$/i.test(digest)) return false;
   const core = {

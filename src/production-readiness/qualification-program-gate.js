@@ -121,7 +121,8 @@ function assessQualificationProgram(program,submittedEvidence={}, {asOf}={}){
   const value=Object.hasOwn(submittedEvidence,k)?submittedEvidence[k]:null;
   // Self-attested fields (verified:true, reviewer:signed, etc.) are intentionally
   // never accepted as proof of external authenticity or authorization.
-  const metadataValid=isRecord(value)&&validReference(value.artifactRef)&&SHA.test(value.sha256||'')&&
+  const metadataValid=isRecord(value)&&validReference(value.artifactRef)&&
+    typeof value.sha256==='string'&&SHA.test(value.sha256)&&typeof value.observedDate==='string'&&
     /^\d{4}-\d{2}-\d{2}$/.test(value.observedDate||'')&&
     Number.isFinite(Date.parse(value.observedDate+'T00:00:00Z'))&&
     new Date(value.observedDate+'T00:00:00Z').toISOString().slice(0,10)===value.observedDate&&

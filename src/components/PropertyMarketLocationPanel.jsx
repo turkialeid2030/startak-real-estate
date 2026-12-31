@@ -11,7 +11,7 @@ const {proposeFinancialToMarketIdentity,applyFinancialToMarketIdentity}=
 const { ASSET_TYPES, extractCoordinates, evaluateMarketStudy } = require('../market/instant-market-study');
 const {OFFICIAL_SOURCE_REGISTRY}=require('../geospatial/official-source-registry');
 const { prepareImportCsv,MAX_CSV_BYTES } = require('../market/public-dataset-import');
-const {readOpenQuarters,deriveDistrictSnapshot,OPEN_QUARTERS}=require('../market/saudi-open-data-research');
+const {readOpenQuarters,deriveDistrictSnapshot,districtClass,OPEN_QUARTERS}=require('../market/saudi-open-data-research');
 import ProfessionalComparableReviewPanel from './ProfessionalComparableReviewPanel.jsx';
 import CrossMethodEvidencePanel from './CrossMethodEvidencePanel.jsx';
 import MarketOfferResearchPanel from './MarketOfferResearchPanel.jsx';
@@ -26,6 +26,9 @@ const {evaluateAppraisalReportQuality}=require('../market/property-report-qualit
 import ValuationQualityPanel from './ValuationQualityPanel.jsx';
 import SuhailNationalResearchPanel from './SuhailNationalResearchPanel.jsx';
 import SaudiListingSourcesResearchPanel from './SaudiListingSourcesResearchPanel.jsx';
+import AvmResearch from './AvmResearch.jsx';
+import BuildingComparison from './BuildingComparison.jsx';
+import SpatialLandReview from './SpatialLandReview.jsx';
 import EarthNationalResearchPanel from './EarthNationalResearchPanel.jsx';
 import SaudiNationalIntelligenceSourcesPanel from './SaudiNationalIntelligenceSourcesPanel.jsx';
 import ResearchEvidenceFusionPanel from './ResearchEvidenceFusionPanel.jsx';
@@ -35,7 +38,7 @@ const {encodeSupplementalStudyRegister,decodeSupplementalStudyRegister}=require(
 const {createInitialMarketSubject}=require('../market/initial-market-subject');
 const {marketIdentityGate}=require('../market/owner-market-identity-gate');
 const {ownerMarketEvidenceGuidance}=require('../market/owner-market-evidence-guidance');
-const {marketEvidenceSubjectKey,hasResearchComparables,hasCapturedOwnerResearch}=require('../market/owner-market-evidence-scope');
+const {marketEvidenceSubjectKey,hasEnteredComparable,hasResearchComparables,hasCapturedOwnerResearch}=require('../market/owner-market-evidence-scope');
 
 const INPUT = 'w-full rounded-lg border border-slate-600 bg-[#101c30] px-3 py-2 text-sm text-slate-100';
 const createRow = () => ({ assetType:'',landSubtype:'',sourceRecordId:'', status:'ASKING', price:'', annualRent:'', builtArea:'', landArea:'',
@@ -117,7 +120,7 @@ function ComparisonTable({ title, kind, rows, setRows, assetType }) {
   </section>;
 }
 export default function PropertyMarketLocationPanel({
-  financialStudy=null,ownerSubject=null,onOwnerSubjectChange=null,onOwnerMarketSummaryChange=null
+  districtMonths=null,financialStudy=null,ownerSubject=null,onOwnerSubjectChange=null,onOwnerMarketSummaryChange=null
 }) {
   const {locale}=useLocale();
   const english=locale==='en';
@@ -220,6 +223,10 @@ export default function PropertyMarketLocationPanel({
   const asOfMs=studyAsOf.asOf.getTime();
   const allSales=useMemo(()=>[...sales,...importedSales],[sales,importedSales]);
   const allRentals=useMemo(()=>[...rentals,...importedRentals],[rentals,importedRentals]);
+  // Editor defaults are not rejected transactions. Keep all original
+  // inputs in the calculator and count only entered records for display.
+  const enteredSales=allSales.filter(hasEnteredComparable).length;
+  const enteredRentals=allRentals.filter(hasEnteredComparable).length;
   const evidenceSubjectKey=useMemo(()=>marketEvidenceSubjectKey(subject),[subject]);
   // Subject binding covers supplementary owner-entered research, not only
   // the canonical sale/rental table. No empty editor defaults count as evidence.
@@ -295,9 +302,7 @@ export default function PropertyMarketLocationPanel({
   const coords=extractCoordinates(subject.location);
   const publicNeighborhood=useMemo(()=>deriveDistrictSnapshot(publicRecords,{
     city:subject.city,district:subject.district,
-    classification:subject.assetType==='OFFICE_TOWER'||subject.assetType==='COMMERCIAL_COMPLEX'?'تجاري':
-      subject.assetType==='WAREHOUSE'?'صناعي':
-      subject.assetType==='LAND'?'':'سكني',
+    classification:districtClass(subject.assetType),
     asOf:new Date(asOfMs),
   }),[publicRecords,subject.city,subject.district,subject.assetType,asOfMs]);
   const quarterLabel=value=>{const m=String(value).match(/^([0-9]{4})-Q([1-4])$/);return english?(m?'Q'+m[2]+' '+m[1]:'Historical quarter'):(m?'الربع '+['الأول','الثاني','الثالث','الرابع'][Number(m[2])-1]+L(' من ')+m[1]:'فصل تاريخي');};
@@ -610,6 +615,17 @@ export default function PropertyMarketLocationPanel({
           {publicNeighborhood.count<3?L(' — لا توجد مقارنات كافية'):''}.
         </p>
         <p className="mt-2 text-amber-200">{L("لا تُحوَّل مؤشرات الحي تلقائيًا إلى قيمة مجمع سكني أو برج أو فندق؛ قد تتضمن السجلات صفقات أراضٍ مختلفة تمامًا. ولا تعد البيانات أحدث من الفصول المنشورة.")}</p>
+        {publicNeighborhood.status==='AMBIGUOUS_REGION'&&<p role="status">{english?'Multiple regions share this city and district. Median withheld.':'المدينة والحي مطابقان لأكثر من منطقة. حُجب الوسيط لحين تحديد المنطقة.'}</p>}
+        {publicNeighborhood.count>0&&<p data-testid="district-type-coverage">
+          {english?'Missing detailed property type':'صفقات بلا نوع عقاري تفصيلي'} · {publicNeighborhood.typeMissing} / {publicNeighborhood.count}
+          {!districtClass(subject.assetType)&&(english?' · All classes, neighborhood context only':' · جميع التصنيفات لسياق الحي فقط')}
+        </p>}
+        {publicNeighborhood.exclusions&&<p data-testid="district-exclusions" className="mt-2">
+          {english?'Excluded rows · Missing reference':'صفوف مستبعدة · مرجع مفقود'} {publicNeighborhood.exclusions.missingReference}
+          {english?' · Conflicting reference':' · مرجع متعارض'} {publicNeighborhood.exclusions.conflictingRows}
+          {english?' · Single property unconfirmed':' · عدد العقارات غير مثبت بواحد'} {publicNeighborhood.exclusions.notSingle}
+          {english?' · Identical duplicate':' · تكرار مطابق'} {publicNeighborhood.exclusions.duplicateRows}
+        </p>}
         {!!publicNeighborhood.referenceExamples?.length&&<details className="mt-2">
           <summary className="min-h-[28px] cursor-pointer text-sky-200">{L("عرض أمثلة الصفقات المنشورة مع المصادر")}</summary>
           <div className="mt-2 max-h-64 overflow-auto">
@@ -623,6 +639,7 @@ export default function PropertyMarketLocationPanel({
             </table>
           </div>
         </details>}
+        {!studyAsOf.issues.length&&<AvmResearch data={publicLoadMeta} date={studyAsOf.date} en={english}/>}
         {publicLoadMeta.errors.length>0&&<p className="mt-2 text-rose-200">{L("تعذر جلب:")} {publicLoadMeta.errors.map(e=>e.quarter).join(english?', ':'، ')}{L(". المخرجات لا تمثل تغطية كاملة.")}</p>}
       </div>}
     </section>
@@ -706,7 +723,7 @@ export default function PropertyMarketLocationPanel({
       {!presentationScopeHold&&report.saleDispersion&&<p className="mt-1 text-xs text-slate-300">
         {L("مدى أسعار بيع المتر المقبولة:")} {money(report.saleDispersion.min)} {L("إلى")} {money(report.saleDispersion.max)}{L(". الاتساع النسبي للمدى:")} {(report.saleDispersion.spreadToMedian*100).toFixed(1)}{L("% — لا يمثل حد ثقة إحصائيًا.")}
       </p>}
-      <p className="text-xs text-slate-300 mt-3">{L("مقارنات البيع المقبولة:")} {report.eligibleSalesCount} {L("من")} {allSales.length} {L("(مستبعد")} {report.excludedSalesCount}{L(") | عقود الإيجار المقبولة:")} {report.eligibleRentalsCount} {L("من")} {allRentals.length} {L("(مستبعد")} {report.excludedRentalsCount}{L(") | مشروعات قريبة بمصدر معلن:")} {report.nearbyProjects.length}</p>
+      <p className="text-xs text-slate-300 mt-3">{L("مقارنات البيع المقبولة:")} {report.eligibleSalesCount} {L("من")} {enteredSales} {L("(مستبعد")} {enteredSales-report.eligibleSalesCount}{L(") | عقود الإيجار المقبولة:")} {report.eligibleRentalsCount} {L("من")} {enteredRentals} {L("(مستبعد")} {enteredRentals-report.eligibleRentalsCount}{L(") | مشروعات قريبة بمصدر معلن:")} {report.nearbyProjects.length}</p>
       <p data-testid="market-evidence-district-only" className="text-xs text-slate-300 mt-2">{L("مقارنات بلا إحداثيات للقطعة، قُبلت فقط على أساس تطابق الحي والمدينة: بيع")} {report.districtOnlySalesCount}{L("، إيجار")} {report.districtOnlyRentalsCount}{L(". تقريبي ولا يثبت البعد الحقيقي عن العقار.")}</p>
       <p className="text-xs text-amber-200 mt-2">{L("الأثر الافتراضي للمشروعات على القيمة، منفصل عن الأساس:")} {money(presentationScopeHold?null:report.projectScenarioSar)}{L(". يتطلب إثباتًا مستقلًا لعلاقة التأثير وليس مجرد قرب المشروع.")}</p>
       <p className="text-xs text-rose-200 mt-2">
@@ -722,7 +739,35 @@ export default function PropertyMarketLocationPanel({
       appraisalBinding.status==='LINKED_REVIEW_REQUIRED'?L('تم الربط بإقرار المستخدم — مراجعة غير معتمدة'):
       L('HOLD — تعارض تدقيق أو تغيير بيانات الهوية؛ تمنع القيمة الموحدة والتصدير البحثي حتى التسوية')}.
     </div>
+    <section data-testid="study-quality-control" className="mt-4 rounded-xl border border-slate-600 bg-slate-950/40 p-4 text-sm">
+      <h3 className="font-bold text-amber-100">{english?'Study quality control':'مركز الرقابة وجودة الدراسة'}</h3>
+      <p className="my-2">{english?'For review only. Confidence has not been independently measured.':'للمراجعة فقط. لم تُقَس الثقة بصورة مستقلة.'}</p>
+      {districtMonths&&!presentationScopeHold&&String(subject.city??"").trim()===districtMonths.city&&String(subject.district??"").trim()===districtMonths.district&&
+       <p data-testid="district-month-review" className="mb-2 rounded border border-slate-600 p-2">
+        {english?'District commercial context only. Excluded from valuation.':'سياق تجاري للحي فقط. لا يدخل في التقييم.'} <bdi dir="ltr" translate="no" data-user-content="">{districtMonths.period}</bdi> ·
+        {english?' Types with matching monthly sums ':' الأنواع المتطابقة شهريًا '}<bdi>{districtMonths.matched} / {districtMonths.total}</bdi> ·
+        {english?' Last share below both prior months ':' نسبة الشهر الأخير أقل من سابقيه في '}{districtMonths.lower}
+       </p>}
+      <ul className="list-disc space-y-1 ps-5">
+        {!ownerIdentityGate.allow&&<li>{english?'Review name, purpose, date and property right.':'راجع اسم العقار والغرض والتاريخ والحق العقاري.'}</li>}
+        {evidenceScopeHold&&<li>{english?'Reconfirm evidence for the changed property.':'أعد مطابقة الأدلة مع هوية العقار بعد التعديل.'}</li>}
+        {appraisalBinding.blockExport&&<li>{english?'Resolve the linked appraisal before export.':'عالج تعارض التقرير المرتبط قبل التصدير.'}</li>}
+        {!presentationScopeHold&&<>
+          <li>{english?'Eligible sales / leases':'مقارنات البيع والإيجار المؤهلة'} <bdi>{report.eligibleSalesCount} / {report.eligibleRentalsCount}</bdi></li>
+          <li>{english?'Excluded sales / leases':'مقارنات البيع والإيجار المستبعدة'} <bdi>{enteredSales-report.eligibleSalesCount} / {enteredRentals-report.eligibleRentalsCount}</bdi></li>
+          <li>{english?'Missing or unverified / external review':'ناقص أو غير متحقق منه / يتطلب مراجعة خارجية'} <bdi>{appraisalQuality.missingOrUnverified} / {appraisalQuality.requiresExternalReview}</bdi></li>
+          <li data-method-review={appraisalQuality.comparison}>{({
+            INCOMPLETE:english?'Market and income indications are both needed to compare methods.':'تحتاج مقارنة المنهجين إلى مؤشري السوق والدخل معًا.',
+            CONFLICT:english?'Review inconsistent method inputs.':'راجع تناقض مدخلات المقارنة بين المنهجين.',
+            MATERIAL:english?'Explain the material difference before combining methods.':'فسّر الفرق الجوهري قبل الجمع بين المنهجين.',
+            WITHIN_LIMIT:english?'The spread is below the materiality threshold.':'الفارق بين المنهجين دون حد الاختلاف الجوهري.'
+          })[appraisalQuality.comparison]}</li>
+        </>}
+      </ul>
+    </section>
     {!presentationScopeHold&&<ValuationQualityPanel readiness={valuationReadiness} quality={appraisalQuality} studyAsOf={studyAsOf}/>}
+    {!presentationScopeHold&&!studyAsOf.issues.length&&<BuildingComparison en={english} subject={subject} sales={allSales} date={studyAsOf.userSelected?studyAsOf.date:null}/>}
+    {subject.assetType==="LAND"&&!presentationScopeHold&&!studyAsOf.issues.length&&<SpatialLandReview key={evidenceSubjectKey+studyAsOf.date} en={english} subject={subject} sales={allSales} date={studyAsOf.date}/> }
     <MarketOfferResearchPanel subject={subject} offers={marketOffers} setOffers={setMarketOffers} asOf={studyAsOf.asOf} subjectScopeHold={presentationScopeHold}/>
     <div className={presentationScopeHold?'hidden':''} aria-hidden={presentationScopeHold}>
     <TransactionCohortAndUnitMixPanel subject={subject} sales={allSales} askingOffers={marketOffers} asOf={studyAsOf.asOf}
@@ -800,7 +845,7 @@ export default function PropertyMarketLocationPanel({
     <ChallengerBenchmarkResearchPanel/>
     <SuhailNationalResearchPanel key={'suhail-'+researchSessionEpoch} initialRecords={researchFeeds.suhail} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('suhail',rows)}/>
     <SaudiListingSourcesResearchPanel key={'listings-'+researchSessionEpoch} initialRecords={researchFeeds.listings} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('listings',rows)}/>
-    <EarthNationalResearchPanel key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
+    <EarthNationalResearchPanel subject={presentationScopeHold?null:subject} publicRecords={publicRecords} key={'earth-'+researchSessionEpoch} initialRecords={researchFeeds.earth} subjectKey={evidenceSubjectKey} onResearchChange={rows=>updateSupplementalFeed('earth',rows)}/>
     <SaudiNationalIntelligenceSourcesPanel key={'national-'+researchSessionEpoch} subject={subject} initialRegister={nationalRegister} onRegisterChange={changeNationalRegister}/>
     {message&&<p data-testid="market-study-action-notice" data-diagnostic-content translate="no" role="status" className="text-xs text-slate-200 mt-2">{researchActionText(message,locale)}</p>}
   </section>;

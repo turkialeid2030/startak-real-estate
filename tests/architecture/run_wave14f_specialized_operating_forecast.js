@@ -147,11 +147,11 @@ function unit(metric) {
   return 'SAR';
 }
 
-function forecastLine(metric, suffix) {
+function forecastLine(metric, suffix, values=VALUES) {
   return createSpecializedForecastLine({
     lineId: `FL-${metric}-${suffix}`,
     metric,
-    value: VALUES[metric],
+    value: values[metric],
     unit: unit(metric),
     origin: FORECAST_ASSUMPTION_ORIGIN.PROFESSIONAL_JUDGMENT,
     rationale: `Reviewed forecast assumption ${metric}`,
@@ -164,13 +164,13 @@ function forecastLine(metric, suffix) {
   });
 }
 
-function assumptionPacket(assetClass, operatingModel) {
+function assumptionPacket(assetClass, operatingModel, values=VALUES) {
   const required = requiredMetrics(assetClass, operatingModel);
   const period = createSpecializedForecastPeriod({
     periodId: 'Y1',
     periodStart: '2027-01-01',
     periodEnd: '2028-01-01',
-    lines: required.map((metric) => forecastLine(metric, 'Y1')),
+    lines: required.map((metric) => forecastLine(metric, 'Y1', values)),
   });
   return buildSpecializedForecastAssumptionPacket({
     forecastPacketId: `FP-${assetClass}`,
@@ -294,5 +294,14 @@ throws(() => buildSpecializedOperatingForecastPacket({
 
 check(!verifySpecializedOperatingForecastPacketIntegrity({ ...hotelForecast, assetClass: SPECIALIZED_ASSET_CLASS.RESORT }), 'tampered operating forecast packet fails integrity');
 check(Object.isFrozen(hotelForecast), 'operating forecast packet immutable');
+
+const extreme=assumptionPacket(SPECIALIZED_ASSET_CLASS.HOTEL_FULL_SERVICE,
+  SPECIALIZED_OPERATING_MODEL.MANAGEMENT_AGREEMENT,{...VALUES,ADR_SAR:Number.MAX_VALUE});
+const invalidForecast=buildSpecializedOperatingForecastPacket({
+  operatingForecastPacketId:'OF-LIMIT',caseId:'CASE-14F',propertyRef:'PROP-14F',assumptionPacket:extreme,
+  preparedByRef:'A',preparedAt:'2026-01-07',reviewedByRef:'R',reviewedAt:'2026-01-08',reviewEvidenceRef:'REV'
+});
+eq(invalidForecast.status,'HOLD_ARITHMETIC','non-finite outputs cannot become ready');
+check(!invalidForecast.forecastProduced,'non-finite result withheld');
 
 console.log(`WAVE_14F_SPECIALIZED_OPERATING_FORECAST=PASS checks=${checks}`);

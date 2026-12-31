@@ -198,3 +198,34 @@ function completeDraft() {
 })();
 
 console.log('VALUATION_CASE_DRAFT_V1=PASS');
+
+
+(function jurisdictionSurvivesEditorDraftAndRebase(){
+ const {updateValuationEditorDraft,copyValuationEditorDraft,rebaseValuationEditorDraft}=require('../../src/app/valuation-editor-draft');
+ const {advancedDraftFromValuationCase}=require('../../src/app/valuation-advanced-draft');
+ const source=buildValuationCaseFromDraft(completeDraft());
+ source.classification.jurisdiction={country:'SA',city:'Riyadh',region:'Riyadh'};
+ const draft=draftFromValuationCase(source);
+ assert.equal(Object.hasOwn(draft.classification,'jurisdiction'),false);
+ assert.deepStrictEqual(draft.preservedAdvanced.classificationJurisdiction,source.classification.jurisdiction);
+ const stored=updateValuationEditorDraft(null,'base',draft);
+ const restored=copyValuationEditorDraft(JSON.parse(JSON.stringify(stored)));
+ assert.deepStrictEqual(buildValuationCaseFromDraft(restored.base),source);
+ const combined=updateValuationEditorDraft(stored,'advanced',advancedDraftFromValuationCase(null));
+ const changed={...source,classification:{...source.classification,jurisdiction:{country:'SA',city:'Jeddah'}}};
+ const rebased=rebaseValuationEditorDraft(combined,'advanced',changed);
+ assert.deepStrictEqual(buildValuationCaseFromDraft(rebased.base).classification.jurisdiction,changed.classification.jurisdiction);
+ for(const date of ['2026-02-30','2026-09-05T00:00:00','2026-09-05T00:00:00.0001Z']){
+   const x=completeDraft();x.incomePolicy.valuationDate=date;
+   assert.throws(()=>buildValuationCaseFromDraft(x),err=>err.reasonCode==='INVALID_DATE');
+ }
+ const x=completeDraft();x.preservedAdvanced.classificationJurisdiction='Riyadh';
+ assert.throws(()=>buildValuationCaseFromDraft(x),err=>err.reasonCode==='INVALID_DRAFT');
+ let reads=0;
+ const unsafe=Object.defineProperty({...stored},'base',{enumerable:true,get(){reads++;return draft;}});
+ assert.throws(()=>copyValuationEditorDraft(unsafe),/INVALID_VALUATION_EDITOR_DRAFT/);
+ assert.equal(reads,0);
+ const nullScope={...source,classification:{...source.classification,jurisdiction:null}};
+ assert.deepStrictEqual(buildValuationCaseFromDraft(draftFromValuationCase(nullScope)),nullScope);
+ console.log('VALUATION_DRAFT_JURISDICTION_AND_JSON_BOUNDARY=PASS positive=3 negative=5');
+})();

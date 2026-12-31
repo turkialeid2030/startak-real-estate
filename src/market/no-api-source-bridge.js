@@ -69,6 +69,22 @@ const SOURCES=Object.freeze(sources.map(([id,nameAr,nameEn,url,hosts,mode])=>
 const BY_ID=Object.freeze(Object.fromEntries(SOURCES.map(s=>[s.id,s])));
 // Specific service links from previously supplied research. They are NOT
 // authenticated data feeds or authority to reproduce third-party content.
+const paseetahPages=[
+ ['MAP','الخريطة العقارية','Property map','p-map'],
+ ['RECORD','سجل الصفقات','Transaction tables','p-record'],
+ ['REPORT','التقارير العقارية','Property reports','p-report'],
+ ['GRAPH','الرسوم ومؤشرات السوق','Market charts','p-graph'],
+ ['ASSISTANT','المساعد الذكي','Research assistant','p-paseet'],
+ ['API','تعريف واجهات البيانات','Data API overview','p-apis'],
+ ['EXTENSION','إضافة المتصفح','Browser extension','p-extention'],
+ ['ABOUT','عن بسيطة','About Paseetah','about-us'],
+ ['PRICING','الباقات والأسعار','Plans and pricing','pricing'],
+ ['TERMS','شروط الاستخدام','Terms and conditions','terms-and-conditions'],
+ ['LIMITS','حدود الاستخدام','Usage limits','usage-limits-policy'],
+].map(([key,nameAr,nameEn,path])=>Object.freeze({
+ id:'PASEETAH_'+key,sourceId:'PASEETAH',nameAr,nameEn,url:'https://paseetah.com/'+path,
+ kind:'THIRD_PARTY_RESEARCH',automaticDataExtraction:false,valuationAuthorized:false,
+}));
 const SOURCE_ENTRYPOINTS=Object.freeze([
  Object.freeze({"id":"REGA_DAILY","sourceId":"REGA","nameAr":"الصفقات اليومية","nameEn":"Raw daily sales","url":"https://rei.rega.gov.sa/ar/advanced-search/live","kind":"OFFICIAL_RESEARCH","automaticDataExtraction":false,"valuationAuthorized":false}),
  Object.freeze({"id":"REGA_CLEANED","sourceId":"REGA_DEALS","nameAr":"صفقات البيع المنقحة","nameEn":"Cleaned sales research","url":"https://rei.rega.gov.sa/ar/advanced-search/deals","kind":"OFFICIAL_RESEARCH","automaticDataExtraction":false,"valuationAuthorized":false}),
@@ -88,7 +104,8 @@ const SOURCE_ENTRYPOINTS=Object.freeze([
  Object.freeze({"id":"AQAR_OFFERS","sourceId":"AQAR","nameAr":"إعلانات عقار","nameEn":"Aqar listings","url":"https://sa.aqar.fm/","kind":"ASKING_RESEARCH","automaticDataExtraction":false,"valuationAuthorized":false}),
  Object.freeze({"id":"BAYUT_VALUATION","sourceId":"BAYUT","nameAr":"التقييم الاسترشادي — بيوت","nameEn":"Bayut TrueValue","url":"https://www.bayut.sa/property-market-analysis/tru-value/","kind":"EXTERNAL_ESTIMATE_RESEARCH","automaticDataExtraction":false,"valuationAuthorized":false}),
  Object.freeze({"id":"INFATH_AUCTIONS","sourceId":"INFATH","nameAr":"مزادات إنفاذ","nameEn":"Infath auctions","url":"https://infath.gov.sa/auctions","kind":"AUCTION_RESEARCH_NOT_EXECUTED","automaticDataExtraction":false,"valuationAuthorized":false}),
- Object.freeze({"id":"SBC_CODE","sourceId":"SBC","nameAr":"الكود السعودي للبناء","nameEn":"Saudi Building Code portal","url":"https://www.sbc.gov.sa/ar/Pages/default.aspx","kind":"BUILDING_CODE_REFERENCE","automaticDataExtraction":false,"valuationAuthorized":false})
+ Object.freeze({"id":"SBC_CODE","sourceId":"SBC","nameAr":"الكود السعودي للبناء","nameEn":"Saudi Building Code portal","url":"https://www.sbc.gov.sa/ar/Pages/default.aspx","kind":"BUILDING_CODE_REFERENCE","automaticDataExtraction":false,"valuationAuthorized":false}),
+ ...paseetahPages,
 ]);
 const BY_ENTRYPOINT_ID=Object.freeze(Object.fromEntries(SOURCE_ENTRYPOINTS.map(e=>[e.id,e])));
 for(const ep of SOURCE_ENTRYPOINTS){

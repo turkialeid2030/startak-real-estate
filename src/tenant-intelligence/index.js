@@ -6,6 +6,9 @@ const {
   createDecisionSupportEnvelope,
 } = require('../compliance/decision-support');
 
+const { strictCalendarDateMs } = require('../validation/strict-calendar-instant');
+const { xnpv } = require('../valuation-intelligence/dated-returns');
+
 const TENANT_EVIDENCE_STATUS = Object.freeze({
   VERIFIED: 'VERIFIED',
   OBSERVED: 'OBSERVED',
@@ -205,7 +208,7 @@ function validatePolicy(policy) {
   if (!policy.axes || typeof policy.axes !== 'object') throw new TypeError('policy.axes is required');
   let axisTotal = 0;
   for (const [axisName, axis] of Object.entries(policy.axes)) {
-    if (!Object.values(AXIS).includes(axisName)) throw new TypeError(`unknown tenant axis: ${axisName}`);
+    if (!Object.values(AXIS).includes(axisName) && !(policy === LEASE_PROFILE && ['CASH_COVERAGE', 'STRESS'].includes(axisName))) throw new TypeError(`unknown tenant axis: ${axisName}`);
     finiteNumber(axis.weight, `${axisName}.weight`);
     if (!Array.isArray(axis.items) || axis.items.length === 0) throw new TypeError(`${axisName}.items must be non-empty`);
     const itemTotal = axis.items.reduce((sum, item) => {
@@ -438,16 +441,288 @@ function createTenantFactsFromUniversalEvidence({ tenantId, orchestration, keyMa
   });
 }
 
+// Opt-in review profile. Scores are documented reviewer inputs, never inferred
+// from missing data. A stress scenario is a sensitivity, not a forecast.
+function leaseProfile() {
+  const axis = (entries) => ({
+    weight: Object.values(entries).reduce((a, b) => a + b, 0),
+    items: Object.entries(entries).map(([key, weight]) => ({
+      key, weight, required: true,
+      legalSensitive: ['enforcementCases', 'bankruptcyProceedings'].includes(key),
+    })),
+  });
+  return freeze({
+    ...DEFAULT_REFERENCE_POLICY, policyId: 'LEASE_SOLVENCY_REVIEW_V2', version: 2,
+    axes: {
+      FINANCIAL_CAPACITY: axis({ auditedFinancialStatements3Y: 10, liquidity: 5, leverageDebtRatio: 5, paidInCapital: 5 }),
+      CASH_COVERAGE: axis({ operatingCashFlow: 10, rentCoverage: 10 }),
+      LEGAL_CREDIT_RECORD: axis({ creditReport: 5, enforcementCases: 4, bankruptcyProceedings: 4, priorContractualRentalBehaviour: 2 }),
+      BUSINESS_STABILITY: axis({ businessAge: 3, sectorStability: 3, useCompatibility: 4 }),
+      GUARANTEES: axis({ guaranteeStrength: 15 }),
+      SECTOR_RISK: axis({ sectorRisk: 5 }),
+      STRESS: axis({ stressResilience: 10 }),
+    },
+  });
+}
+
+const LEASE_PROFILE = leaseProfile();
+
+// Keep risk assessment separate from delegation limits. No organisational
+// thresholds or identities are embedded in the client.
+const REFERENCE_LEASE = freeze({
+  ...DEFAULT_REFERENCE_POLICY, policyId: 'REFERENCE_LEASE_REVIEW_V3', version: 3,
+  applicability: { financialCapacityMinimumAnnualRent: 0, belowThresholdFinancialMode: 'IN_SCOPE' },
+  axes: {
+    ...DEFAULT_REFERENCE_POLICY.axes,
+    FINANCIAL_CAPACITY: {
+      weight: 40,
+      items: [
+        ['auditedFinancialStatements3Y', 5], ['liquidity', 5], ['leverageDebtRatio', 5],
+        ['paidInCapital', 5], ['operatingCashFlow', 10], ['rentCoverage', 10],
+      ].map(([key, weight]) => ({ key, weight, required: true })),
+    },
+  },
+});
+
+function screenDelegation(limits, total, years) {
+  if (limits == null) return { status: 'LIMITS_REQUIRED', reasons: [] };
+  const { maxTotalSAR, maxYears } = limits;
+  if (![maxTotalSAR, maxYears].every(v => Number.isSafeInteger(v) && v > 0))
+    throw new RangeError('Invalid review limits');
+  const reasons = [];
+  if (total > maxTotalSAR) reasons.push('TOTAL');
+  if (years > maxYears) reasons.push('TERM');
+  return { status: reasons.length ? 'ESCALATE' : 'OTHER_LIMITS_UNCHECKED', reasons };
+}
+
+// Dates are civil dates. Keep contractual rent and cash due in separate ledgers.
+// A supplied schedule is never evidence of settlement or authority to collect.
+function projectInstalments(plan, lease, schedule, nominalSAR) {
+  const date = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    validEvidenceDate(d) && new Date(d).toISOString().slice(0,10) === d;
+  const amount = n => Number.isSafeInteger(n) && n >= 0;
+  if (!plan || !lease.leaseId?.trim() || plan.leaseId !== lease.leaseId || plan.currency !== 'SAR' ||
+      !date(plan.start) || !Array.isArray(plan.rows) || !plan.rows.length || plan.rows.length > 1200 ||
+      !amount(plan.grossSAR) || !amount(plan.taxSAR)) throw new RangeError('Invalid payment plan');
+  const start = Number(plan.start.slice(0,4));
+  const totals = schedule.map(() => ({netSAR:0, grossSAR:0}));
+  let net = 0, gross = 0, prev = '';
+  for (const [i,row] of plan.rows.entries()) {
+    if (row?.number !== i+1 || !date(row.due) || row.due <= prev || !amount(row.netSAR) ||
+        !amount(row.taxSAR) || !amount(row.grossSAR) || !row.grossSAR ||
+        row.netSAR + row.taxSAR !== row.grossSAR) throw new RangeError('Invalid or repeated instalment');
+    const year = Number(row.due.slice(0,4)) - start - Number(row.due.slice(5) < plan.start.slice(5));
+    if (!totals[year]) throw new RangeError('Due date outside lease');
+    totals[year].netSAR += row.netSAR;
+    totals[year].grossSAR += row.grossSAR;
+    net += row.netSAR;
+    gross += row.grossSAR;
+    if (!amount(gross)) throw new RangeError('Unsafe payment total');
+    prev = row.due;
+  }
+  if (net !== nominalSAR || gross !== plan.grossSAR || gross-net !== plan.taxSAR)
+    throw new RangeError('Payment totals disagree');
+  // Cash projections use the contractual start as date zero. No assumed
+  // discount rate, tax rate, residual value, deposit or prior receipt.
+  let presentValue = null;
+  if (lease.discountRate != null) {
+    const rate = lease.discountRate;
+    if (!Number.isFinite(rate) || rate < 0) throw new RangeError('Invalid annual discount rate');
+    const value = key => xnpv(rate, [{date:plan.start, amount:0},
+      ...plan.rows.map(row => ({date:row.due, amount:row[key]}))]);
+    const netSAR = value('netSAR'), grossSAR = value('grossSAR');
+    if (![netSAR,grossSAR].every(Number.isFinite)) throw new RangeError('Unsafe present value');
+    presentValue = {asOf:plan.start, rate, netSAR, grossSAR, dayBasis:'ACT/365.2425'};
+  }
+  return {annual:totals, netSAR:net, grossSAR:gross, taxSAR:gross-net, presentValue, collectionAuthorized:false};
+}
+
+function reviewLease(lease, rent, annualRevenue, affordability, byKey, evidence, policyIssues, conflicts) {
+  const { years, stepEveryYears = 1, stepSAR = 0, reportedPoints, itemPoints } = lease;
+  if (![years, stepEveryYears, stepSAR, rent].every(Number.isSafeInteger) ||
+      years < 1 || years > 100 || stepEveryYears < 1 || rent <= 0 || stepSAR < 0) {
+    throw new RangeError('Expected 1-100 whole years, positive interval and rent, nonnegative step in whole SAR');
+  }
+  // years includes initial whole rent-free years. Advances settle rent,
+  // refundable security is separate and neither increases scheduled rent.
+  const { graceYears = 0, openingSettlement = null, reportedFixedSAR,
+    unresolvedVariableBasis = false } = lease;
+  if (!Number.isSafeInteger(graceYears) || graceYears < 0 || graceYears >= years ||
+      typeof unresolvedVariableBasis !== 'boolean') throw new RangeError('Invalid lease review terms');
+  let opening = null;
+  if (openingSettlement !== null) {
+    const { firstInstalmentSAR, creditSAR, depositSAR, alternateDueSAR } = openingSettlement;
+    const amounts = [firstInstalmentSAR, creditSAR, depositSAR];
+    if (alternateDueSAR !== undefined) amounts.push(alternateDueSAR);
+    if (!amounts.every(v => Number.isSafeInteger(v) && v >= 0) ||
+        firstInstalmentSAR === 0 || firstInstalmentSAR > rent || creditSAR > firstInstalmentSAR ||
+        !Number.isSafeInteger(firstInstalmentSAR + depositSAR)) throw new RangeError('Invalid settlement');
+    const balanceSAR = firstInstalmentSAR - creditSAR;
+    opening = { balanceSAR, dueWithDepositSAR: balanceSAR + depositSAR,
+      includingPriorCreditSAR: firstInstalmentSAR + depositSAR };
+    if (alternateDueSAR !== undefined && alternateDueSAR !== balanceSAR)
+      conflicts.push({key:'openingSettlement',code:'ADVANCE_RECONCILIATION_REQUIRED'});
+  }
+  if (unresolvedVariableBasis) conflicts.push({key:'variableRent',code:'VARIABLE_BASIS_UNRESOLVED'});
+  let reconciliation = null;
+  if (reportedPoints !== undefined || itemPoints !== undefined) {
+    if (!Array.isArray(itemPoints) || !itemPoints.length ||
+        ![reportedPoints, ...itemPoints].every(n => Number.isFinite(n) && n >= 0 && n <= 100)) {
+      throw new TypeError('Invalid source points');
+    }
+    const sum = itemPoints.reduce((a, b) => a + b, 0);
+    reconciliation = { sum, reportedPoints, delta: reportedPoints - sum };
+    if (Math.abs(reconciliation.delta) > 1e-9) conflicts.push({ key: 'sourcePoints', code: 'TOTAL_MISMATCH' });
+  }
+  function verified(key) {
+    const r = resolveFactForEvidence(byKey.get(key));
+    if (r.state === 'READY' && r.fact.status === 'VERIFIED') return r.fact.value;
+    if (r.state === 'CONFLICT') conflicts.push({ key, code: 'CONFLICT' });
+    return null;
+  }
+  for (const key of ['entityConfirmed', 'guaranteesConfirmed', 'termsConfirmed']) {
+    if (verified(key) !== true) evidence.push({ key, code: 'VERIFICATION_REQUIRED' });
+  }
+  // Statement arithmetic alone cannot establish payment. Match the original
+  // schedule and distinct receipts per purpose, within the review cut-off.
+  if (opening && lease.profile === 'REFERENCE_V3') {
+    const { firstInstalmentSAR, creditSAR, depositSAR } = openingSettlement;
+    const contract = verified('originalLeaseSchedule');
+    const leaseId = lease.leaseId;
+    const matches = !!(typeof leaseId === 'string' && leaseId.trim() &&
+      contract?.leaseId === leaseId && contract.currency === 'SAR' &&
+      contract.years === years && contract.graceYears === graceYears &&
+      contract.annualRent === rent && contract.stepSAR === stepSAR &&
+      contract.stepEveryYears === stepEveryYears &&
+      contract.firstInstalmentSAR === firstInstalmentSAR &&
+      contract.creditSAR === creditSAR && contract.depositSAR === depositSAR);
+    if (!matches) evidence.push({ key:'originalLeaseSchedule', code:'MATCHED_ORIGINAL_REQUIRED' });
+    const refs = new Set();
+    const receiptChecks = {};
+    for (const [key, expected] of Object.entries({
+      priorCreditReceipt:creditSAR, advanceReceipt:firstInstalmentSAR-creditSAR,
+      securityReceipt:depositSAR,
+    })) {
+      const receipt = verified(key);
+      if (expected === 0 && receipt === null) { receiptChecks[key] = 'NOT_REQUIRED'; continue; }
+      const ref = typeof receipt?.transactionRef === 'string'
+        ? receipt.transactionRef.normalize('NFKC').replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15))
+          .replace(/[\p{Cf}]/gu,'').trim().toLowerCase() : '';
+      const day = receipt?.paidOn;
+      const valid = expected > 0 && matches && ref && !refs.has(ref) &&
+        receipt.leaseId === leaseId && receipt.currency === 'SAR' && receipt.amountSAR === expected &&
+        receipt.purpose === key && validEvidenceDate(day) && /^\d{4}-\d{2}-\d{2}$/.test(day) &&
+        new Date(day).toISOString().slice(0,10) === day && day <= lease.asOf &&
+        Date.parse(day) <= Date.parse(resolveFactForEvidence(byKey.get(key)).fact.observedAt);
+      if (ref && refs.has(ref)) conflicts.push({key,code:'DUPLICATE_RECEIPT'});
+      if (ref) refs.add(ref);
+      receiptChecks[key] = valid ? 'MATCHED' : 'UNCONFIRMED';
+      if (!valid) evidence.push({key,code:'MATCHED_RECEIPT_REQUIRED'});
+    }
+    const supported = matches && !Object.values(receiptChecks).includes('UNCONFIRMED') &&
+      !conflicts.some(c => c.key === 'openingSettlement' || c.code === 'DUPLICATE_RECEIPT');
+    opening = { originalMatched:matches, receiptChecks, supported,
+      scenarioOnly:opening, collectionAuthorized:false };
+  }
+  // Require one annual statement snapshot to keep ratios within a single period.
+  const snapshot = verified('annualStatementSAR');
+  const ratios = {};
+  for (const [name, numerator, denominator] of [
+    ['currentRatio', 'currentAssets', 'currentLiabilities'],
+    ['debtToEquity', 'totalDebt', 'equity'],
+    ['interestCoverage', 'ebit', 'interestExpense'],
+    ['netMargin', 'netIncome', 'revenue'],
+  ]) {
+    const a = snapshot?.[numerator];
+    const b = snapshot?.[denominator];
+    ratios[name] = Number.isSafeInteger(a) && Number.isSafeInteger(b) && b > 0 ? a / b : null;
+    if (ratios[name] === null) evidence.push({ key: name, code: 'REVIEW_INPUT_OR_DENOMINATOR' });
+  }
+  if (snapshot && snapshot.revenue !== annualRevenue) conflicts.push({ key: 'annualStatementSAR', code: 'REVENUE_MISMATCH' });
+  const cash = verified('cashAvailableBeforeSubjectRentSAR');
+  const cashKnown = Number.isSafeInteger(cash);
+  if (!cashKnown) evidence.push({ key: 'cashAvailableBeforeSubjectRentSAR', code: 'ANNUAL_CASH_REQUIRED' });
+  const qualified = ['PASS', 'FAIL'].includes(affordability.status);
+  const warnings = new Set();
+  let nominalSAR = 0;
+  const schedule = Array.from({ length: years }, (_, i) => {
+    if (i < graceYears) return { year:i+1, annualSAR:0, guarantee:{status:'REVIEW_SEPARATELY'},
+      cashCoverage:null, scenarios:[], rentFree:true };
+    const annualSAR = rent + Math.floor((i - graceYears) / stepEveryYears) * stepSAR;
+    nominalSAR += annualSAR;
+    if (!Number.isSafeInteger(nominalSAR)) throw new RangeError('Unsafe SAR amount');
+    const guarantee = resolveGuaranteeRequirement(annualSAR, LEASE_PROFILE);
+    if (guarantee.status === 'HOLD_POLICY') policyIssues.push({ key: 'guaranteeYear' + (i + 1), code: guarantee.reason });
+    if (cashKnown && cash < annualSAR) warnings.add('CASH_SHORTFALL');
+    const scenarios = [0, 10, 20, 30].map(dropPct => {
+      const ratio = qualified ? affordability.ratio * (annualSAR / rent) / (1 - dropPct / 100) : null;
+      if (ratio !== null && !Number.isFinite(ratio)) throw new RangeError('Unsafe ratio');
+      const breach = ratio === null ? null : ratio > affordability.threshold + 1e-12;
+      if (breach) warnings.add(dropPct ? 'STRESS_BREACH' : 'RENT_BREACH');
+      return { dropPct, ratio, breach };
+    });
+    return { year: i + 1, annualSAR, guarantee, cashCoverage: cashKnown ? cash / annualSAR : null, scenarios };
+  });
+  let timing = null;
+  if (lease.paymentPlan === undefined && lease.discountRate != null)
+    throw new RangeError('Discounting requires a dated plan');
+  if (lease.paymentPlan !== undefined) {
+    timing = projectInstalments(lease.paymentPlan, lease, schedule, nominalSAR);
+    evidence.push({key:'paymentPlan',code:'SUPPLIED_CASH_PROJECTION_ONLY'});
+    warnings.delete('CASH_SHORTFALL');
+    for (const [i,row] of schedule.entries()) {
+      const due = timing.annual[i];
+      row.cashDue = due;
+      row.cashCoverage = cashKnown && due.grossSAR ? cash / due.grossSAR : null;
+      if (cashKnown && cash < due.grossSAR) warnings.add('CASH_SHORTFALL');
+      if (due.netSAR !== row.annualSAR) policyIssues.push({key:'year'+row.year,code:'CASH_TIMING_DIFFERS'});
+    }
+    if (opening && openingSettlement.firstInstalmentSAR !== lease.paymentPlan.rows[0].netSAR) {
+      conflicts.push({key:'openingSettlement',code:'FIRST_INSTALMENT_MISMATCH'});
+      opening.supported = false;
+    }
+  }
+  policyIssues.push({ key: 'decisionBand', code: 'OWNER_CALIBRATION_REQUIRED' });
+  if (reportedFixedSAR !== undefined && (!Number.isSafeInteger(reportedFixedSAR) || reportedFixedSAR !== nominalSAR))
+    conflicts.push({key:'reportedFixedSAR',code:'FIXED_TOTAL_MISMATCH'});
+  const delegation = screenDelegation(lease.limits, nominalSAR, years);
+  if (lease.profile === 'REFERENCE_V3') {
+    if (delegation.status !== 'OTHER_LIMITS_UNCHECKED') policyIssues.push({ key: 'delegation', code: delegation.status });
+    if (warnings.size) policyIssues.push({ key: 'stress', code: 'COVERAGE_REVIEW_REQUIRED' });
+  }
+  return { opening, graceYears, delegation, ratios, nominalSAR, schedule, timing, reconciliation, warnings: [...warnings], staticAnnualBaseline: true };
+}
+
 function assessTenant({
   tenantId,
   facts,
-  policy = createTenantPolicyProfile(),
+  policy = undefined,
   annualRent = null,
   annualRevenue = null,
   tenantClass = null,
   annualContractValue = null,
   revenueEvidenceKey = 'annualRevenue',
+  lease = null,
 }) {
+  if (lease !== null) {
+    if (typeof lease !== 'object' || Array.isArray(lease)) throw new TypeError('Invalid lease');
+    if (annualContractValue !== null && annualContractValue !== annualRent) throw new Error('Conflicting base rent');
+    annualContractValue = annualRent;
+    if (policy !== undefined) throw new Error('Lease review requires its own versioned policy');
+    if (lease.profile != null && lease.profile !== 'REFERENCE_V3') throw new Error('Unknown lease profile');
+    policy = lease.profile === 'REFERENCE_V3' ? REFERENCE_LEASE : LEASE_PROFILE;
+    if (policy === REFERENCE_LEASE) {
+      const date = lease.asOf;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !validEvidenceDate(date) ||
+          new Date(date).toISOString().slice(0,10) !== date) throw new Error('Invalid evidence cutoff');
+      if (revenueEvidenceKey !== 'annualRevenue') throw new Error('Unsupported revenue alias');
+      for (const fact of facts) {
+        if (!Number.isFinite(strictCalendarDateMs(fact.observedAt)) ||
+            strictCalendarDateMs(fact.observedAt) >= Date.parse(date) + 86400000)
+          throw new Error('Evidence outside review window');
+      }
+    }
+  } else if (policy === undefined) policy = createTenantPolicyProfile();
   requiredString(tenantId, 'tenantId');
   validatePolicy(policy);
   const byKey = groupFactsByKey(facts, tenantId);
@@ -459,7 +734,7 @@ function assessTenant({
   let weightedScore = 0;
   let assessedWeight = 0;
 
-  const financialExcluded = annualRent !== null && annualRent < policy.applicability.financialCapacityMinimumAnnualRent;
+  const financialExcluded = lease === null && annualRent !== null && annualRent < policy.applicability.financialCapacityMinimumAnnualRent;
 
   for (const [axisName, axisPolicy] of Object.entries(policy.axes)) {
     if (axisName === AXIS.FINANCIAL_CAPACITY && financialExcluded) {
@@ -498,6 +773,13 @@ function assessTenant({
       }
 
       const fact = resolution.fact;
+      if (lease && (fact.status !== 'VERIFIED' || fact.value == null ||
+          (item.legalSensitive && typeof fact.value !== 'boolean'))) {
+        evidenceGaps.push({ key: item.key, code: 'VERIFIED_VALUE_REQUIRED' });
+        itemResults.push({ key: item.key, status: 'HOLD_EVIDENCE', weightedPoints: null });
+        continue;
+      }
+      if (lease) boundedScore(fact.score, item.key);
       const points = fact.score * item.weight;
       axisPoints += points;
       axisAssessedWeight += item.weight;
@@ -556,6 +838,42 @@ function assessTenant({
   const guaranteeRequirement = resolveGuaranteeRequirement(annualContractValue, policy);
   if (guaranteeRequirement.status === 'HOLD_POLICY') policyGaps.push({ key: 'guaranteeRequirement', code: guaranteeRequirement.reason });
 
+  let leaseReview = null;
+  if (lease) {
+    if (annualRent === null) throw new TypeError('Missing lease rent');
+    const revenue = resolveFactForEvidence(byKey.get(revenueEvidenceKey));
+    if (revenue.fact?.status !== 'VERIFIED' || typeof revenue.fact?.value !== 'number') {
+      evidenceGaps.push({ key: revenueEvidenceKey, code: 'VERIFIED_REVENUE_REQUIRED' });
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
+    const classFact = resolveFactForEvidence(byKey.get('tenantClass')).fact;
+    if (classFact?.status !== 'VERIFIED' ||
+        classFact?.value !== tenantClass || !tenantClass) {
+      evidenceGaps.push({ key: 'tenantClass', code: 'VERIFIED_CLASS_REQUIRED' });
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
+    leaseReview = reviewLease(lease, annualRent, annualRevenue, affordability, byKey, evidenceGaps, policyGaps, conflicts);
+  }
+  if (policy === REFERENCE_LEASE) {
+    const cash = resolveFactForEvidence(byKey.get('cashAvailableBeforeSubjectRentSAR')).fact;
+    const snapshot = resolveFactForEvidence(byKey.get('annualStatementSAR')).fact;
+    const revenue = resolveFactForEvidence(byKey.get('annualRevenue')).fact;
+    const period = snapshot?.value?.periodEnd;
+    if (!Number.isFinite(strictCalendarDateMs(period)) || !/^\d{4}-\d{2}-\d{2}$/.test(period) ||
+        new Date(period).toISOString().slice(0,10) !== period || period > lease.asOf ||
+        snapshot?.value?.revenue !== annualRevenue || revenue?.value !== annualRevenue ||
+        [cash, revenue, snapshot].some(f => !f || f.status!=='VERIFIED' || Date.parse(f.observedAt) < Date.parse(period) ||
+          !f.provenance?.some(p => p.periodEnd === period && p.currency === 'SAR' && p.months === 12))) {
+      evidenceGaps.push({ key: 'statementPeriod', code: 'MATCHED_ANNUAL_SAR_PERIOD_REQUIRED' });
+      leaseReview.ratios = null;
+      leaseReview.warnings = [];
+      for (const row of leaseReview.schedule) {
+        row.cashCoverage = null;
+        row.scenarios = [];
+      }
+      affordability = { status: 'HOLD_EVIDENCE', ratio: null, threshold: null };
+    }
+  }
   const hasEvidenceHold = evidenceGaps.length > 0 || conflicts.length > 0;
   const normalizedScore = assessedWeight > 0 ? (weightedScore / assessedWeight) * 100 : null;
   let referenceDecisionBand = null;
@@ -580,7 +898,8 @@ function assessTenant({
     policy: { policyId: policy.policyId, version: policy.version },
     financialCapacityApplicability: financialExcluded ? 'EXCLUDED_BY_REFERENCE_POLICY' : 'IN_SCOPE_OR_UNDETERMINED',
     status,
-    score: normalizedScore,
+    ...(lease ? { leaseReview } : {}),
+    score: lease && (hasEvidenceHold || legalReviewFlags.length || assessedWeight !== 100) ? null : normalizedScore,
     scoreBasis: 'NORMALIZED_ASSESSED_WEIGHT_INFORMATIONAL_ONLY',
     rawWeightedPoints: weightedScore,
     assessedWeight,

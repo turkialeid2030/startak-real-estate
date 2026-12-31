@@ -23,4 +23,16 @@ for(const surface of ['cashflow-chart','sensitivity-chart']){
  assert.ok(!JSON.stringify(e).includes(privateText));chartChecks++;
 }
 console.log('CHART_TELEMETRY_SURFACE=PASS checks='+chartChecks);
+// Only own, inert field values may reach the provider envelope.
+let reads=0;
+const dynamic={};
+for(const key of ['category','surface','locale']) {
+  Object.defineProperty(dynamic,key,{get(){reads++;return privateText;}});
+}
+for(const source of [dynamic,Object.create({category:'window_error',surface:'global',locale:'en'})]){
+ const envelope=sanitizeEnvelope(source);
+ for(const field of ['category','surface','locale'])assert.equal(envelope[field],'unknown');
+ assert.equal(envelope.message,'STARTAK runtime error');
+}
+assert.equal(reads,0);
 console.log('RUNTIME_TELEMETRY_VALUE_MINIMIZATION=PASS synthetic_only=true');
