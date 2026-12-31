@@ -30,7 +30,7 @@ function controls(out,actual,bank){
   statementRef:bank.statementRef,statementReviewer:bank.statementReviewer,
   openingAR:{...out.cash.opening},closingAR:{...out.cash.closing},
   periodRent:out.rents,periodRevenue:actual.revenue,operating:out.costs.operating,
-  entries:bank.entries,opening:bank.openingMinor,closing:bank.closingMinor,
+  receipts:bank.receipts,entries:bank.entries,opening:bank.openingMinor,closing:bank.closingMinor,
   costs:out.costs.trace.map(({ref,kind,amountMinor,leaseId})=>({ref,kind,amountMinor,leaseId})),
   expensesAgree:actual.expenses===out.costs.operating
  };

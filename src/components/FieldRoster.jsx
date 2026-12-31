@@ -13,6 +13,7 @@ function labels(t){
   costs:t('مطابقة بنود التشغيل والاحتياطي','Match operating and reserve lines'),
   settlement:t('أرفق تسوية الدخل وأغلق الاستثناءات بمراجع مستقلة','Supply the income reconciliation and document all exceptions'),
   movementProof:t('راجع مطابقة كل حركة بالسند والتخصيص ومصدرها','Check each movement against its receipt, allocation and source'),
+  fieldTrail:t('طابق الصك والقطعة والحق والعقود الموقعة وأصول السندات وفواتير التشغيل','Match the deed, parcel, rights, signed leases, original receipts and operating invoices'),
   provisionalIncome:t('استبدل إشارة البحث بدليل الدخل بعد التحقق','Verify the lead and supply the income evidence'),
   revenueGap:t('طابق الإيراد المستحق مع العقود والتحصيل والتسويات','Reconcile earned revenue with contracts, cash and adjustments'),
   expenseGap:t('فرق مصروفات التشغيل مع تقرير الفترة','Operating costs differ from period report'),
@@ -107,6 +108,9 @@ export default function FieldRoster({assets,caseId,asOf,t,en}){
     {reconciled&&<p data-proof-matched="">{t('تطابقت بنود الفحص حسابيًا','Control lines match arithmetically')}</p>}
     {settlement&&<div data-operating-settlement="" className="my-2 rounded border border-teal-700 p-3">
      <b>{t('تسوية صافي الدخل التشغيلي بالريال','Operating income reconciliation in SAR')}</b>
+     {settlement.trail&&<p data-field-trail="">
+      {t('سندات مطابقة حسابيًا','Receipts reconciled')} {show(settlement.trail.receipts)} · {t('بنود مصروفات التشغيل','Operating cost lines')} {show(settlement.trail.expenseLines)}
+     </p>}
      <dl className="grid grid-cols-2 gap-2">
       {[[t('صافي التحصيل بعد الرد','Net receipts after refunds'),settlement.net],
         [t('التغير في الذمم','Change in receivables'),settlement.receivables],

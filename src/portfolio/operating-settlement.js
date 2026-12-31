@@ -7,6 +7,63 @@ function check(ok){if(!ok)throw Error('SETTLEMENT');}
 function minor(n){check(Number.isSafeInteger(n));return n;}
 function add(a,b){return minor(minor(a)+minor(b));}
 
+// Bind the private document register to the live lease, receipt and cost lines.
+// Receipt numbers and bank references are different identifiers. One bank
+// transfer may cover many receipts, and one receipt may span several transfers.
+function checkFieldTrail(p,c,claim){
+ const f=p.fieldTrail;
+ check(record(f)&&f.propertyRef===p.propertyRef&&f.title===p.title&&
+  f.areaSqm===p.areaSqm&&f.periodStart===p.periodStart&&f.asOf===p.asOf);
+ for(const id of [f.rightsRef,f.parcelRef,f.planRef,f.reviewRef])claim(id);
+ const hashes=new Set();
+ function digest(v){
+  check(typeof v==='string'&&/^[a-f0-9]{64}$/.test(v)&&!/^([a-f0-9])\1+$/.test(v)&&!hashes.has(v));
+  hashes.add(v);
+ }
+ digest(f.statementSha256);digest(f.deedSha256);
+ function match(rows,expected,id,compare){
+  check(Array.isArray(rows)&&rows.length===expected.length);
+  const pending=new Map(expected.map(e=>[e[id],e]));
+  check(pending.size===expected.length);
+  for(const row of rows){
+   check(record(row)&&pending.has(row[id]));
+   compare(row,pending.get(row[id]));
+   pending.delete(row[id]);
+  }
+ }
+ match(f.contracts,c.leases,'leaseId',(row,lease)=>{
+  check(row.propertyRef===p.propertyRef&&row.title===p.title&&row.hash===lease.hash);
+  claim(row.signedContractRef);
+ });
+ const byId=new Map(c.receipts.map(r=>[r.id,r]));
+ const allocated=new Map();
+ for(const entry of c.entries){
+  if(entry.direction!=='CREDIT')continue;
+  for(const part of entry.allocations??[entry]){
+   const id=part.ledgerEventId,r=byId.get(id);
+   check(r&&r.date===entry.date);
+   allocated.set(id,add(allocated.get(id)??0,part.amountMinor));
+  }
+ }
+ check(allocated.size>0);
+ const numbers=new Set();
+ match(f.receipts,[...allocated.keys()].map(id=>byId.get(id)),'id',(row,r)=>{
+  check(row.sourceRef===r.sourceRef&&row.leaseId===r.leaseId&&row.date===r.date&&row.reference===r.reference&&
+   row.amountMinor===r.amountMinor&&row.amountMinor===allocated.get(row.id));
+  const number=key(row.reference);
+  check(number&&!numbers.has(number));
+  numbers.add(number);claim(row.sourceRef);digest(row.receiptSha256);
+ });
+ const operating=c.costs.filter(v=>v.kind==='OPERATING');
+ match(f.expenses,operating,'ref',(row,cost)=>{
+  check(row.leaseId===cost.leaseId&&row.amountMinor===cost.amountMinor&&
+   dated(row.date)&&row.date>=p.periodStart&&row.date<=p.asOf);
+  claim(row.invoiceLineRef);
+ });
+ if(!operating.length)claim(f.noExpenseRecordRef);
+ return {receipts:allocated.size,expenseLines:operating.length};
+}
+
 // A reconciliation is never an instruction to move money or certify ownership.
 // Rebuild receivables and cash from the live packet; ignore no unexplained plug.
 function reconcileOperatingIncome(proof,snapshot,c){
@@ -52,6 +109,8 @@ function reconcileOperatingIncome(proof,snapshot,c){
    net=add(net,entry.direction==='CREDIT'?entry.amountMinor:-entry.amountMinor);
   }
   check(!actual.size&&net===snapshot.cash&&add(c.opening,net)===c.closing);
+  gap='fieldTrail';
+  const trail=proof.fieldTrail===undefined?null:checkFieldTrail(proof,c,claim);
   gap='revenueGap';
   const receivables=add(c.closingAR.outstandingMinor,-c.openingAR.outstandingMinor);
   const advances=add(c.closingAR.unallocatedMinor,-c.openingAR.unallocatedMinor);
@@ -75,7 +134,7 @@ function reconcileOperatingIncome(proof,snapshot,c){
   const noi=add(revenue,-c.operating);
   check(c.expensesAgree&&noi===snapshot.actual);
   return {net,receivables,advances,billed,rent,revenue,operating:c.operating,noi,
-   movements:lines.length,independentlyVerified:false,postingAuthorized:false};
+   movements:lines.length,...(trail?{trail}:{}),independentlyVerified:false,postingAuthorized:false};
  }catch{return {gap};}
 }
 module.exports={reconcileOperatingIncome};

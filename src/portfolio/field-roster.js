@@ -98,7 +98,8 @@ function inspectRoster(text,scope,assets=[]){
   if(conflicts.has(row))issues.push('registry');
   const identityClear=!issues.some(k=>['caseId','asOf','propertyRef','title','identityChecked','duplicate','collision','deed','registry'].includes(k));
   const market=issues.length?{reason:'scope',count:0}:assessMarket(row,reserved);
-  const settlementRequested=row.incomeReviewRequired===true||row.proof?.settlement!=null||key(row.incomeEvidence).endsWith('-review-only');
+  const fieldRequired=(row.incomeReviewRequired!==undefined&&row.incomeReviewRequired!==false)||row.proof?.fieldTrail!==undefined||key(row.incomeEvidence).endsWith('-review-only');
+  const settlementRequested=fieldRequired||row.proof?.settlement!=null;
   const income=!isTaiba&&(row.kind!=='land'||settlementRequested||!!matches.length||reference(row.incomeEvidence)||
    ['leases','entries','costs'].some(k=>row.proof?.[k]!=null));
   if(income){
@@ -117,6 +118,7 @@ function inspectRoster(text,scope,assets=[]){
   let settlement;
   if(income&&(row.replacement!=null||settlementRequested)){
    if(key(row.incomeEvidence).endsWith('-review-only'))proofGaps.push('provisionalIncome');
+   if(fieldRequired&&(!row.proof?.fieldTrail||(row.incomeReviewRequired!==undefined&&typeof row.incomeReviewRequired!=='boolean')))proofGaps.push('fieldTrail');
    if(!row.proof?.settlement)proofGaps.push('settlement');
    else if(linked&&matches[0].statementComplete){
     const result=matches[0].settlement(row.proof);
@@ -125,7 +127,7 @@ function inspectRoster(text,scope,assets=[]){
    }
   }
   const reconciled=!issues.length&&!proofGaps.length;
-  if(row.proof!=null)for(const code of proofGaps)if(!issues.includes(code))issues.push(code);
+  if(row.proof!=null||fieldRequired)for(const code of proofGaps)if(!issues.includes(code))issues.push(code);
   if(income&&linked&&!issues.length)claimed.set(i,matches[0]);
   return {slot:i+1,...(reconciled&&settlement?{settlement}:{}),proofGaps,reconciled,villa:row.kind==='villa'&&!isTaiba,identityClear,issues,market,income,linked:!!linked&&!isTaiba,methods:issues.length?[]:common[i].methods};
  });

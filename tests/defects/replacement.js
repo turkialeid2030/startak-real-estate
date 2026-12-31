@@ -110,6 +110,37 @@ for(const mutate of [
  assert(!held.reconciled&&!held.settlement&&!held.replacement.productivity,String(mutate));
  r.proof=before;
 }
+{
+ r.incomeReviewRequired=true;
+ assert(!incomeCard().settlement&&incomeCard().proofGaps.includes('fieldTrail'));
+ const hash=v=>require('node:crypto').createHash('sha256').update(v).digest('hex');
+ const trail=r.proof.fieldTrail={
+  propertyRef:r.propertyRef,title:r.title,areaSqm:r.area,periodStart,asOf:r.asOf,
+  rightsRef:'SYNTH-RIGHTS',parcelRef:'SYNTH-PARCEL',planRef:'SYNTH-PLAN',reviewRef:'SYNTH-CONTROL',
+  statementSha256:hash('bank'),deedSha256:hash('title'),
+  contracts:r.proof.leases.map(l=>({...l,propertyRef:r.propertyRef,title:r.title,signedContractRef:'SIGNED-'+l.leaseId})),
+  expenses:costs.filter(x=>x.kind==='OPERATING').map(e=>({...e,invoiceLineRef:'LINE-'+e.ref,date:r.asOf})),
+  receipts:fixture.payload.receivablesLedger.events.filter(v=>v.type==='RECEIPT')
+   .map(e=>({...e,receiptSha256:hash(e.id)}))
+ };
+ const matched=incomeCard();
+ assert.deepEqual(matched.settlement?.trail,{receipts:3,expenseLines:2},JSON.stringify(matched.issues));
+ assert(!JSON.stringify(matched).includes(trail.statementSha256));
+ for(const change of [
+  t=>t.title='ANOTHER',t=>t.areaSqm++,t=>t.contracts[0].propertyRef='OTHER',t=>t.contracts[0].hash='bad',
+  t=>t.receipts.pop(),t=>t.receipts[1].sourceRef=t.receipts[0].sourceRef,t=>t.receipts[0].amountMinor++,t=>t.receipts[0].date='2026-10-30',
+  t=>t.receipts[0].reference=t.receipts[1].reference,t=>t.receipts[0].leaseId=t.receipts[1].leaseId,
+  t=>t.receipts[0].receiptSha256=t.receipts[1].receiptSha256,t=>t.statementSha256=t.deedSha256,
+  t=>t.expenses[0].date='2020-01-01',t=>t.expenses.pop(),t=>t.expenses[0].amountMinor--,
+  t=>t.expenses[0].invoiceLineRef=t.expenses[1].invoiceLineRef,t=>t.reviewRef=r.proof.reviewRef
+ ]){
+  const v=r.proof.fieldTrail=structuredClone(trail);change(v);
+  const card=incomeCard();
+  assert(!card.reconciled&&!card.settlement&&!card.replacement.productivity&&card.issues.includes('fieldTrail'),String(change));
+ }
+ delete r.proof.fieldTrail;delete r.incomeReviewRequired;
+ console.log('Synthetic deed, signed lease, receipt, bank document and invoice trail verified');
+}
 console.log('Synthetic accrual, bank movement, receipt reference and exception controls verified');
 const linked=()=>inspectRoster(JSON.stringify(file),scope,[snapshot]).cards[0].replacement;
 assert.equal(linked().productivity.noi,snapshot.actual/100);
