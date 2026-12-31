@@ -1,4 +1,5 @@
 'use strict';
+const companyCalibration = require('./company-calibration');
 
 const {
   DECISION_SUPPORT_OUTPUT_TYPE,
@@ -484,7 +485,10 @@ const REFERENCE_LEASE = freeze({
 // V3 has no validated company decision bands. This explicit state is
 // consumed by holdout orchestration so a known-unready engine cannot
 // consume preserved test cases. It does not waive any existing controls.
-function getLeaseCalibrationReadiness() {
+function getLeaseCalibrationReadiness(profile) {
+  if (companyCalibration.isReady(profile)) return freeze({policyId: REFERENCE_LEASE.policyId,
+    version: REFERENCE_LEASE.version, predictiveReady: true, calibrationHash: profile.calibrationHash,
+    independentlyVerified:false, accepted:false});
   return freeze({ policyId: REFERENCE_LEASE.policyId,
     version: REFERENCE_LEASE.version, predictiveReady: false,
     reason: 'OWNER_CALIBRATION_REQUIRED' });
@@ -693,6 +697,7 @@ function assessTenant({
   annualContractValue = null,
   revenueEvidenceKey = 'annualRevenue',
   lease = null,
+  calibration = undefined,
 }) {
   if (lease !== null) {
     if (typeof lease !== 'object' || Array.isArray(lease)) throw new TypeError('Invalid lease');
@@ -880,10 +885,16 @@ function assessTenant({
     policyGaps.push({ key: 'decisionBand', code: 'REFERENCE_FORM_DOES_NOT_DEFINE_DECISION_BANDS_FOR_100_POINT_PROFILE' });
   }
 
+  // Research classification stays separate from the governance status.
+  // A fitted profile never authorizes an action or clears policy/legal holds.
+  const calibratedClass = policy === REFERENCE_LEASE && companyCalibration.isReady(calibration) &&
+    !hasEvidenceHold && !legalReviewFlags.length && assessedWeight === 100
+      ? companyCalibration.classify(weightedScore, calibration.bands) : null;
   return freeze({
     schemaVersion: 2,
     tenantId: tenantId.trim(),
     outputType: 'TENANT_ANALYTICAL_SCREENING',
+    ...(calibratedClass ? {calibratedClass, calibrationHash:calibration.calibrationHash} : {}),
     policy: { policyId: policy.policyId, version: policy.version },
     financialCapacityApplicability: financialExcluded ? 'EXCLUDED_BY_REFERENCE_POLICY' : 'IN_SCOPE_OR_UNDETERMINED',
     status,
@@ -968,4 +979,5 @@ module.exports = {
   assessTenant,
   createTenantDecisionSupportEnvelope,
   getLeaseCalibrationReadiness,
+  fitCompanyCalibration: companyCalibration.fitCompanyCalibration,
 };
